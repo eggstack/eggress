@@ -27,7 +27,7 @@ Complementary authority: `docs/ROADMAP.md` (canonical roadmap), `docs/parity/ppr
 
 | Subsystem | Status | Roadmap | Current milestone | Dependencies or blockers |
 |---|---|---|---|---|
-| Proxy core and relay | conditionally closed | `plans/subsystems/proxy-core-relay-roadmap.md` | M001–M002 closed; M003 source implementation landed | Workspace verification and post-publication downstream handoff remain; see `plans/closure/proxy-core-relay/003-status.md`. |
+| Proxy core and relay | conditionally closed | `plans/subsystems/proxy-core-relay-roadmap.md` | M001–M002 closed; M003 source implementation landed | Post-publication downstream handoff remains; workspace verification passes. See `plans/closure/proxy-core-relay/003-status.md`. |
 | Server, runtime lifecycle, and configuration | closed | `plans/subsystems/server-runtime-config-roadmap.md` | All milestones closed | None. |
 | Routing, health, metrics, and admin | closed | `plans/subsystems/routing-health-observability-roadmap.md` | All milestones closed; M003 CIDR/admin exposure qualified | None. |
 | Edge protocols | closed | `plans/subsystems/protocols-edge-roadmap.md` | All milestones closed; M003 SOCKS4/UDP/auth-transport qualified | None. |
@@ -41,7 +41,7 @@ Complementary authority: `docs/ROADMAP.md` (canonical roadmap), `docs/parity/ppr
 
 | Subsystem | Milestone | Status | Implementation plan | Dependency / consumer |
 |---|---|---|---|---|
-| Proxy core and relay | M003 optional connection-wide no-progress timeout | conditionally closed | `plans/implementation/proxy-core-relay/003-optional-relay-idle-timeout.md` | Closure: `plans/closure/proxy-core-relay/003-status.md`; broad verification and post-publication issue handoff remain. |
+| Proxy core and relay | M003 optional connection-wide no-progress timeout | conditionally closed | `plans/implementation/proxy-core-relay/003-optional-relay-idle-timeout.md` | Closure: `plans/closure/proxy-core-relay/003-status.md`; post-publication issue handoff remains. |
 | Transports | M003 downstream-safe bounded WebSocket composition API | ready | `plans/implementation/transports/003-downstream-safe-bounded-websocket-composition-api.md` | Published v1.0.11 baseline; requested by Eggtunnel M019 to remove direct Tungstenite ownership. |
 | Transports | M004 TLS trust/default advisory remediation | closed | `plans/implementation/transports/004-tls-trust-and-dependency-advisory-remediation.md` | `plans/closure/transports/004-status.md` |
 | Transports | M005 `russh` 0.65 advisory migration | closed | `plans/implementation/transports/005-russh-065-advisory-migration.md` | `plans/closure/transports/005-status.md` |
@@ -70,7 +70,7 @@ None at present. Proxy core and relay M003 source implementation is complete and
 
 **Security corrective gate (closed 2026-11-16):** the 2026-11-16 audit corrective program at `plans/subsystems/security-hardening-roadmap.md` is implemented and verified. S1 removed the distrusted-root/webpki exposure and the default-graph TLS/QUIC/tokio advisories; S2 moved optional SSH to `russh 0.65.2`; S3 restored pproxy SOCKS4 full-credential semantics and enforced UDP private-egress policy after DNS; S4 canonicalized CIDR matching and added admin Host/Origin validation; S5 hardened the updater and added the advisory gate; S6 corrected the compatibility auth-reuse contract and redacted compat diagnostics. The remaining audit items are the seven `zip 6.0.0` advisories in the updater graph (owner: Delivery M004) and the unmaintained `chrono` transitive through `russh-util` on the optional `ssh` path (owner: Transports M005), both tracked as narrow, commented `deny.toml` exceptions with review by 2027-05-01. No tag or publication is authorized by these plans.
 
-**Relay M003 gate:** ADR-0003 is accepted and source implementation is conditionally closed. Workspace-wide tests/Clippy have the limitations recorded in the closure record. After a compatible API release is authorized and published, open linked adoption issues for Eggchaos configuration and Eggtunnel exact-pin/adoption; do not create those issues before publication.
+**Relay M003 gate:** ADR-0003 is accepted and source implementation is conditionally closed. Workspace-wide tests, Clippy, and formatting pass on the reconciled tree. After a compatible API release is authorized and published, open linked adoption issues for Eggchaos configuration and Eggtunnel exact-pin/adoption; do not create those issues before publication.
 
 **Eggup updater-convergence gate (closed 2026-09-28; consumer landed 2026-09-29):** Delivery M003 is registered at `plans/implementation/delivery/003-eggup-archive-pair-self-update-adoption.md` and closed in `plans/closure/delivery/003-status.md`. Eggup Archive M001d is runtime-qualified (`eggstack/eggup@18d83de`, hosted run `36335233644`), and the required post-M001d APIs shipped as compatible registry packages: `eggup-core 0.1.2` + `eggup-archive 0.1.2` (Eggup M009 closure, `eggstack/eggup@v0.1.2`). The final Cargo dependency cutover landed against the registry versions with hosted Linux/macOS/Windows updater evidence. Eggress release/checksum/version/CLI policy remains local.
 
@@ -79,13 +79,13 @@ None at present. Proxy core and relay M003 source implementation is complete and
 - **`zip 6.0.0` / `eggup-archive` (tracked residual)** — RUSTSEC-2026-0429/-0367/-0368/-0369 and, published 2026-11-17, -0545/-0547/-0548 remain in the updater dependency graph. `eggup-archive 0.1.2` and `0.2.0` pin `zip = "6.0.0"`; an upstream Eggup release with `zip >= 9.0.0` is required. The vulnerable `extract`/`ZipStreamReader` APIs are not used by Eggup's bounded extractor and `aes-crypto` is disabled, so the advisory gate carries a narrow, commented exception with owner (Delivery M004) and review date (2027-05-01); delete it when the upstream dependency lands.
 - **`chrono` unmaintained / `russh-util` (tracked residual)** — RUSTSEC-2026-0543 is unmaintained (not a vulnerability) and is pulled unconditionally by `russh-util 0.52.0` through `russh 0.65.2`, the latest published and fixed SSH line. Reachable only through the optional `ssh` feature; no safe upgrade exists. Narrow, commented exception with owner (Transports M005) and review by 2027-05-01. `cargo deny --workspace check` passes on 2026-11-17 with exactly these exceptions.
 
-No other implementation blocker. Relay M003 source work is conditionally closed pending broad verification and post-publication issue handoff (see `plans/closure/proxy-core-relay/003-status.md`).
+No other implementation blocker. Relay M003 source work is conditionally closed pending post-publication issue handoff (see `plans/closure/proxy-core-relay/003-status.md`).
 
 ## Closure work and current control points
 
 | Subsystem | Status | Controlling evidence |
 |---|---|---|
-| Proxy core and relay M003 | conditionally closed | `plans/closure/proxy-core-relay/003-status.md`; workspace verification and post-publication downstream handoff remain |
+| Proxy core and relay M003 | conditionally closed | `plans/closure/proxy-core-relay/003-status.md`; post-publication downstream handoff remains |
 | 1.0.10 H2/pool/ALPN qualification | closed, published as `v1.0.10` (2026-09-24) | `plans/archive/phase-records/H2_PHYSICAL_SESSION_EVIDENCE_CORRECTIVE.md`, `ONE_ZERO_TEN_CLOSURE_EVIDENCE_PASS.md`, `H2_TLS_OVERRIDE_ALPN_PRESERVATION_AND_1_0_10_QUALIFICATION_CORRECTIVE.md`, `POOLED_TRANSPORT_POLICY_IDENTITY_AND_1_0_10_ROLLFORWARD.md`; implementation `c5826b3`; Rust CI `36032622797` |
 | Distribution/release maintenance | closed | `plans/archive/phase-records/DISTRIBUTION_AND_RELEASE_MAINTENANCE_ROADMAP.md`, `PYPI_WHEEL_MATRIX_EXPANSION.md`, `MANUAL_CRATES_IO_PUBLISHING_SIMPLIFICATION.md` |
 | Eggfetch 0.2 consolidation | closed | `plans/archive/phase-records/EGGFETCH_0_2_HTTP_CONNECT_CONSOLIDATION.md`, `EGGFETCH_0_2_CORRECTIVE_CLOSURE.md`, `EGGFETCH_0_2_EVIDENCE_DOCUMENTATION_CLEANUP.md` |

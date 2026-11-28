@@ -1,6 +1,6 @@
 # Proxy Core and Relay M003 — Optional Connection-Wide No-Progress Timeout
 
-Status: conditionally closed — source implementation complete; workspace verification and post-publication handoff remain open
+Status: conditionally closed — source implementation complete; workspace verification passes (reconciled 2026-11-28); post-publication handoff remains open
 
 Planning baseline: branch cursor/security-hardening, commit 51b37a0933861796af262b533be230419edc0b31
 
@@ -121,7 +121,7 @@ Intent: make the contract usable by direct consumers.
 
 Completed: updated crate rustdoc/README, `architecture/relay.md`, `docs/RUST_API.md`, and embed public-API compatibility coverage.
 
-Acceptance evidence: focused checks and the workspace suite with `direct_connect_falls_back_to_next_resolved_address` filtered out pass. The unfiltered workspace test command timed out in that core connector test; workspace Clippy is blocked by `ssh` cfg warnings in `benches/tls_setup.rs`, and workspace formatting reports a pre-existing difference in `crates/eggress-cli/tests/pproxy_binary.rs`; see the closure record.
+Acceptance evidence: focused checks and the full workspace suite pass on the reconciled tree (2026-11-28), including `direct_connect_falls_back_to_next_resolved_address`; workspace Clippy and formatting are clean. The original baseline run's limitations are retained in the closure record (sections 4 and 13).
 
 ### D — Downstream issue handoff after publication
 

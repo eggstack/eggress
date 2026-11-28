@@ -12,13 +12,15 @@ Source subsystem roadmap:
 
 Repository baseline reviewed: `51b37a0933861796af262b533be230419edc0b31` (also current HEAD when reviewed)
 
+Reconciliation baseline: `730468c` (`origin/main`, 2026-11-28)
+
 Implementation commits or pull requests:
 
-- None. Changes remain uncommitted in the working tree; no release was published.
+- `cursor/security-hardening` relay M003 commit rebased onto `origin/main` `730468c`; no release was published.
 
 ## 1. Executive finding
 
-The source-level M003 capability is implemented: the generic relay has an additive opt-in connection-wide idle timeout, distinct timeout reporting with directional byte totals, unchanged existing API types/signatures, and no changes to Eggress relay defaults. Focused relay, core, and public API checks pass. The milestone is conditionally closed because the full workspace verification gate did not complete cleanly and release/downstream handoff evidence is intentionally deferred until a separately authorized publication.
+The source-level M003 capability is implemented: the generic relay has an additive opt-in connection-wide idle timeout, distinct timeout reporting with directional byte totals, unchanged existing API types/signatures, and no changes to Eggress relay defaults. Focused relay, core, and public API checks pass. The milestone is conditionally closed because release/downstream handoff evidence is intentionally deferred until a separately authorized publication; the full workspace gate passes on the reconciled tree (section 13).
 
 ## 2. Requirement-to-evidence matrix
 
@@ -29,7 +31,7 @@ The source-level M003 capability is implemented: the generic relay has an additi
 | Connection-wide resets only after successful writes in either direction | Upstream/downstream reset tests; buffered-but-unwritten test | pass | Reads and buffered input do not reset the deadline. |
 | Half-close drain, independent deadlines, exact tie, and exact byte counts | Half-close expiry/completion and deadline precedence tests | pass | Drain timeout remains distinct and wins its exact tie with idle expiry. |
 | I/O errors and cancellation/resource release | Opted-in I/O error/count test; stream drop test | pass | Errors remain `RelayFailure`; both streams are released. |
-| Workspace-wide verification | Workspace Clippy, format, and locked tests | partial | Filtered locked workspace tests pass with one stalled connector test excluded; unfiltered tests timed out in that test. Clippy fails on unexpected `ssh` cfg values in `benches/tls_setup.rs`; full formatting reports a pre-existing CLI-test formatting difference. |
+| Workspace-wide verification | Workspace Clippy, format, and locked tests | pass (reconciled) | Reconciled tree: Clippy, formatting, and the full locked suite pass, including `direct_connect_falls_back_to_next_resolved_address`; original baseline limitations are retained in section 4. |
 | Release and downstream adoption handoff | No release or downstream issues created | deferred | Follow the implementation plan after a separately authorized compatible release. |
 
 ## 3. Production implementation evidence
@@ -58,7 +60,7 @@ cargo fmt --all -- --check
 git diff --check
 ```
 
-### Results
+### Results (baseline run; section 13 records the reconciled re-run)
 
 - Targeted formatting passed.
 - `cargo test -p eggress-relay --locked`: 23 unit tests and 2 doctests passed.
@@ -67,7 +69,7 @@ git diff --check
 - Relay-crate Clippy passed with `-D warnings`.
 - `cargo clippy --workspace --all-targets -- -D warnings` failed on `unexpected cfg condition value: ssh` in `benches/tls_setup.rs:92,96`, promoted by `-D warnings`.
 - `cargo fmt --all -- --check` reports a pre-existing formatting difference in the pre-existing working-tree edit `crates/eggress-cli/tests/pproxy_binary.rs`; that file was not modified for M003.
-- `cargo test --workspace --locked` ran many suites but did not complete within 300 seconds; it was still running `eggress-core::connector::tests::direct_connect_falls_back_to_next_resolved_address`. The filtered command `cargo test --workspace --locked -- --skip direct_connect_falls_back_to_next_resolved_address` passed across the remaining workspace tests and doctests with that one test filtered out. The unfiltered workspace suite remains incomplete.
+- `cargo test --workspace --locked` ran many suites but did not complete within 300 seconds; it was still running `eggress-core::connector::tests::direct_connect_falls_back_to_next_resolved_address`. The filtered command `cargo test --workspace --locked -- --skip direct_connect_falls_back_to_next_resolved_address` passed across the remaining workspace tests and doctests with that one test filtered out. The unfiltered workspace suite remained incomplete at that baseline (section 13 records the reconciled re-run).
 - External interoperability suites were not run; no compatibility claim changed. No benchmark, audit, release, or downstream issue action was in scope.
 
 ## 5. Invariant review
@@ -98,6 +100,8 @@ Updated `crates/eggress-relay/README.md`, public rustdoc in `crates/eggress-rela
 
 ## 10. Unresolved findings
 
+Rows 1–3 are resolved on the reconciled tree (section 13); the baseline observations are retained for provenance.
+
 | Severity | Finding | Impact | Required action |
 |---|---|---|---|
 | Medium | Workspace Clippy is blocked by the `ssh` cfg warnings in the TLS benchmark. | The full lint gate is not qualified. | Resolve under an appropriately scoped maintenance change or verify after its fix. |
@@ -107,9 +111,32 @@ Updated `crates/eggress-relay/README.md`, public rustdoc in `crates/eggress-rela
 
 ## 11. Roadmap disposition
 
-Milestone conditionally closed with named verification and operational evidence outstanding. Source implementation and focused qualification are complete; do not treat this as a published API or downstream adoption. Complete the broad verification items and post-publication handoff before claiming fully closed operational status.
+Milestone conditionally closed with post-publication operational evidence outstanding. Source implementation and the full workspace verification gate are complete; do not treat this as a published API or downstream adoption. Complete the post-publication handoff before claiming fully closed operational status.
 
 ## 12. Registry updates
 
 - Mark Proxy core and relay M003 conditionally closed in `plans/registry.md` and `plans/subsystems/proxy-core-relay-roadmap.md`.
 - Keep release publication and downstream issue creation as post-publication follow-ups; neither was performed.
+
+## 13. Reconciliation verification (2026-11-28)
+
+Relay M003 was rebased onto `origin/main` `730468c`. The branch's parallel
+2026-11-17 security-program commits were dropped as superseded by main's
+`a1e932a` and remain available at `origin/cursor/security-hardening`
+(`e8fb268`). The unrelated `pproxy_binary.rs` timing edit and `eggup 0.2.0`
+bump from that tip were not carried.
+
+Re-run on the reconciled tree:
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo clippy --workspace --all-targets -- -D warnings`: pass.
+- `cargo test -p eggress-relay --locked`: 23 unit tests and 2 doctests pass.
+- `cargo test -p eggress-core relay --locked`: 8 tests pass.
+- `cargo test -p eggress-embed --test public_api --locked`: 5 tests pass.
+- `cargo test --workspace --locked`: 3110 passed, 0 failed, including
+  `direct_connect_falls_back_to_next_resolved_address` (previously stalled).
+
+This resolves the workspace Clippy, formatting, and full-suite findings
+recorded in section 10 for the reconciled tree. Status remains conditionally
+closed because release publication and downstream issue handoff remain
+deferred.

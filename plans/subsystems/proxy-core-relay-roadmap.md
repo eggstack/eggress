@@ -1,6 +1,6 @@
 # Proxy Core and Relay Roadmap
 
-Status: conditionally closed — source implementation landed; named verification and post-publication evidence remain
+Status: conditionally closed — source implementation landed; workspace verification passes on the reconciled tree (2026-11-28); post-publication evidence remains
 
 Long-term references:
 
@@ -79,7 +79,7 @@ Class: capability (relay infrastructure).
 
 Objective: offer an additive opt-in idle timeout at the generic relay seam without changing existing API behavior or Eggress defaults.
 
-Dependencies: ADR-0003 is accepted and implementation is complete. Workspace-wide verification is incomplete; publication and downstream adoption remain separate post-publication operational follow-ups.
+Dependencies: ADR-0003 is accepted and implementation is complete. Workspace-wide verification passes on the reconciled tree (2026-11-28); publication and downstream adoption remain separate post-publication operational follow-ups.
 
 Deliverable boundary: one shared relay state machine, one additive opt-in API/outcome, focused tests and docs. No downstream source/config changes in this repository.
 
@@ -99,7 +99,7 @@ Config/migration: the leaf relay owns no user config; consumers own optional tim
 
 ## 10. Risks and decision points
 
-Accepted decision: use a new entry point and outcome type rather than changing RelayOptions or RelayTermination, because those are published public contracts. ADR-0003 fixes zero-duration behavior as immediate expiry before stream polling; at/after a due idle deadline, timeout wins over same-poll progress, and DrainTimedOut wins a tie when both deadlines are due. Implementation is complete; no release or downstream issue was created. Workspace-wide tests and Clippy remain incomplete for the documented reasons in the closure record.
+Accepted decision: use a new entry point and outcome type rather than changing RelayOptions or RelayTermination, because those are published public contracts. ADR-0003 fixes zero-duration behavior as immediate expiry before stream polling; at/after a due idle deadline, timeout wins over same-poll progress, and DrainTimedOut wins a tie when both deadlines are due. Implementation is complete; no release or downstream issue was created. Workspace-wide tests, Clippy, and formatting pass on the reconciled tree (2026-11-28; closure record section 13).
 
 ## 11. Completion definition
 
@@ -111,4 +111,4 @@ Relay engine stable behind the boxed boundary with qualified 1.0.10 evidence —
 |---|---|---|---|---|
 | 1 | closed (historical) | archive phase records | archive phase records | — |
 | 2 | closed (historical) | archive `REUSABLE_RELAY_EXTRACTION_AND_API_STABILIZATION.md` | Git history + suite evidence | — |
-| 3 | conditionally closed | `plans/implementation/proxy-core-relay/003-optional-relay-idle-timeout.md` | `plans/closure/proxy-core-relay/003-status.md` | Workspace verification; post-publication downstream issue handoff |
+| 3 | conditionally closed | `plans/implementation/proxy-core-relay/003-optional-relay-idle-timeout.md` | `plans/closure/proxy-core-relay/003-status.md` | Post-publication downstream issue handoff; workspace verification passes |
