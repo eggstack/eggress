@@ -50,8 +50,8 @@ path = "src/pproxy_main.rs"
 required-features = ["pproxy-compat"]
 
 [dependencies]
-eggup-archive = "=0.1.2"
-eggup-core = "=0.1.2"
+eggup-archive = "=0.2.2"
+eggup-core = "=0.2.2"
 eggress-admin.workspace = true
 eggress-core.workspace = true
 eggress-server.workspace = true
@@ -96,7 +96,7 @@ rustls.workspace = true
 tar = { version = "0.4", default-features = false }
 tokio-rustls.workspace = true
 toml.workspace = true
-zip = { version = "6", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [lints]
 workspace = true
