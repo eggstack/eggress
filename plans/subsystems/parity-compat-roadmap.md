@@ -1,6 +1,6 @@
 # Parity Contract and Compatibility Translation Roadmap
 
-Status: closed — M003 auth-reuse/redaction corrective implemented and verified 2026-11-16
+Status: active — M003 closed; M004 parity-default shipping and remaining capability gaps in progress
 
 Long-term references:
 
@@ -22,7 +22,7 @@ Architecture: `architecture/pproxy-compat.md`; contract: `docs/parity/pproxy_cap
 
 ### Invariants
 
-- Tier vocabulary (`matched`/`supported_difference`/`platform_limited`/`intentional_non_parity`; diagnostic five-tier in `tier.rs`); claim changes require manifest update + oracle/differential/interop runs.
+- Tier vocabulary (`matched`/`supported_difference`/`platform_limited`/`gap`; diagnostic five-tier in `tier.rs`); claim changes require manifest update + oracle/differential/interop runs. `intentional_non_parity` no longer disposes of an upstream capability (ADR-0004).
 
 ### Capabilities
 
@@ -106,3 +106,5 @@ Manifest-authoritative contract with `gap`-free tiered coverage and derived repo
 | 1 | closed (historical) | archive parity records | archive + manifest history | — |
 | 2 | closed (historical) | archive strict/differential records | manifest + CI history | — |
 | 3 | closed | `plans/implementation/parity-compat/003-auth-reuse-and-compat-redaction.md` | `plans/closure/parity-compat/003-status.md` | — (manifest claim unchanged; `check --json` raw-field follow-up tracked in the closure §10) |
+| 4 | closed | `plans/implementation/parity-compat/004-default-parity-shipping-and-remaining-gaps.md` | `plans/closure/parity-compat/004-status.md` | — (macOS `pf` stays `platform_limited` pending macOS hardware; no release authorized) |
+| 5 | boundary recorded (not implemented) | `plans/implementation/parity-compat/005-httpadmin-boundary.md` | n/a — outside the pinned 2.7.9 contract | Promotion needs an ADR covering the five decisions in the record |

@@ -375,6 +375,7 @@ mod tests {
     /// Requires a trusted `curl` and `tar` (present on CI runners).
     #[test]
     fn offline_fixture_update_replaces_pair_atomically() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         let Some(target) = target::detect_target().ok() else {
             return;
         };
@@ -472,6 +473,7 @@ mod tests {
     /// A tampered archive must fail closed with the old pair untouched.
     #[test]
     fn offline_fixture_checksum_mismatch_leaves_install_intact() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         let Some(target) = target::detect_target().ok() else {
             return;
         };
@@ -639,6 +641,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Serializes tests that mutate process-global environment variables with
+    /// tests whose child processes resolve tools through `PATH`.
+    ///
+    /// `PATH` is process-global: without this lock `path_tools_are_not_trusted`
+    /// can starve a concurrently spawned `tar -czf` of `gzip`.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// `PATH` must never supply an integrity-critical tool: a planted
     /// `sha256sum` cannot change the digest and a planted `curl` is never
     /// selected.
@@ -665,6 +674,7 @@ mod tests {
         );
         write_script(&root.join("curl"), "echo 'fake curl 0.0.0'");
 
+        let _env = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         let guard = PathGuard(std::env::var_os("PATH"));
         std::env::set_var("PATH", &root);
 

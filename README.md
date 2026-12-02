@@ -7,7 +7,7 @@
 [![PyPI](https://img.shields.io/pypi/v/eggress.svg)](https://pypi.org/project/eggress/)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/eggress?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/eggress)
 
-A Rust-native, embeddable, multi-protocol proxy framework and CLI with practical compatibility with Python `pproxy`.
+A Rust-native, embeddable, multi-protocol proxy framework and CLI targeting at least full functional parity with Python `pproxy` 2.7.9.
 
 ## Installation
 
@@ -112,7 +112,7 @@ For listener-free outbound chains use `eggress-outbound` directly (`eggress_embe
 
 ## pproxy compatibility
 
-Behavioral compatibility targets pinned `pproxy==2.7.9`. Per-feature truth lives in the [compatibility matrix](https://github.com/eggstack/eggress/blob/main/docs/parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md) and [capability manifest](https://github.com/eggstack/eggress/blob/main/docs/parity/pproxy_capability_manifest.toml) (`matched` / `supported_difference` / `platform_limited` / `intentional_non_parity`). Notable boundaries: SSH and QUIC/HTTP/3 are opt-in features, SSR and legacy ciphers are opt-in compat paths, `--daemon` is Linux-only, SOCKS BIND is refused, HTTPS uses CONNECT tunneling (no MITM). Migrating: [docs/PPROXY_MIGRATION.md](https://github.com/eggstack/eggress/blob/main/docs/PPROXY_MIGRATION.md).
+The required compatibility target is at least full functional parity with pinned `pproxy==2.7.9`, including the exotic protocols, and every protocol family is compiled into the default build (`full`); `slim` is the reduced opt-out set. Per-feature truth lives in the [compatibility matrix](https://github.com/eggstack/eggress/blob/main/docs/parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md) and [capability manifest](https://github.com/eggstack/eggress/blob/main/docs/parity/pproxy_capability_manifest.toml) (`matched` / `supported_difference` / `platform_limited` / `gap`). No tracked `gap` remains: macOS `pf://` original-destination recovery is `platform_limited` (implemented against the correct 84-byte `pfioc_natlook`, with macOS-hardware verification outstanding), the exotic `cast5-cfb`/`idea-cfb`/`rc2-cfb`/`seed-cfb` names run, pproxy's SOCKS5 UDP reply framing is matched on the pproxy paths, and SSR-over-UDP with external plugins is withdrawn as a claimed gap because pproxy 2.7.9 has neither. `--daemon` is Linux-only, SOCKS BIND is refused because pproxy refuses it too, and HTTPS uses CONNECT tunneling (no MITM). Migrating: [docs/PPROXY_MIGRATION.md](https://github.com/eggstack/eggress/blob/main/docs/PPROXY_MIGRATION.md).
 
 ## Project structure
 

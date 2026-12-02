@@ -35,7 +35,7 @@ at the time of writing; it is a frozen snapshot and is intentionally not updated
 | `socks4_server` | Compatible | Differential (pproxy==2.7.9) | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored` |
 | `socks4a_server` | Compatible | Differential (pproxy==2.7.9) | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored` |
 | `socks5_connect_server` | Compatible | Differential (pproxy==2.7.9) | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored` |
-| `socks5_udp_associate_server` | Supported | Differential (pproxy==2.7.9) — framing differs | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored` |
+| `socks5_udp_associate_server` | Supported | Differential (pproxy==2.7.9) — request framing identical; reply header omitted to match pproxy | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored` |
 | `shadowsocks_tcp_upstream` | Supported | Standard AEAD interop | `cargo test -p eggress-protocol-shadowsocks` |
 | `trojan_upstream` | Partial | Synthetic only (client-only) | `cargo test -p eggress-protocol-trojan` |
 
@@ -43,7 +43,7 @@ at the time of writing; it is a frozen snapshot and is intentionally not updated
 
 | Feature | Tier | Evidence | How to run |
 |---------|------|----------|------------|
-| `socks5_udp_associate_relay` | Partial | Differential (pproxy==2.7.9) — framing differs | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored` |
+| `socks5_udp_associate_relay` | Partial | Differential (pproxy==2.7.9) — pproxy reply framing implemented for `standalone_pproxy_udp` | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored` |
 | `shadowsocks_udp` | Supported | Standard Shadowsocks UDP interop plus pproxy PacketCipher vectors/inbound integration | `cargo test -p eggress-runtime shadowsocks_udp`; `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test interoperability_pproxy -- --ignored --test-threads=1 pproxy_shadowsocks` |
 | `direct_udp_forwarding` | Supported | Synthetic | `cargo test -p eggress-runtime udp` (SOCKS5 ASSOCIATE) + `cargo test -p eggress-runtime standalone` (standalone pproxy UDP relay) |
 | `standalone_udp_relay` | Supported | Differential (pproxy==2.7.9) — standalone mode | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored -- standalone_udp` |

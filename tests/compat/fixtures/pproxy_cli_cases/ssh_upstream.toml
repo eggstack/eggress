@@ -1,0 +1,10 @@
+id = "ssh_upstream"
+args = ["-l", "socks5://127.0.0.1:1080", "-r", "ssh://user@host:22"]
+expected_exit_code = 0
+expected_warnings = []
+toml_content_must_contain = [
+    "version = 1",
+    "[[listeners]]",
+    'protocols = ["socks5"]',
+    'uri = "ssh://user@host:22"',
+]

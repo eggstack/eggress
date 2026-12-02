@@ -152,9 +152,9 @@ async fn test_original_destination_recovery_mock() {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn test_original_destination_returns_unsupported_on_non_linux() {
+async fn test_original_destination_returns_unsupported_on_unsupported_platform() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
         .await

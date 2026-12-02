@@ -392,6 +392,11 @@ upstream_group = "tcp-upstream"
     }
 }
 
+// `rc4-md5` is a pproxy 2.7.9 legacy cipher: outside the inventory in the
+// lean build, inside it once `legacy-crypto` is compiled in. The rejection
+// contract therefore only exists in the lean graph; the parity-build
+// counterpart is `shadowsocks_upstream_legacy_method_accepted`.
+#[cfg(not(feature = "legacy-crypto"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shadowsocks_upstream_unsupported_method_rejected() {
     install_crypto();
@@ -460,7 +465,13 @@ upstream_group = "tcp-upstream"
         .unwrap();
 
     let mut reply = [0u8; 10];
-    stream.read_exact(&mut reply).await.unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        stream.read_exact(&mut reply),
+    )
+    .await
+    .expect("SOCKS5 CONNECT reply must arrive within 10s")
+    .unwrap();
     // CONNECT should fail because the upstream handshake fails
     assert_ne!(
         reply[1], 0x00,

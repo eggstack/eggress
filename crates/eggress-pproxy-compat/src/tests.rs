@@ -965,7 +965,6 @@ fn cross_surface_aggregate_tier_unsupported_for_hard_unsupported_feature() {
     #[cfg(feature = "daemon")]
     {
         assert!(!output.has_unsupported());
-        return;
     }
     #[cfg(not(feature = "daemon"))]
     {
@@ -1005,7 +1004,6 @@ fn cross_surface_aggregate_tier_unsupported_for_ssh_upstream_in_chain() {
     #[cfg(feature = "ssh")]
     {
         assert!(!output.has_unsupported());
-        return;
     }
     #[cfg(not(feature = "ssh"))]
     {

@@ -12,7 +12,21 @@ readme = "README.md"
 
 [features]
 default = ["full"]
-full = ["common", "extended", "operations", "reverse", "pproxy-compat", "pproxy-legacy"]
+# `full` is the parity build: ssh, quic and legacy ciphers are included by
+# default. There is no pproxy-daemon feature in this facade. Use
+# `--no-default-features --features slim` for the previous reduced set.
+full = [
+    "common",
+    "extended",
+    "operations",
+    "reverse",
+    "pproxy-compat",
+    "pproxy-legacy",
+    "ssh",
+    "quic",
+    "legacy-crypto",
+]
+slim = ["common", "extended", "operations", "reverse", "pproxy-compat", "pproxy-legacy"]
 common = ["eggress-runtime/common"]
 extended = ["eggress-runtime/extended", "eggress-outbound/extended"]
 pproxy-legacy = ["eggress-runtime/pproxy-legacy", "eggress-outbound/pproxy-legacy"]

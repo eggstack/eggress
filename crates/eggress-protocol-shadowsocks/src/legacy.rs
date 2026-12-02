@@ -41,6 +41,10 @@ enum Algorithm {
     Aes { bits: u16, mode: BlockMode },
     Blowfish { mode: BlockMode },
     Des { mode: BlockMode },
+    Cast5 { mode: BlockMode },
+    Idea { mode: BlockMode },
+    Rc2 { mode: BlockMode },
+    Seed { mode: BlockMode },
     Camellia { bits: u16 },
     ChaCha20,
     ChaCha20Ietf,
@@ -110,6 +114,42 @@ impl LegacyMethod {
                 8,
                 ota,
             ),
+            "cast5-cfb" => Self::new(
+                "cast5-cfb",
+                Algorithm::Cast5 {
+                    mode: BlockMode::Cfb(64),
+                },
+                16,
+                8,
+                ota,
+            ),
+            "idea-cfb" => Self::new(
+                "idea-cfb",
+                Algorithm::Idea {
+                    mode: BlockMode::Cfb(64),
+                },
+                16,
+                8,
+                ota,
+            ),
+            "rc2-cfb" => Self::new(
+                "rc2-cfb",
+                Algorithm::Rc2 {
+                    mode: BlockMode::Cfb(64),
+                },
+                16,
+                8,
+                ota,
+            ),
+            "seed-cfb" => Self::new(
+                "seed-cfb",
+                Algorithm::Seed {
+                    mode: BlockMode::Cfb(128),
+                },
+                16,
+                16,
+                ota,
+            ),
             "camellia-128-cfb" => Self::new(
                 "camellia-128-cfb",
                 Algorithm::Camellia { bits: 128 },
@@ -136,11 +176,6 @@ impl LegacyMethod {
             "xchacha20" => Self::new("xchacha20", Algorithm::XChaCha20, 32, 24, ota),
             "salsa20" => Self::new("salsa20", Algorithm::Salsa20, 32, 8, ota),
             "xsalsa20" => Self::new("xsalsa20", Algorithm::XSalsa20, 32, 24, ota),
-            // These names are in pproxy's inventory, but no maintained safe
-            // Rust implementation is available in the workspace yet.
-            "cast5-cfb" | "idea-cfb" | "rc2-cfb" | "seed-cfb" => {
-                return Err(ShadowsocksError::LegacyMethodUnsupported(base.to_string()))
-            }
             _ => return Err(ShadowsocksError::UnsupportedMethod(input.to_string())),
         };
         Ok(method)
@@ -199,11 +234,15 @@ enum BlockCipher {
     Aes128(aes::Aes128),
     Aes192(aes::Aes192),
     Aes256(aes::Aes256),
-    Blowfish(blowfish::Blowfish),
+    Blowfish(Box<blowfish::Blowfish>),
     Des(des::Des),
     Camellia128(camellia::Camellia128),
     Camellia192(camellia::Camellia192),
     Camellia256(camellia::Camellia256),
+    Cast5(cast5::Cast5),
+    Idea(idea::Idea),
+    Rc2(rc2::Rc2),
+    Seed(SeedCipher),
 }
 
 impl BlockCipher {
@@ -231,7 +270,7 @@ impl BlockCipher {
             Algorithm::Blowfish { .. } => {
                 use blowfish::cipher::KeyInit as _;
                 blowfish::Blowfish::new_from_slice(key)
-                    .map(Self::Blowfish)
+                    .map(|cipher| Self::Blowfish(Box::new(cipher)))
                     .map_err(|_| invalid())
             }
             Algorithm::Des { .. } => {
@@ -258,6 +297,25 @@ impl BlockCipher {
                     .map(Self::Camellia256)
                     .map_err(|_| invalid())
             }
+            Algorithm::Cast5 { .. } => {
+                use cast5::cipher::KeyInit as _;
+                cast5::Cast5::new_from_slice(key)
+                    .map(Self::Cast5)
+                    .map_err(|_| invalid())
+            }
+            Algorithm::Idea { .. } => {
+                use idea::cipher::KeyInit as _;
+                idea::Idea::new_from_slice(key)
+                    .map(Self::Idea)
+                    .map_err(|_| invalid())
+            }
+            Algorithm::Rc2 { .. } => {
+                use rc2::cipher::KeyInit as _;
+                rc2::Rc2::new_from_slice(key)
+                    .map(Self::Rc2)
+                    .map_err(|_| invalid())
+            }
+            Algorithm::Seed { .. } => SeedCipher::new(key).map(Self::Seed),
             _ => Err(ShadowsocksError::Other("not a block cipher".into())),
         }
     }
@@ -265,8 +323,10 @@ impl BlockCipher {
     fn block_len(&self) -> usize {
         match self {
             Self::Aes128(_) | Self::Aes192(_) | Self::Aes256(_) => 16,
-            Self::Blowfish(_) | Self::Des(_) => 8,
-            Self::Camellia128(_) | Self::Camellia192(_) | Self::Camellia256(_) => 16,
+            Self::Blowfish(_) | Self::Des(_) | Self::Cast5(_) | Self::Idea(_) | Self::Rc2(_) => 8,
+            Self::Camellia128(_) | Self::Camellia192(_) | Self::Camellia256(_) | Self::Seed(_) => {
+                16
+            }
         }
     }
 
@@ -279,9 +339,143 @@ impl BlockCipher {
             Self::Camellia128(cipher) => encrypt_block_04(cipher, input, output),
             Self::Camellia192(cipher) => encrypt_block_04(cipher, input, output),
             Self::Camellia256(cipher) => encrypt_block_04(cipher, input, output),
-            Self::Blowfish(cipher) => encrypt_block_05(cipher, input, output),
+            Self::Blowfish(cipher) => encrypt_block_05(cipher.as_ref(), input, output),
+            Self::Cast5(cipher) => encrypt_block_cipher05(cipher, input, output),
+            Self::Idea(cipher) => encrypt_block_cipher05(cipher, input, output),
+            Self::Rc2(cipher) => encrypt_block_cipher05(cipher, input, output),
+            Self::Seed(cipher) => cipher.encrypt_block(input, output),
         }
     }
+}
+
+// SEED is ported from pproxy 2.7.9's pure-Python cipherpy.py (class SEED),
+// Copyright (c) 2015 qwj, MIT license.
+const SEED_S0: [u8; 256] = [
+    0xa9, 0x85, 0xd6, 0xd3, 0x54, 0x1d, 0xac, 0x25, 0x5d, 0x43, 0x18, 0x1e, 0x51, 0xfc, 0xca, 0x63,
+    0x28, 0x44, 0x20, 0x9d, 0xe0, 0xe2, 0xc8, 0x17, 0xa5, 0x8f, 0x03, 0x7b, 0xbb, 0x13, 0xd2, 0xee,
+    0x70, 0x8c, 0x3f, 0xa8, 0x32, 0xdd, 0xf6, 0x74, 0xec, 0x95, 0x0b, 0x57, 0x5c, 0x5b, 0xbd, 0x01,
+    0x24, 0x1c, 0x73, 0x98, 0x10, 0xcc, 0xf2, 0xd9, 0x2c, 0xe7, 0x72, 0x83, 0x9b, 0xd1, 0x86, 0xc9,
+    0x60, 0x50, 0xa3, 0xeb, 0x0d, 0xb6, 0x9e, 0x4f, 0xb7, 0x5a, 0xc6, 0x78, 0xa6, 0x12, 0xaf, 0xd5,
+    0x61, 0xc3, 0xb4, 0x41, 0x52, 0x7d, 0x8d, 0x08, 0x1f, 0x99, 0x00, 0x19, 0x04, 0x53, 0xf7, 0xe1,
+    0xfd, 0x76, 0x2f, 0x27, 0xb0, 0x8b, 0x0e, 0xab, 0xa2, 0x6e, 0x93, 0x4d, 0x69, 0x7c, 0x09, 0x0a,
+    0xbf, 0xef, 0xf3, 0xc5, 0x87, 0x14, 0xfe, 0x64, 0xde, 0x2e, 0x4b, 0x1a, 0x06, 0x21, 0x6b, 0x66,
+    0x02, 0xf5, 0x92, 0x8a, 0x0c, 0xb3, 0x7e, 0xd0, 0x7a, 0x47, 0x96, 0xe5, 0x26, 0x80, 0xad, 0xdf,
+    0xa1, 0x30, 0x37, 0xae, 0x36, 0x15, 0x22, 0x38, 0xf4, 0xa7, 0x45, 0x4c, 0x81, 0xe9, 0x84, 0x97,
+    0x35, 0xcb, 0xce, 0x3c, 0x71, 0x11, 0xc7, 0x89, 0x75, 0xfb, 0xda, 0xf8, 0x94, 0x59, 0x82, 0xc4,
+    0xff, 0x49, 0x39, 0x67, 0xc0, 0xcf, 0xd7, 0xb8, 0x0f, 0x8e, 0x42, 0x23, 0x91, 0x6c, 0xdb, 0xa4,
+    0x34, 0xf1, 0x48, 0xc2, 0x6f, 0x3d, 0x2d, 0x40, 0xbe, 0x3e, 0xbc, 0xc1, 0xaa, 0xba, 0x4e, 0x55,
+    0x3b, 0xdc, 0x68, 0x7f, 0x9c, 0xd8, 0x4a, 0x56, 0x77, 0xa0, 0xed, 0x46, 0xb5, 0x2b, 0x65, 0xfa,
+    0xe3, 0xb9, 0xb1, 0x9f, 0x5e, 0xf9, 0xe6, 0xb2, 0x31, 0xea, 0x6d, 0x5f, 0xe4, 0xf0, 0xcd, 0x88,
+    0x16, 0x3a, 0x58, 0xd4, 0x62, 0x29, 0x07, 0x33, 0xe8, 0x1b, 0x05, 0x79, 0x90, 0x6a, 0x2a, 0x9a,
+];
+
+const SEED_S1: [u8; 256] = [
+    0x38, 0xe8, 0x2d, 0xa6, 0xcf, 0xde, 0xb3, 0xb8, 0xaf, 0x60, 0x55, 0xc7, 0x44, 0x6f, 0x6b, 0x5b,
+    0xc3, 0x62, 0x33, 0xb5, 0x29, 0xa0, 0xe2, 0xa7, 0xd3, 0x91, 0x11, 0x06, 0x1c, 0xbc, 0x36, 0x4b,
+    0xef, 0x88, 0x6c, 0xa8, 0x17, 0xc4, 0x16, 0xf4, 0xc2, 0x45, 0xe1, 0xd6, 0x3f, 0x3d, 0x8e, 0x98,
+    0x28, 0x4e, 0xf6, 0x3e, 0xa5, 0xf9, 0x0d, 0xdf, 0xd8, 0x2b, 0x66, 0x7a, 0x27, 0x2f, 0xf1, 0x72,
+    0x42, 0xd4, 0x41, 0xc0, 0x73, 0x67, 0xac, 0x8b, 0xf7, 0xad, 0x80, 0x1f, 0xca, 0x2c, 0xaa, 0x34,
+    0xd2, 0x0b, 0xee, 0xe9, 0x5d, 0x94, 0x18, 0xf8, 0x57, 0xae, 0x08, 0xc5, 0x13, 0xcd, 0x86, 0xb9,
+    0xff, 0x7d, 0xc1, 0x31, 0xf5, 0x8a, 0x6a, 0xb1, 0xd1, 0x20, 0xd7, 0x02, 0x22, 0x04, 0x68, 0x71,
+    0x07, 0xdb, 0x9d, 0x99, 0x61, 0xbe, 0xe6, 0x59, 0xdd, 0x51, 0x90, 0xdc, 0x9a, 0xa3, 0xab, 0xd0,
+    0x81, 0x0f, 0x47, 0x1a, 0xe3, 0xec, 0x8d, 0xbf, 0x96, 0x7b, 0x5c, 0xa2, 0xa1, 0x63, 0x23, 0x4d,
+    0xc8, 0x9e, 0x9c, 0x3a, 0x0c, 0x2e, 0xba, 0x6e, 0x9f, 0x5a, 0xf2, 0x92, 0xf3, 0x49, 0x78, 0xcc,
+    0x15, 0xfb, 0x70, 0x75, 0x7f, 0x35, 0x10, 0x03, 0x64, 0x6d, 0xc6, 0x74, 0xd5, 0xb4, 0xea, 0x09,
+    0x76, 0x19, 0xfe, 0x40, 0x12, 0xe0, 0xbd, 0x05, 0xfa, 0x01, 0xf0, 0x2a, 0x5e, 0xa9, 0x56, 0x43,
+    0x85, 0x14, 0x89, 0x9b, 0xb0, 0xe5, 0x48, 0x79, 0x97, 0xfc, 0x1e, 0x82, 0x21, 0x8c, 0x1b, 0x5f,
+    0x77, 0x54, 0xb2, 0x1d, 0x25, 0x4f, 0x00, 0x46, 0xed, 0x58, 0x52, 0xeb, 0x7e, 0xda, 0xc9, 0xfd,
+    0x30, 0x95, 0x65, 0x3c, 0xb6, 0xe4, 0xbb, 0x7c, 0x0e, 0x50, 0x39, 0x26, 0x32, 0x84, 0x69, 0x93,
+    0x37, 0xe7, 0x24, 0xa4, 0xcb, 0x53, 0x0a, 0x87, 0xd9, 0x4c, 0x83, 0x8f, 0xce, 0x3b, 0x4a, 0xb7,
+];
+
+const SEED_KC: [u32; 16] = [
+    0x9e3779b9, 0x3c6ef373, 0x78dde6e6, 0xf1bbcdcc, 0xe3779b99, 0xc6ef3733, 0x8dde6e67, 0x1bbcdccf,
+    0x3779b99e, 0x6ef3733c, 0xdde6e678, 0xbbcdccf1, 0x779b99e3, 0xef3733c6, 0xde6e678d, 0xbcdccf1b,
+];
+
+struct SeedCipher {
+    round_keys: [(u32, u32); 16],
+}
+
+impl SeedCipher {
+    fn new(key: &[u8]) -> Result<Self, ShadowsocksError> {
+        let key: [u8; 16] = key
+            .try_into()
+            .map_err(|_| ShadowsocksError::InvalidKeyLength)?;
+        let mut key0 = u64::from_be_bytes(
+            key[..8]
+                .try_into()
+                .map_err(|_| ShadowsocksError::InvalidKeyLength)?,
+        );
+        let mut key1 = u64::from_be_bytes(
+            key[8..]
+                .try_into()
+                .map_err(|_| ShadowsocksError::InvalidKeyLength)?,
+        );
+        let mut round_keys = [(0u32, 0u32); 16];
+        for (index, constant) in SEED_KC.iter().copied().enumerate() {
+            round_keys[index] = (
+                seed_g(
+                    ((key0 >> 32) as u32)
+                        .wrapping_add((key1 >> 32) as u32)
+                        .wrapping_sub(constant),
+                ),
+                seed_g(
+                    (key0 as u32)
+                        .wrapping_sub(key1 as u32)
+                        .wrapping_add(constant),
+                ),
+            );
+            if index & 1 == 0 {
+                key0 = key0.rotate_right(8);
+            } else {
+                key1 = key1.rotate_left(8);
+            }
+        }
+        Ok(Self { round_keys })
+    }
+
+    fn encrypt_block(&self, input: &[u8], output: &mut [u8]) {
+        if input.len() != 16 || output.len() != 16 {
+            debug_assert!(
+                false,
+                "SEED block length mismatch: input {input_len}, output {output_len}",
+                input_len = input.len(),
+                output_len = output.len()
+            );
+            output.fill(0);
+            return;
+        }
+        let mut words = [0u32; 4];
+        for (word, chunk) in words.iter_mut().zip(input.chunks_exact(4)) {
+            *word = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        }
+        let [mut s0, mut s1, mut s2, mut s3] = words;
+        for &(k0, k1) in &self.round_keys {
+            let mut t0 = seed_g(s2 ^ k0 ^ s3 ^ k1);
+            let t1 = seed_g(t0.wrapping_add(s2 ^ k0));
+            t0 = seed_g(t1.wrapping_add(t0));
+            let next = [s2, s3, s0 ^ t0.wrapping_add(t1), s1 ^ t0];
+            [s0, s1, s2, s3] = next;
+        }
+        for (chunk, word) in output.chunks_exact_mut(4).zip([s2, s3, s0, s1]) {
+            chunk.copy_from_slice(&word.to_be_bytes());
+        }
+    }
+}
+
+fn seed_g(value: u32) -> u32 {
+    const MASK: [u8; 4] = [0xfc, 0xf3, 0xcf, 0x3f];
+    let bytes = value.to_le_bytes();
+    let mut output = 0u32;
+    for index in 0..4 {
+        let value = (SEED_S0[bytes[0] as usize] & MASK[index])
+            ^ (SEED_S1[bytes[1] as usize] & MASK[(index + 1) & 3])
+            ^ (SEED_S0[bytes[2] as usize] & MASK[(index + 2) & 3])
+            ^ (SEED_S1[bytes[3] as usize] & MASK[(index + 3) & 3]);
+        output |= u32::from(value) << (index * 8);
+    }
+    output
 }
 
 fn encrypt_block_04<C>(cipher: &C, input: &[u8], output: &mut [u8])
@@ -337,6 +531,38 @@ where
     output.copy_from_slice(&block);
 }
 
+fn encrypt_block_cipher05<C>(cipher: &C, input: &[u8], output: &mut [u8])
+where
+    C: cast5::cipher::BlockCipherEncrypt + cast5::cipher::BlockSizeUser,
+{
+    let mut block = match cast5::cipher::Block::<C>::try_from(input) {
+        Ok(block) => block,
+        Err(_) => {
+            debug_assert!(
+                false,
+                "cipher 0.5 block length mismatch: input {input_len}",
+                input_len = input.len()
+            );
+            output.fill(0);
+            return;
+        }
+    };
+    if output.len() != block.len() {
+        debug_assert!(
+            false,
+            "cipher 0.5 output length mismatch: expected {expected}, got {actual}",
+            expected = block.len(),
+            actual = output.len()
+        );
+        output.fill(0);
+        return;
+    }
+    cipher.encrypt_block(&mut block);
+    output.copy_from_slice(&block);
+}
+
+// The table cipher intentionally keeps its two 256-byte lookup tables inline.
+#[allow(clippy::large_enum_variant)]
 enum CipherState {
     Table {
         encrypt: [u8; 256],
@@ -348,7 +574,7 @@ enum CipherState {
         j: u8,
     },
     Block {
-        cipher: BlockCipher,
+        cipher: Box<BlockCipher>,
         mode: BlockMode,
         feedback: Vec<u8>,
         keystream: Vec<u8>,
@@ -401,23 +627,18 @@ impl CipherState {
                 } else {
                     Zeroizing::new(key.to_vec())
                 };
-                Ok(Rc4State::new(&rc4_key))
+                Ok(Rc4State::from_key(&rc4_key))
             }
-            Algorithm::Aes { mode, .. } => {
+            Algorithm::Aes { mode, .. }
+            | Algorithm::Blowfish { mode }
+            | Algorithm::Des { mode }
+            | Algorithm::Cast5 { mode }
+            | Algorithm::Idea { mode }
+            | Algorithm::Rc2 { mode }
+            | Algorithm::Seed { mode } => {
                 let cipher = BlockCipher::new(method, key)?;
                 Ok(Self::Block {
-                    cipher,
-                    mode,
-                    feedback: iv.to_vec(),
-                    keystream: Vec::new(),
-                    keystream_pos: 0,
-                    segment_buffer: Vec::new(),
-                })
-            }
-            Algorithm::Blowfish { mode } | Algorithm::Des { mode } => {
-                let cipher = BlockCipher::new(method, key)?;
-                Ok(Self::Block {
-                    cipher,
+                    cipher: Box::new(cipher),
                     mode,
                     feedback: iv.to_vec(),
                     keystream: Vec::new(),
@@ -428,7 +649,7 @@ impl CipherState {
             Algorithm::Camellia { .. } => {
                 let cipher = BlockCipher::new(method, key)?;
                 Ok(Self::Block {
-                    cipher,
+                    cipher: Box::new(cipher),
                     mode: BlockMode::Cfb(128),
                     feedback: iv.to_vec(),
                     keystream: Vec::new(),
@@ -534,7 +755,7 @@ impl CipherState {
 struct Rc4State;
 
 impl Rc4State {
-    fn new(key: &[u8]) -> CipherState {
+    fn from_key(key: &[u8]) -> CipherState {
         let mut s = [0u8; 256];
         s.iter_mut()
             .enumerate()
@@ -548,6 +769,7 @@ impl Rc4State {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_block(
     cipher: &BlockCipher,
     mode: BlockMode,
@@ -559,7 +781,7 @@ fn apply_block(
     decrypt: bool,
 ) {
     match mode {
-        BlockMode::Cfb(bits) if bits == 1 => {
+        BlockMode::Cfb(1) => {
             let mut encrypted = vec![0u8; feedback.len()];
             for byte in data {
                 let input = *byte;
@@ -1190,10 +1412,24 @@ mod tests {
             "bf-cfb",
             "des-cfb",
             "camellia-256-cfb",
+            "cast5-cfb",
+            "idea-cfb",
+            "rc2-cfb",
+            "seed-cfb",
         ] {
             assert!(LegacyMethod::parse(name).is_ok(), "{name}");
         }
-        assert!(LegacyMethod::parse("cast5-cfb").is_err());
+        for (name, key_len, iv_len) in [
+            ("cast5-cfb", 16, 8),
+            ("idea-cfb", 16, 8),
+            ("rc2-cfb", 16, 8),
+            ("seed-cfb", 16, 16),
+        ] {
+            let method = LegacyMethod::parse(name).unwrap();
+            assert_eq!(method.key_len(), key_len, "{name} key length");
+            assert_eq!(method.iv_len(), iv_len, "{name} IV length");
+        }
+        assert!(LegacyMethod::parse("totally-unknown").is_err());
         assert_eq!(
             LegacyMethod::parse("aes-128-cfb!-py").unwrap().name(),
             "aes-128-cfb"
@@ -1209,6 +1445,10 @@ mod tests {
             "aes-256-ctr",
             "chacha20-ietf",
             "salsa20",
+            "cast5-cfb",
+            "idea-cfb",
+            "rc2-cfb",
+            "seed-cfb",
         ] {
             let method = LegacyMethod::parse(name).unwrap();
             let key = derive_key(b"password", method.key_len());
@@ -1263,6 +1503,82 @@ mod tests {
 
     fn hex_encode(data: &[u8]) -> String {
         data.iter().map(|value| format!("{value:02x}")).collect()
+    }
+
+    #[test]
+    fn new_legacy_cipher_known_answer_vectors() {
+        let stream_vectors = [
+            (
+                "cast5-cfb",
+                "00ec43a5c23f5ccff76e",
+                "6f873de08e7c34f4ce64923cb052e615003d48fdc0a58dcf086cd9611fdbd6bb74a75c3359c62761",
+            ),
+            (
+                "idea-cfb",
+                "2cc33b9ed73f6f7b58c2",
+                "43a845db9b7c074054a4feaf76eb30041e3c8adb7f3fa7929c58374659750782be61459eef2e19af",
+            ),
+            (
+                "rc2-cfb",
+                "5dc53ef17b66109a1e95",
+                "32ae40b4372578a10cea4681d5b1be15917f5d5f894e0b7bf58f6b828767f350144962c90ec74727",
+            ),
+            (
+                "seed-cfb",
+                "19e64f6fae52babed6b5",
+                "768d312ae211d285eca76a72fa30e44618d557e73c65b62ad24038c96090928f8e44dea15e9e306c",
+            ),
+        ];
+        let stream40 = (0..40)
+            .map(|index| (index * 11 + 3) as u8)
+            .collect::<Vec<_>>();
+        for (name, kat, stream_kat) in stream_vectors {
+            let method = LegacyMethod::parse(name).unwrap();
+            let key = derive_key(b"password", method.key_len());
+            let iv = (0..method.iv_len())
+                .map(|value| value as u8)
+                .collect::<Vec<_>>();
+            let mut state = CipherState::new(method, &key, &iv).unwrap();
+            let mut data = b"legacy-kat".to_vec();
+            state.apply(&mut data, false);
+            assert_eq!(hex_encode(&data), kat, "{name} short stream");
+
+            let mut state = CipherState::new(method, &key, &iv).unwrap();
+            let mut data = stream40.clone();
+            state.apply(&mut data, false);
+            assert_eq!(hex_encode(&data), stream_kat, "{name} 40-byte stream");
+        }
+
+        let raw_vectors = [
+            ("idea-cfb", "7950e5034f738c63"),
+            ("rc2-cfb", "5026fa44af7a7468"),
+            ("seed-cfb", "8849600b6edd1888eddc5987563db9ab"),
+        ];
+        for (name, expected) in raw_vectors {
+            let method = LegacyMethod::parse(name).unwrap();
+            let key = (0..method.key_len())
+                .map(|index| (index * 7 + 1) as u8)
+                .collect::<Vec<_>>();
+            let block_len = if name == "seed-cfb" { 16 } else { 8 };
+            let input = (0..block_len)
+                .map(|index| (index * 3 + 5) as u8)
+                .collect::<Vec<_>>();
+            let cipher = BlockCipher::new(method, &key).unwrap();
+            let mut output = vec![0; block_len];
+            cipher.encrypt_block(&input, &mut output);
+            assert_eq!(output, hex_decode(expected), "{name} raw block");
+        }
+    }
+
+    fn hex_decode(input: &str) -> Vec<u8> {
+        input
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let value = std::str::from_utf8(pair).unwrap();
+                u8::from_str_radix(value, 16).unwrap()
+            })
+            .collect()
     }
 
     #[tokio::test]

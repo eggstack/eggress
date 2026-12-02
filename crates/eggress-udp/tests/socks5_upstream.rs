@@ -6,11 +6,12 @@ use eggress_routing::upstream::{GroupFallback, UpstreamGroup, UpstreamRuntime};
 use eggress_routing::{CompiledRule, MatchExpr, RouteActionSpec, Router, RuleId, UpstreamGroupId};
 use eggress_udp::assoc::UdpAssociation;
 use eggress_udp::assoc::UdpAssociationId;
-use eggress_udp::codec::decode_packet;
+use eggress_udp::codec::{decode_packet, UdpFraming};
 use eggress_udp::limits::UdpLimits;
 use eggress_udp::metrics::UdpMetrics;
 use eggress_udp::registry::UdpAssociationRegistry;
 use eggress_udp::relay::{udp_relay_loop, RelayConfig};
+use eggress_udp::standalone::{standalone_udp_relay_with_framing, StandaloneUdpConfig};
 use eggress_udp::testkit::{Socks5TestMode, Socks5TestServerConfig, Socks5UdpTestServer};
 use eggress_udp::upstream_socks5::{
     open_socks5_udp_upstream, Socks5UdpUpstreamConfig, UdpUpstreamError,
@@ -192,6 +193,65 @@ fn relay_config(routing: Arc<dyn eggress_routing::RouteService>) -> (RelayConfig
         upstream_udp_bind: "127.0.0.1:0".parse().unwrap(),
     };
     (config, udp_metrics)
+}
+
+#[tokio::test]
+async fn standalone_pproxy_upstream_bare_reply_delivered_as_payload() {
+    let upstream = Socks5UdpTestServer::start(Socks5TestServerConfig {
+        mode: Socks5TestMode::EchoBareResponse,
+        relay_addr: None,
+    })
+    .await
+    .unwrap();
+    let routing = upstream_group_router(
+        socks5_upstream_chain(upstream.tcp_addr),
+        GroupFallback::Reject,
+    );
+    let metrics = Arc::new(UdpMetrics::new());
+    let relay_config = StandaloneUdpConfig {
+        routing,
+        udp_metrics: metrics,
+        limits: UdpLimits::default(),
+        listener: "pproxy-udp-test".to_string(),
+        generation: 1,
+        allow_private_egress: true,
+    };
+    let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let relay_addr = relay_socket.local_addr().unwrap();
+    let cancel = CancellationToken::new();
+    let relay_cancel = cancel.clone();
+    let relay_handle = tokio::spawn(async move {
+        standalone_udp_relay_with_framing(
+            relay_socket,
+            relay_config,
+            UdpFraming::Pproxy,
+            relay_cancel,
+        )
+        .await
+    });
+
+    let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    client.connect(relay_addr).await.unwrap();
+    client
+        .send(&ipv4_socks5_packet(
+            [127, 0, 0, 1],
+            8080,
+            b"bare upstream response",
+        ))
+        .await
+        .unwrap();
+    let mut received = [0u8; 256];
+    let n = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        client.recv(&mut received),
+    )
+    .await
+    .expect("timed out waiting for bare upstream response")
+    .unwrap();
+    assert_eq!(&received[..n], b"bare upstream response");
+
+    cancel.cancel();
+    relay_handle.await.unwrap().unwrap();
 }
 
 #[tokio::test]

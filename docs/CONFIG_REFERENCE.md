@@ -138,16 +138,18 @@ This mode accepts SOCKS5-framed UDP datagrams directly on the UDP socket without
 
 ### `[listeners.transparent]`
 
-Transparent TCP proxy support (Linux only, requires `SO_ORIGINAL_DST`).
+Transparent TCP proxy support. Linux uses `SO_ORIGINAL_DST`; macOS `pf` uses `DIOCNATLOOK` against `/dev/pf` and needs privileged access to that device.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `enabled` | bool | yes | Enable transparent proxy mode |
-| `protocol` | string | `"redir"` | Transparent proxy protocol: `"redir"` (iptables REDIRECT) or `"pf"` (macOS PF — not implemented) |
+| `protocol` | string | `"redir"` | Transparent proxy protocol: `"redir"` (iptables REDIRECT, or macOS PF redirection) or `"pf"` (macOS PF, selected explicitly so the capability gate probes `/dev/pf`) |
 
-When enabled, incoming connections have their original destination extracted via
-`SO_ORIGINAL_DST` (Linux) before protocol detection. This requires iptables or
-nftables REDIRECT rules to redirect traffic to the eggress listener port.
+When enabled, incoming connections have their original destination extracted
+before protocol detection: `SO_ORIGINAL_DST` on Linux, `DIOCNATLOOK` on macOS.
+This requires REDIRECT rules (iptables/nftables, or PF on macOS) to steer traffic
+to the eggress listener port. If the capability is unavailable or lacks
+privilege, the listener logs a warning and falls back to a normal TCP listener.
 
 **Platform requirements:**
 - Linux only (kernel 2.4+)
@@ -252,7 +254,7 @@ protocol://[user:pass@]host:port[/rule][+tls]
 
 **Shadowsocks URI:** `shadowsocks://method:password@host:port`
 
-Supported AEAD methods are `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, and `chacha20-ietf-poly1305`. Legacy stream ciphers remain rejected. The compatibility translator also accepts the bounded pproxy 2.7.9 `ssr://` surface; SSR requires the `pproxy-legacy` feature and uses a closed plugin list.
+Supported AEAD methods are `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, and `chacha20-ietf-poly1305`. Legacy stream ciphers remain rejected. The compatibility translator also accepts the bounded pproxy 2.7.9 `ssr://` surface; SSR framing is compiled into the default build via the `pproxy-legacy` feature and uses a closed plugin list.
 
 ```toml
 # Shadowsocks upstream (TCP)

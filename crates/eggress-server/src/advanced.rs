@@ -276,6 +276,8 @@ mod tests {
             trojan: None,
             fixed_target: None,
             local_bind: None,
+            #[cfg(feature = "ssh")]
+            ssh_sessions: None,
         }
     }
 

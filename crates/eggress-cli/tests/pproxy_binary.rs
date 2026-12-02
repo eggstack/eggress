@@ -228,6 +228,7 @@ fn startup_banner_shows_udp() {
 }
 
 #[test]
+#[cfg(any(not(feature = "pproxy-daemon"), not(target_os = "linux")))]
 fn unsupported_daemon_flag_fails() {
     let output = run_output(pproxy_bin().args([
         "-l",
@@ -298,6 +299,7 @@ fn debug_flag_accepted_independently() {
 }
 
 #[test]
+#[cfg(any(not(feature = "pproxy-daemon"), not(target_os = "linux")))]
 fn debug_flag_and_daemon_flag_still_fatal() {
     // Even though -d is independent of --daemon, --daemon remains
     // fatal before startup in pproxy compatibility mode.

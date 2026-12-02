@@ -145,6 +145,13 @@ fn golden_ssh_unsupported() {
     run_golden_test("ssh_unsupported");
 }
 
+// `ssh` is compiled into the default parity build, so an SSH *upstream* now
+// translates successfully; only SSH listeners stay unsupported.
+#[test]
+fn golden_ssh_upstream() {
+    run_golden_test("ssh_upstream");
+}
+
 #[test]
 fn golden_scheduler_flags() {
     run_golden_test("scheduler_flags");

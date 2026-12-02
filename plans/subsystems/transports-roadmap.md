@@ -14,7 +14,7 @@ Related ADRs:
 
 ## 1. Purpose and ownership boundary
 
-Owns transport upgrades over the byte stream: TLS (`eggress-transport-tls`, always available), SSH (`eggress-transport-ssh`, opt-in `ssh`), QUIC/H3 (`eggress-transport-quic`, `eggress-protocol-h3`, opt-in `quic`). Upgrades consume and return `BoxStream`. MUST NOT own protocol framing or chain orchestration; H2 pool registries live under policy-scoped ownership shared with outbound.
+Owns transport upgrades over the byte stream: TLS (`eggress-transport-tls`, always available), SSH (`eggress-transport-ssh`, `ssh` feature, on by default in the `full` parity build), QUIC/H3 (`eggress-transport-quic`, `eggress-protocol-h3`, `quic` feature, likewise default). Upgrades consume and return `BoxStream`. MUST NOT own protocol framing or chain orchestration; H2 pool registries live under policy-scoped ownership shared with outbound.
 
 Architecture: `architecture/transports-tls.md`, `architecture/transports-ssh-quic-h3.md`.
 

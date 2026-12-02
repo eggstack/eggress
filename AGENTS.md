@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rust-native, embeddable multi-protocol proxy framework + CLI targeting practical compatibility with Python `pproxy==2.7.9` (oracle pin). Strict drop-in parity is never assumed from names/shapes alone.
+Rust-native, embeddable multi-protocol proxy framework + CLI targeting at least full functional parity with Python `pproxy==2.7.9` (oracle pin), with parity features in the default build. Behavioral parity is never assumed from names/shapes alone; evidence rules still apply.
 
 ## Layout
 
@@ -26,7 +26,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
-- `eggress-cli` default `full` leaves off `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto`, `pproxy-daemon` (note: `eggress-embed` `full` includes `pproxy-legacy`): after touching those paths also run `cargo check -p eggress-cli --locked --no-default-features --features full,ssh,quic,pproxy-legacy,legacy-crypto,pproxy-daemon --bins`. Never substitute `--all-features` (drags in test-only `insecure-quic`).
+- `eggress-cli` and `eggress-embed` default `full` are the parity builds: `full` includes `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto` and (CLI only) `pproxy-daemon`, matching the release archives. `slim` is the reduced opt-out set. After touching those paths also run `cargo check -p eggress-cli --locked --no-default-features --features slim --bins` plus the individual no-default slices for whichever feature changed. Never substitute `--all-features` (drags in test-only `insecure-quic`).
 - For `eggress-embed` feature-boundary changes, also run the no-default `ssh`, `pproxy-compat`, and `ssh,pproxy-compat` compile slices plus the required embed OpenSSH regression: `EGRESS_REQUIRE_OPENSSH_TESTS=1 cargo test -p eggress-embed --locked --no-default-features --features ssh,pproxy-compat --test ssh -- --nocapture`. The fixture may skip only when OpenSSH tools are genuinely unavailable in optional local runs; CI installs `openssh-server` and requires the test.
 - For `eggress-outbound` feature-boundary changes, also run the no-default base plus the `toml`, `pproxy-compat`, `ssh`, `ssh,pproxy-compat`, and `udp` slices (exact commands in `docs/CI_STATUS.md`): `cargo check -p eggress-outbound --locked --no-default-features [--features <slice>]` for each slice.
 - Python-facing changes: `(cd crates/eggress-python && ../../.venv/bin/maturin develop)` after creating `.venv` with `maturin>=1.0,<2.0`, `pytest`, `pytest-asyncio>=0.23,<1`, `cryptography>=42,<47`; also `pip install --no-deps ./python-pproxy-compat`. Always run pytest from repo root — `pytest.ini` forces `--import-mode=importlib` so `python/eggress` can't shadow the built `_eggress` extension. Target: `.venv/bin/python -m pytest python/tests tests/compat -q`.

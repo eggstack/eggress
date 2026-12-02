@@ -15,13 +15,15 @@ option. This requires:
 
 Both operations require `unsafe`. The workspace enforces
 `unsafe_code = "deny"` in every crate's `[lints]` table. This ADR records
-the single, narrow exception for the transparent proxy module and the
+the platform-FFI exceptions for the transparent proxy module and the
 invariants the unsafe code must maintain.
 
 ## Decision
 
-The transparent proxy module contains four `unsafe` operations, all gated by
-`#[cfg(target_os = "linux")]`:
+The transparent proxy module contains four Linux `unsafe` operations, all
+gated by `#[cfg(target_os = "linux")]`, plus one macOS operation added by
+[ADR-0005](../../plans/adrs/ADR-0005-macos-pf-original-destination.md) and
+catalogued below:
 
 | Location | Operation | Invariant |
 |----------|-----------|-----------|
@@ -40,6 +42,21 @@ Direct unit tests cover:
 - IPv4 and IPv6 round-trip parsing
 - Truncated lengths rejecting
 - Unknown address family rejecting
+
+### macOS PF extension (ADR-0005)
+
+Closing the macOS `pf://` gap needed one further FFI call. It lives in the
+same module and is gated by `#[cfg(target_os = "macos")]`, with a single
+per-function `#[allow(unsafe_code)]` rather than a module-wide allowance:
+
+| Location | Operation | Invariant |
+|----------|-----------|-----------|
+| `pf_natlook_ioctl` | `libc::ioctl(fd, DIOCNATLOOK, &mut request)` | `fd` is a live `/dev/pf` descriptor opened for the duration of one lookup. `request` is a properly aligned stack `PfIocNatlook` whose size and field offsets are pinned by `std::mem::size_of`/`offset_of!` compile-time asserts: 84 bytes total, `af`/`proto`/`proto_variant`/`direction` at 80/81/82/83, matching `DIOCNATLOOK = 0xc0544417`. The kernel writes only within that struct. |
+
+The request layout is deliberately *not* byte-compatible with pinned pproxy
+2.7.9, which packs 82 bytes (`!16s16s32xHxxHxx8xBBxB`) for an 84-byte
+`struct pfioc_natlook` and therefore lets the kernel read two bytes past its
+buffer. ADR-0005 records that defect and the decision not to reproduce it.
 
 ## IPv6 caveat
 
@@ -66,7 +83,9 @@ unsafe footprint easy to audit in place.
 ## Consequences
 
 - The workspace `unsafe_code = "deny"` lint remains in force everywhere
-  except this single Linux-only module.
+  except this module's platform-gated FFI sites (`#[cfg(target_os = "linux")]`
+  `getsockopt`/reinterpret casts, and the `#[cfg(target_os = "macos")]` PF
+  ioctl).
 - Any future contributor adding unsafe code in this module must include a
   `// SAFETY:` comment and add a unit test for the new path.
 - Reviewers should treat additions to `transparent.rs` as security-sensitive.

@@ -44,11 +44,21 @@ pub async fn try_start_udp_echo_server_ipv6() -> Option<SocketAddr> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Socks5TestMode {
     NoAuth,
-    UsernamePassword { username: String, password: String },
-    EchoWithCredentials { username: String, password: String },
+    UsernamePassword {
+        username: String,
+        password: String,
+    },
+    EchoWithCredentials {
+        username: String,
+        password: String,
+    },
     AuthFailure,
-    AssociateFailure { reply_code: u8 },
+    AssociateFailure {
+        reply_code: u8,
+    },
     Echo,
+    /// Echo the received SOCKS5 UDP payload without a SOCKS5 UDP reply header.
+    EchoBareResponse,
     MethodStall,
     AuthStall,
     AssociateStall,
@@ -145,6 +155,7 @@ async fn handle_socks5_connection(
         }
         Socks5TestMode::NoAuth
         | Socks5TestMode::Echo
+        | Socks5TestMode::EchoBareResponse
         | Socks5TestMode::AuthStall
         | Socks5TestMode::AssociateStall => {
             if !methods.contains(&0x00) {
@@ -290,11 +301,14 @@ async fn handle_socks5_connection(
 
         if matches!(
             mode,
-            Socks5TestMode::Echo | Socks5TestMode::EchoWithCredentials { .. }
+            Socks5TestMode::Echo
+                | Socks5TestMode::EchoBareResponse
+                | Socks5TestMode::EchoWithCredentials { .. }
         ) {
             let udp_socket = std::sync::Arc::new(udp_socket);
             let udp_socket_clone = udp_socket.clone();
             let tx_clone = tx.clone();
+            let bare_response = matches!(mode, Socks5TestMode::EchoBareResponse);
             tokio::spawn(async move {
                 let mut buf = [0u8; 65535];
                 while let Ok((n, peer)) = udp_socket_clone.recv_from(&mut buf).await {
@@ -302,8 +316,13 @@ async fn handle_socks5_connection(
                         continue;
                     }
                     let payload = buf[10..n].to_vec();
-                    let _ = tx_clone.send(payload).await;
-                    let _ = udp_socket_clone.send_to(&buf[..n], peer).await;
+                    let _ = tx_clone.send(payload.clone()).await;
+                    let response = if bare_response {
+                        payload
+                    } else {
+                        buf[..n].to_vec()
+                    };
+                    let _ = udp_socket_clone.send_to(&response, peer).await;
                 }
             });
         }

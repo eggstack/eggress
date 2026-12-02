@@ -121,13 +121,12 @@ Legend: `[x]` complete, `[ ]` not complete.
 - [x] TCP client and server (standard SIP003 AEAD framing)
 - [x] UDP client and server (standard upstream AEAD plus pproxy-compatible standalone inbound format)
 - [x] AEAD cipher support (aes-128-gcm, aes-192-gcm, aes-256-gcm, chacha20-ietf-poly1305)
-- [x] Legacy stream ciphers and OTA behind the opt-in `legacy-crypto` feature
-      (unauthenticated compatibility path with warnings and fail-closed HMAC)
+- [x] Legacy stream ciphers and OTA, compiled into the default build via the
+      `legacy-crypto` feature (unauthenticated path with warnings and fail-closed HMAC)
 - [x] Interoperability with `shadowsocks-rust`
 - [x] pproxy 2.7.9 SSR address framing with IPv4, IPv6, domain, and optional auth prefix
-- [x] Bounded pproxy SSR plugin codecs behind the opt-in `pproxy-legacy`
-      feature (default CLI `full` no longer enables it; build with
-      `--features pproxy-legacy` to opt in)
+- [x] Bounded pproxy SSR plugin codecs, compiled into the default build via
+      the `pproxy-legacy` feature (`--no-default-features --features slim` omits them)
 - [x] Ordered `plain`, `origin`, `http_simple`, `tls1.2_ticket_auth`, `verify_simple`, and `verify_deflate` plugin names
 
 ## Trojan
@@ -186,8 +185,10 @@ Legend: `[x]` complete, `[ ]` not complete.
 - [x] Startup capability checks
 - [ ] Linux IPv6 original destination
 - [ ] Linux TPROXY workflow
-- [ ] macOS PF original-destination recovery (requires a future maintained safe
-      `/dev/pf` wrapper; external `pfctl` setup remains the workaround)
+- [x] macOS PF original-destination recovery (`DIOCNATLOOK` against the
+      documented `pfioc_natlook` layout, privileged `/dev/pf` access required;
+      macOS-hardware runtime verification outstanding, reported as
+      `platform_limited`)
 
 ## Administration and operations
 

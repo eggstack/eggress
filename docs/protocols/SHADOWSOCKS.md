@@ -213,7 +213,9 @@ Standard Shadowsocks clients can connect to the inbound listener:
 - ShadowsocksR (SSR) has a bounded pproxy compatibility path behind the
   `pproxy-legacy` feature. It implements pproxy's raw TCP address framing and
   six built-in plugin codecs: `plain`, `origin`, `http_simple`,
-  `tls1.2_ticket_auth`, `verify_simple`, and `verify_deflate`. UDP SSR,
-  external/SIP003 plugins remain unsupported. Legacy stream-cipher encryption
-  is a separate `legacy-crypto` compatibility path. The TLS-ticket plugin is an
-  obfuscation codec, not TLS.
+  `tls1.2_ticket_auth`, `verify_simple`, and `verify_deflate`. Those six are
+  the whole 2.7.9 surface: pproxy defines no SSR-over-UDP path and loads no
+  external/SIP003 plugins, so neither is a missing capability. Legacy
+  stream-cipher encryption, including `cast5-cfb`, `idea-cfb`, `rc2-cfb` and
+  `seed-cfb`, is a separate `legacy-crypto` compatibility path. The TLS-ticket
+  plugin is an obfuscation codec, not TLS.

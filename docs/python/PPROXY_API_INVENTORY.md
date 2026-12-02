@@ -120,7 +120,7 @@ classification against eggress (Rust).
 
 | Method | Tier | Rationale |
 |--------|------|-----------|
-| All methods | **B** | Bounded raw TCP SSR framing is available behind `pproxy-legacy`; legacy encryption and UDP SSR remain outside scope |
+| All methods | **B** | Bounded raw TCP SSR framing is available behind `pproxy-legacy`. pproxy 2.7.9 defines no SSR UDP path and loads no external plugins, so the closed built-in set is the whole surface |
 
 **eggress support:** Inbound: **Yes (feature-gated)** | Upstream: **Yes (feature-gated)**
 

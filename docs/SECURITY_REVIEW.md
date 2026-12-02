@@ -180,8 +180,12 @@ Adversaries may include malicious clients on the network, compromised upstream p
   `aes-256-gcm`, `chacha20-ietf-poly1305`); legacy stream cipher URIs produce
   `LegacyMethodUnsupported` errors with a message suggesting AEAD methods.
 - SSR is available only through the bounded `pproxy-legacy` compatibility path:
-  raw TCP address framing and the six pproxy built-in plugin codecs. UDP SSR,
-  external plugins, and legacy stream-cipher encryption remain unsupported.
+  raw TCP address framing and the six pproxy built-in plugin codecs. pproxy
+  2.7.9 defines no SSR-over-UDP path and loads no external plugins, so that
+  closed set is the whole upstream surface. Legacy stream-cipher encryption
+  (including `cast5-cfb`, `idea-cfb`, `rc2-cfb` and `seed-cfb`) is a separate
+  `legacy-crypto` path, compiled in by default but never selected unless
+  configured, and unauthenticated by design.
   SSR/plugin obfuscation is not a security boundary; the
   `tls1.2_ticket_auth` codec is not real TLS. Unsupported combinations produce
   structured diagnostics.

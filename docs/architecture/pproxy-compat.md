@@ -60,13 +60,13 @@ and unsupported features with this dominance order (worst first):
 The aggregate classifier consults the native per-diagnostic tier of every
 unsupported feature id via `manifest_tier_for_unsupported_feature()`
 (which reuses the per-diagnostic tier owned by
-`classify_unsupported_feature_tier()`), so known intentional exclusions
-(SSR listener/upstream) report as
+`classify_unsupported_feature_tier()`), so feature-off refusals
+(SSR listener/upstream in a build without `pproxy-legacy`) report as
 `intentional_non_parity` rather than being collapsed into generic
 `unsupported`. SSH upstreams are now feature-gated compatibility support;
 SSH listener use remains an upstream-only structured refusal. The old SSR
 listener/upstream category names are retained only for diagnostic read
-compatibility; new unsupported SSR output is limited to SSR UDP. Unknown
+compatibility. Unknown
 warning categories and unknown unsupported feature ids fail closed to
 `unsupported`.
 
@@ -125,8 +125,8 @@ The translator parses combined protocols, fragment auth, local binding, canonica
 `wss{host:port}://listener` fixed targets, the retained legacy raw fixed-target
 extension, canonical raw rule suffixes, and the bounded pproxy SSR plugin
 list. Unknown plugins fail during URI parsing; plugin-bearing SSR
-configuration requires the `pproxy-legacy` feature and unsupported contexts
-fail before startup. Unsupported fields are reported after parsing. Common HTTP/SOCKS, HTTP-only,
+configuration is compiled in by default (`pproxy-legacy`; omitted by `slim`)
+and unsupported contexts fail before startup. Unsupported fields are reported after parsing. Common HTTP/SOCKS, HTTP-only,
 AEAD Shadowsocks, H2, WS/WSS, raw, tunnel, and Unix-domain TCP upstream flows lower through the
 same native URI/config path. H2 and WSS normalize to the native `+tls` form;
 raw/tunnel brace-delimited targets become the native raw endpoint. Bounded

@@ -345,17 +345,18 @@ async fn ssh_hop_zero_local_bind_uses_fresh_session() {
     assert_eq!(&response, b"bound-ssh");
     drop(bound_stream);
 
-    let observed = handshakes.lock().unwrap();
-    assert_eq!(
-        observed.len(),
-        2,
-        "local-bind must establish a fresh SSH session"
-    );
-    assert!(
-        observed.iter().any(|peer| peer.port() == requested_port),
-        "SSH proxy must observe the explicit source port {requested_port}"
-    );
-    drop(observed);
+    {
+        let observed = handshakes.lock().unwrap();
+        assert_eq!(
+            observed.len(),
+            2,
+            "local-bind must establish a fresh SSH session"
+        );
+        assert!(
+            observed.iter().any(|peer| peer.port() == requested_port),
+            "SSH proxy must observe the explicit source port {requested_port}"
+        );
+    }
     sessions.shutdown().await;
     proxy_task.abort();
     echo_task.abort();

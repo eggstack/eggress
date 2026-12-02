@@ -10,9 +10,10 @@ manifests and phase reports are provenance only.
 Eggress provides broad pproxy 2.7.9 compatibility for documented HTTP/SOCKS,
 modern encrypted-proxy, routing, CLI, UDP, reverse, optional SSH/QUIC, and
 Python workflows, subject to the documented feature and platform boundaries.
-The deliberate exclusions are macOS PF original-destination recovery and the
-four unavailable legacy cipher names `cast5-cfb`, `idea-cfb`, `rc2-cfb`, and
-`seed-cfb`.
+No `gap` status remains. macOS PF original-destination recovery is
+`platform_limited` (implemented, with macOS-hardware verification outstanding)
+and the legacy cipher names `cast5-cfb`, `idea-cfb`, `rc2-cfb` and `seed-cfb`
+are implemented.
 
 ## Paired oracle scenarios
 

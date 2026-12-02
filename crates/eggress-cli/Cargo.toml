@@ -12,7 +12,26 @@ readme = "README.md"
 
 [features]
 default = ["full"]
-full = ["common", "extended", "operations", "reverse", "pproxy-compat"]
+# `full` is the parity build. Every protocol family pproxy 2.7.9 exposes is
+# compiled in, matching the canonical release archives, so a default build
+# needs no extra feature flags to accept ssh://, quic/h3://, ssr://, legacy
+# Shadowsocks ciphers, or --daemon on Linux.
+full = [
+    "common",
+    "extended",
+    "operations",
+    "reverse",
+    "pproxy-compat",
+    "ssh",
+    "quic",
+    "pproxy-legacy",
+    "legacy-crypto",
+    "pproxy-daemon",
+]
+# Reduced build: the feature set `full` carried before parity became the
+# default. Use with `--no-default-features --features slim` for a smaller
+# binary that omits ssh, quic, SSR framing, legacy ciphers and daemonization.
+slim = ["common", "extended", "operations", "reverse", "pproxy-compat"]
 common = ["eggress-runtime/common"]
 extended = ["eggress-runtime/extended"]
 pproxy-legacy = ["eggress-runtime/pproxy-legacy"]

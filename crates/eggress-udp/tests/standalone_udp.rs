@@ -6,10 +6,12 @@ use tokio_util::sync::CancellationToken;
 
 use eggress_core::RejectReason;
 use eggress_routing::{CompiledRule, MatchExpr, RouteActionSpec, Router};
-use eggress_udp::codec::decode_packet;
+use eggress_udp::codec::{decode_packet, UdpFraming};
 use eggress_udp::limits::UdpLimits;
 use eggress_udp::metrics::UdpMetrics;
-use eggress_udp::standalone::{standalone_udp_relay, StandaloneUdpConfig};
+use eggress_udp::standalone::{
+    standalone_udp_relay, standalone_udp_relay_with_framing, StandaloneUdpConfig,
+};
 
 fn ipv4_socks5_packet(target: [u8; 4], port: u16, payload: &[u8]) -> Vec<u8> {
     let mut pkt = vec![0x00, 0x00, 0x00, 0x01];
@@ -98,13 +100,17 @@ async fn standalone_udp_direct_echo() {
     let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let relay_addr = relay_socket.local_addr().unwrap();
 
-    let config = standalone_config(direct_router());
+    let metrics = Arc::new(UdpMetrics::new());
+    let mut config = standalone_config(direct_router());
+    config.udp_metrics = metrics.clone();
     let cancel = CancellationToken::new();
 
     let relay_cancel = cancel.clone();
     let relay_sock = relay_socket.clone();
-    let relay_handle =
-        tokio::spawn(async move { standalone_udp_relay(relay_sock, config, relay_cancel).await });
+    let relay_handle = tokio::spawn(async move {
+        standalone_udp_relay_with_framing(relay_sock, config, UdpFraming::Pproxy, relay_cancel)
+            .await
+    });
 
     let client_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     client_socket.connect(relay_addr).await.unwrap();
@@ -120,9 +126,52 @@ async fn standalone_udp_direct_echo() {
     .expect("recv should not timeout")
     .expect("recv should succeed");
 
-    let resp = decode_packet(&recv_buf[..n], &UdpLimits::default()).unwrap();
-    assert_eq!(resp.payload, b"hello direct echo");
+    assert_eq!(&recv_buf[..n], b"hello direct echo");
+    assert!(n < 4 || recv_buf[..4] != [0x00, 0x00, 0x00, 0x01]);
+    assert_eq!(
+        metrics.standalone_bytes_out.load(Ordering::Relaxed),
+        b"hello direct echo".len() as u64,
+        "pproxy reply metrics count the bare bytes actually sent"
+    );
 
+    cancel.cancel();
+    relay_handle.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn standalone_udp_rfc1928_reply_keeps_header() {
+    let echo_addr = start_udp_echo().await;
+    let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let relay_addr = relay_socket.local_addr().unwrap();
+    let config = standalone_config(direct_router());
+    let cancel = CancellationToken::new();
+    let relay_cancel = cancel.clone();
+    let relay_sock = relay_socket.clone();
+    let relay_handle = tokio::spawn(async move {
+        standalone_udp_relay_with_framing(relay_sock, config, UdpFraming::Rfc1928, relay_cancel)
+            .await
+    });
+    let client_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    client_socket.connect(relay_addr).await.unwrap();
+    client_socket
+        .send(&ipv4_socks5_packet(
+            [127, 0, 0, 1],
+            echo_addr.port(),
+            b"rfc-header",
+        ))
+        .await
+        .unwrap();
+    let mut recv_buf = [0u8; 128];
+    let n = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        client_socket.recv(&mut recv_buf),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(&recv_buf[..4], &[0x00, 0x00, 0x00, 0x01]);
+    let response = decode_packet(&recv_buf[..n], &UdpLimits::default()).unwrap();
+    assert_eq!(response.payload, b"rfc-header");
     cancel.cancel();
     relay_handle.await.unwrap().unwrap();
 }
@@ -155,8 +204,8 @@ async fn standalone_udp_domain_target_echo() {
     .expect("recv should not timeout")
     .expect("recv should succeed");
 
-    let resp = decode_packet(&recv_buf[..n], &UdpLimits::default()).unwrap();
-    assert_eq!(resp.payload, b"domain target");
+    let response = decode_packet(&recv_buf[..n], &UdpLimits::default()).unwrap();
+    assert_eq!(response.payload, b"domain target");
 
     cancel.cancel();
     relay_handle.await.unwrap().unwrap();

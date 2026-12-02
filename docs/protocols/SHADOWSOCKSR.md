@@ -184,9 +184,10 @@ sent after the handshake.
 
 ## UDP Behavior
 
-pproxy's SSR support for UDP is limited. SSR was designed primarily for TCP
-traffic. UDP relay through SSR uses the underlying stream cipher without the
-protocol/obfs layers (since UDP is connectionless).
+pproxy 2.7.9 exposes no SSR-over-UDP at all: `proto.py` gives `SSR` only
+`guess`/`accept`/`connect`, and the `udp_*` methods live solely on `SS`.
+A `ssr://` URI used with `-ul` therefore has no SSR datagram path to emulate,
+and `eggress` does not claim one.
 
 ## Authentication Failure Behavior
 
@@ -205,8 +206,9 @@ The bounded implementation is enabled by `pproxy-legacy` and exposes:
 2. the exact six built-in plugin names and their bounded stream codecs;
 3. listener and upstream integration through the pproxy compatibility path.
 
-It deliberately does not provide legacy stream-cipher encryption, SSR UDP,
-external/SIP003 plugins, or other SSR protocol/obfs families. The
+It deliberately does not provide other SSR protocol/obfs families, and it does
+not claim SSR UDP or external/SIP003 plugin loading because pproxy 2.7.9 has
+neither. Legacy stream-cipher encryption is a separate `legacy-crypto` path. The
 `tls1.2_ticket_auth` implementation is compatibility obfuscation, not a real
 TLS handshake and must not be treated as a security boundary.
 

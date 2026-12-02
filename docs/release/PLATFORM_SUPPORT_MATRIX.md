@@ -11,7 +11,7 @@ manifest.
 ## Legend
 
 - ✅ Supported and tested
-- 🟡 Supported with caveats (see notes)
+- 🟡 Supported with caveats (see notes); covers manifest status `platform_limited`
 - 🟦 Eggress-native extension (no pproxy equivalent)
 - ⛔ Intentional non-parity
 - ❌ Not implemented / not applicable
@@ -30,7 +30,7 @@ manifest.
 | UDP Shadowsocks AEAD | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Unix domain socket listener | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
 | Transparent TCP proxy (`SO_ORIGINAL_DST`, Linux) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| macOS PF original-destination recovery | ⛔ | ⛔ | ⛔ | ⛔ | ⛔ | ⛔ |
+| macOS PF original-destination recovery (`pf://`) | ❌ | ❌ | 🟡 | 🟡 | ❌ | ❌ |
 | Reverse / backward proxy (control channel) | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | System proxy inspection (read-only) | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | System proxy apply CLI | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -62,10 +62,21 @@ manifest.
 
 ### macOS arm64 / x86_64
 
-- The `SO_ORIGINAL_DST` equivalent (`pf` + `rdr` rule) is **not** implemented.
-  This is `intentional_non_parity` per manifest entry `macos_pf_transparent_proxy`.
-- `eggress-runtime::platform` reports macOS PF capability as `KernelUnsupported`
-  on all macOS versions tested (audit H3 in Phase 25-28 hardening).
+- The `SO_ORIGINAL_DST` equivalent is `DIOCNATLOOK` against `/dev/pf` (a `rdr`
+  rule must be installed first). It is implemented in
+  `eggress-runtime` against a correctly sized 84-byte `struct pfioc_natlook`,
+  with `std::mem::offset_of!`/`size_of` compile-time asserts that also run on
+  Linux hosts. This is `platform_limited` (`compatible_with_warning`) per
+  manifest entry `protocol.macos_pf_transparent`; the decision and the second
+  documented unsafe exception are recorded in
+  `plans/adrs/ADR-0005-macos-pf-original-destination.md`.
+- End-to-end original-destination recovery on macOS hardware has **not** been
+  executed. No macOS runner exists in CI, so the claim stays `platform_limited`
+  and never `matched`. `eggress-runtime::platform` reports the capability as
+  `MissingPrivilege`/`KernelUnsupported` when `/dev/pf` cannot be opened.
+- Pinned pproxy 2.7.9 packs 82 bytes for the 84-byte ioctl structure, so the
+  kernel reads two bytes past its buffer. eggress deliberately does not
+  reproduce that defect.
 - System proxy inspection uses `networksetup -getwebproxy` /
   `-getsecurewebproxy` / `-getsocksfirewallproxy`. The Rust library retains
   platform command-planning primitives, but no public apply or rollback CLI

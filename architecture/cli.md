@@ -193,7 +193,7 @@ optional compatibility bundle (same job, no new workflow or OS matrix;
 
 ```bash
 cargo check -p eggress-cli --locked --no-default-features \
-  --features full,ssh,quic,pproxy-legacy,legacy-crypto,pproxy-daemon \
+  --features slim \
   --bins
 ```
 

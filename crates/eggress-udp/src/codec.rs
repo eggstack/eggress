@@ -4,6 +4,61 @@ pub use eggress_protocol_socks::socks5::udp_codec::*;
 use crate::error::UdpError;
 use crate::limits::UdpLimits;
 
+/// Selects the response framing used by standalone SOCKS5 UDP relay flows.
+///
+/// `Rfc1928` includes the SOCKS5 UDP address header in replies. `Pproxy`
+/// matches pproxy 2.7.9's `Socks5` behavior: requests remain standard RFC 1928,
+/// but replies are bare payload bytes because its `udp_pack` returns data
+/// unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UdpFraming {
+    /// RFC 1928 headers in both request and response directions.
+    Rfc1928,
+    /// RFC 1928 request headers and bare-payload responses, as in pproxy 2.7.9.
+    Pproxy,
+}
+
+impl UdpFraming {
+    /// Map an explicit compiled UDP listener mode to standalone SOCKS5 UDP
+    /// framing. Non-SOCKS5 UDP modes have no value here.
+    pub const fn for_mode(mode: crate::UdpMode) -> Option<Self> {
+        match mode {
+            crate::UdpMode::Socks5UdpAssociate => Some(Self::Rfc1928),
+            crate::UdpMode::StandalonePproxyUdp => Some(Self::Pproxy),
+            crate::UdpMode::ShadowsocksUdp | crate::UdpMode::Echo | crate::UdpMode::FixedTarget => {
+                None
+            }
+        }
+    }
+
+    /// Decode a client request. Both modes use the same RFC 1928 request
+    /// format; pproxy's compatibility difference exists only in replies.
+    pub fn decode_request<'a>(
+        self,
+        packet: &'a [u8],
+        limits: &UdpLimits,
+    ) -> Result<Socks5UdpRequest<'a>, UdpError> {
+        let _ = self;
+        decode_packet(packet, limits)
+    }
+
+    /// Encode a standalone relay response according to the selected framing.
+    pub fn encode_reply(
+        self,
+        target: &SocksAddr,
+        payload: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<(), UdpCodecError> {
+        match self {
+            Self::Rfc1928 => encode_socks5_udp_datagram(target, payload, out),
+            Self::Pproxy => {
+                out.extend_from_slice(payload);
+                Ok(())
+            }
+        }
+    }
+}
+
 pub fn decode_packet<'a>(
     packet: &'a [u8],
     limits: &UdpLimits,
@@ -27,6 +82,50 @@ mod tests {
         pkt.extend_from_slice(&port.to_be_bytes());
         pkt.extend_from_slice(payload);
         pkt
+    }
+
+    #[test]
+    fn framing_maps_only_the_socks5_modes() {
+        assert_eq!(
+            UdpFraming::for_mode(crate::UdpMode::Socks5UdpAssociate),
+            Some(UdpFraming::Rfc1928)
+        );
+        assert_eq!(
+            UdpFraming::for_mode(crate::UdpMode::StandalonePproxyUdp),
+            Some(UdpFraming::Pproxy)
+        );
+        assert_eq!(UdpFraming::for_mode(crate::UdpMode::ShadowsocksUdp), None);
+        assert_eq!(UdpFraming::for_mode(crate::UdpMode::Echo), None);
+        assert_eq!(UdpFraming::for_mode(crate::UdpMode::FixedTarget), None);
+    }
+
+    #[test]
+    fn framing_modes_encode_replies_and_decode_requests_identically() {
+        let target = SocksAddr::IPv4([192, 168, 1, 1], 8080);
+        let payload = b"hello";
+        let limits = UdpLimits {
+            max_datagram_size: 65535,
+            ..Default::default()
+        };
+        let request_packet = ipv4_packet([192, 168, 1, 1], 8080, payload);
+
+        let mut rfc_reply = Vec::new();
+        UdpFraming::Rfc1928
+            .encode_reply(&target, payload, &mut rfc_reply)
+            .unwrap();
+        assert_eq!(rfc_reply, request_packet);
+
+        let mut pproxy_reply = Vec::new();
+        UdpFraming::Pproxy
+            .encode_reply(&target, payload, &mut pproxy_reply)
+            .unwrap();
+        assert_eq!(pproxy_reply, payload);
+
+        for framing in [UdpFraming::Rfc1928, UdpFraming::Pproxy] {
+            let request = framing.decode_request(&request_packet, &limits).unwrap();
+            assert_eq!(request.target, target);
+            assert_eq!(request.payload, payload);
+        }
     }
 
     #[test]

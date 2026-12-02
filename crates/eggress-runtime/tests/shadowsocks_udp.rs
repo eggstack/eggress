@@ -277,6 +277,10 @@ all = [
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
+// The premise is "rc4-md5 is not a valid AEAD method", which only holds while
+// `legacy-crypto` is out of the build: once the full 2.7.9 cipher inventory is
+// compiled in, the datagram is encrypted and forwarded instead of dropped.
+#[cfg(not(feature = "legacy-crypto"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shadowsocks_udp_unsupported_method_rejected() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

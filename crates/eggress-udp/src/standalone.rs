@@ -6,7 +6,9 @@ use std::time::Instant;
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
 
-use crate::codec::{decode_packet, encode_socks5_udp_datagram};
+#[cfg(test)]
+use crate::codec::decode_packet;
+use crate::codec::UdpFraming;
 use crate::composed::open_composed_udp_upstream;
 use crate::direct::UdpTargetFlow;
 use crate::error::UdpError;
@@ -45,9 +47,23 @@ struct ResponseMsg {
 
 const RESPONSE_CHANNEL_CAPACITY: usize = 256;
 
+/// Run the standalone relay using the historical strict RFC 1928 framing.
+///
+/// New listener wiring should call [`standalone_udp_relay_with_framing`] and
+/// select framing from the compiled UDP mode explicitly.
 pub async fn standalone_udp_relay(
     socket: Arc<UdpSocket>,
     config: StandaloneUdpConfig,
+    cancel: CancellationToken,
+) -> Result<(), UdpError> {
+    standalone_udp_relay_with_framing(socket, config, UdpFraming::Rfc1928, cancel).await
+}
+
+/// Run the standalone relay with an explicit SOCKS5 UDP response/upstream framing.
+pub async fn standalone_udp_relay_with_framing(
+    socket: Arc<UdpSocket>,
+    config: StandaloneUdpConfig,
+    framing: UdpFraming,
     cancel: CancellationToken,
 ) -> Result<(), UdpError> {
     let mut buf = vec![0u8; config.limits.max_datagram_size];
@@ -71,9 +87,11 @@ pub async fn standalone_udp_relay(
                 },
             };
             out.clear();
-            match encode_socks5_udp_datagram(&msg.target, &msg.payload, &mut out) {
+            match framing.encode_reply(&msg.target, &msg.payload, &mut out) {
                 Ok(()) => match socket_clone.send_to(&out, msg.client).await {
-                    Ok(_) => metrics_clone.record_standalone_packet_out(out.len() as u64),
+                    Ok(bytes_written) => {
+                        metrics_clone.record_standalone_packet_out(bytes_written as u64)
+                    }
                     Err(error) => {
                         tracing::debug!(%error, client = %msg.client, "failed to send standalone UDP response");
                         metrics_clone.record_dropped_send_error();
@@ -103,7 +121,7 @@ pub async fn standalone_udp_relay(
 
                 let packet = &buf[..n];
 
-                let request = match decode_packet(packet, &config.limits) {
+                let request = match framing.decode_request(packet, &config.limits) {
                     Ok(r) => r,
                     Err(_) => {
                         config.udp_metrics.record_standalone_malformed();
@@ -274,28 +292,27 @@ pub async fn standalone_udp_relay(
                                                         tracing::trace!(%peer, %relay_addr, "discarding UDP response from unexpected peer");
                                                         continue;
                                                     }
-                                                    if let Ok(upstream_resp) = eggress_protocol_socks::socks5::udp_codec::decode_socks5_udp_datagram(&recv_buf[..n]) {
-                                                        if socks_addr_equivalent(&upstream_resp.target, &flow_target) {
-                                                            match flow_response_tx.try_send(ResponseMsg {
-                                                                client: flow_client,
-                                                                target: upstream_resp.target.clone(),
-                                                                payload: upstream_resp.payload.to_vec(),
-                                                            }) {
-                                            Ok(()) => {},
-                                            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                                flow_metrics.record_dropped_response_channel_full();
-                                                tracing::debug!("UDP response channel full; response datagram dropped");
-                                            }
-                                            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                                                tracing::debug!("udp relay: response channel closed, dropping datagram");
-                                            }
-                                        }
-                                                        } else {
-                                                            tracing::trace!(
-                                                                "upstream response target mismatch: expected {:?}, got {:?}",
-                                                                flow_target,
-                                                                upstream_resp.target
-                                                            );
+                                                    let response = match framing {
+                                                        UdpFraming::Rfc1928 => eggress_protocol_socks::socks5::udp_codec::decode_socks5_udp_datagram(&recv_buf[..n])
+                                                            .ok()
+                                                            .filter(|response| socks_addr_equivalent(&response.target, &flow_target))
+                                                            .map(|response| (response.target, response.payload.to_vec())),
+                                                        UdpFraming::Pproxy => Some((flow_target.clone(), recv_buf[..n].to_vec())),
+                                                    };
+                                                    if let Some((response_target, response_payload)) = response {
+                                                        match flow_response_tx.try_send(ResponseMsg {
+                                                            client: flow_client,
+                                                            target: response_target,
+                                                            payload: response_payload,
+                                                        }) {
+                                                            Ok(()) => {}
+                                                            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                                                                flow_metrics.record_dropped_response_channel_full();
+                                                                tracing::debug!("UDP response channel full; response datagram dropped");
+                                                            }
+                                                            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                                                                tracing::debug!("udp relay: response channel closed, dropping datagram");
+                                                            }
                                                         }
                                                     }
                                                 }

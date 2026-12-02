@@ -39,6 +39,7 @@ fn test_exit_code_config_validation() {
 }
 
 #[test]
+#[cfg(not(feature = "legacy-crypto"))]
 fn test_exit_code_unsupported_legacy_cipher() {
     let output = eggress_bin()
         .args([
@@ -61,6 +62,35 @@ fn test_exit_code_unsupported_legacy_cipher() {
     assert!(
         stderr.contains("unsupported") || stderr.contains("ssr"),
         "expected unsupported/cipher message in stderr, got: {stderr}",
+    );
+}
+
+/// The default parity build compiles in `legacy-crypto`, so a legacy cipher is
+/// accepted by translation with a warning instead of failing the gate.
+#[test]
+#[cfg(feature = "legacy-crypto")]
+fn test_exit_code_legacy_cipher_warns_in_parity_build() {
+    let output = eggress_bin()
+        .args([
+            "pproxy",
+            "translate",
+            "--",
+            "-l",
+            "ss://aes-256-ctr:secret@proxy:8388",
+        ])
+        .output()
+        .expect("failed to run eggress");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "expected exit code 0 (legacy cipher accepted with a warning), got {:?}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("legacy stream cipher"),
+        "expected legacy-cipher warning in stderr, got: {stderr}",
     );
 }
 

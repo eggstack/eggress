@@ -95,7 +95,7 @@ capability_ids = [
     "protocol.socks5.udp_associate",
     "protocol.socks5_udp_framing",
 ]
-notes = "UDP association via SOCKS5; framing differs from pproxy in edge cases"
+notes = "UDP association via SOCKS5; RFC 1928 framing on the associate path and pproxy reply framing on standalone_pproxy_udp"
 
 [[cell]]
 protocol = "shadowsocks"
@@ -106,7 +106,7 @@ evidence = "integration"
 capability_ids = [
     "protocol.shadowsocks_tcp",
 ]
-notes = "Shadowsocks TCP inbound; AEAD by default, with the unauthenticated legacy-crypto compatibility feature explicitly opt-in"
+notes = "Shadowsocks TCP inbound; AEAD by default, with the unauthenticated legacy-crypto compatibility path compiled into the default build"
 
 [[cell]]
 protocol = "shadowsocks"

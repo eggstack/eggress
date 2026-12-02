@@ -29,7 +29,8 @@ This enables monitoring for brute-force attempts and auth misconfigurations.
 
 ## SSH compatibility boundary
 
-The optional `ssh` feature uses `eggress-transport-ssh` to match pproxy 2.7.9.
+The `ssh` feature (compiled into the default parity build) uses
+`eggress-transport-ssh` to match pproxy 2.7.9.
 Because pproxy passes `known_hosts=None`, the compatibility client accepts any
 server key and emits a warning on new sessions. Keep this behavior isolated from
 native APIs and never describe it as secure host authentication. Test and review
@@ -55,14 +56,17 @@ Uses `allow_private_egress = true` (pproxy compat default) to allow private targ
 
 ## Legacy Shadowsocks boundary
 
-The `legacy-crypto` feature is compatibility-only and disabled by default.
-Its stream ciphers are unauthenticated; OTA HMAC is verified incrementally and
-wrong or truncated tags must fail closed. Keep the warning visible, bound OTA
-chunk sizes, preserve monotonic per-direction sequence numbers, and never
-reuse this implementation for native secure defaults. The maintained subset
-must have oracle vectors, fragmented TCP/UDP tests, feature-off rejection, and
-wrong-HMAC coverage. Do not add CAST5, IDEA, RC2, or SEED without a maintained
-safe primitive and independent wire evidence.
+The `legacy-crypto` feature is compatibility-only. It is compiled into the
+default `full` build but never selected unless configured. Its stream ciphers
+are unauthenticated; OTA HMAC is verified incrementally and wrong or truncated
+tags must fail closed. Keep the warning visible, bound OTA chunk sizes,
+preserve monotonic per-direction sequence numbers, and never reuse this
+implementation for native secure defaults. The whole 2.7.9 inventory must have
+oracle vectors, fragmented TCP/UDP tests, feature-off rejection, and
+wrong-HMAC coverage. CAST5, IDEA and RC2 use maintained RustCrypto block
+ciphers; SEED is an in-tree safe-Rust port of pproxy's pure-Python SEED, so a
+change to it needs pproxy ciphertext evidence, and any further cipher needs
+either a maintained primitive or the same oracle-derived justification.
 
 ## Security testing patterns
 

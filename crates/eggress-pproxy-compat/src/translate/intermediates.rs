@@ -469,7 +469,7 @@ pub(crate) fn build_intermediates(
                         output = output.with_warning(
                             "legacy-cipher",
                             format!(
-                                "Shadowsocks listener '{}': legacy stream cipher '{}' is unauthenticated and requires the optional compatibility feature",
+                                "Shadowsocks listener '{}': legacy stream cipher '{}' is unauthenticated and warning-bearing",
                                 local.redacted_display(),
                                 method
                             ),

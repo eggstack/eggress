@@ -113,7 +113,7 @@ Protocol-specific tests live alongside the implementation:
 ### SSH interoperability tests
 
 `crates/eggress-transport-ssh/tests/openssh.rs` uses a temporary local OpenSSH
-server and is the required evidence for the optional `ssh` feature. It covers
+server and is the required evidence for the `ssh` feature (default-on). It covers
 public-key auth, direct TCP echo, concurrent cached channels, chained SSH hops
 (`openssh_nested_ssh_consumes_selected_prefix`),
 remote Unix sockets, remote TCP forwarding, invalid-password redaction, and

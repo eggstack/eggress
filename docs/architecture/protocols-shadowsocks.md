@@ -26,8 +26,9 @@ all-method TCP tests and pproxy PacketCipher UDP tests. Maintained Shadowsocks
 interoperability covers the standard AEAD framing; the gated suites are the
 claim evidence, while local Eggress-to-Eggress tests remain regression checks.
 Legacy stream ciphers, OTA, and PacketCipher compatibility are isolated behind
-`legacy-crypto`, warning-bearing, and limited to the maintained subset. The
-`cast5-cfb`, `idea-cfb`, `rc2-cfb`, and `seed-cfb` names fail explicitly.
+`legacy-crypto`, warning-bearing, and complete for the 2.7.9 inventory. The
+`cast5-cfb`, `idea-cfb`, `rc2-cfb`, and `seed-cfb` names are implemented and
+asserted against pinned oracle ciphertexts.
 
 ## Key Functions
 
@@ -68,9 +69,10 @@ Legacy stream ciphers, OTA, and PacketCipher compatibility are isolated behind
 - `udp::encode_legacy_udp_packet()` and `decode_legacy_udp_packet()` implement
   packet-local pproxy `PacketCipher` framing. OTA is stream-only, matching
   pproxy.
-- `cast5-cfb`, `idea-cfb`, `rc2-cfb`, and `seed-cfb` remain recognized but
-  unsupported because no maintained safe Rust primitive is included. Without
-  `legacy-crypto`, all legacy methods fail with `LegacyMethodUnsupported`.
+- `cast5-cfb`, `idea-cfb` and `rc2-cfb` use the RustCrypto block ciphers over
+  64-bit CFB; `seed-cfb` is an in-tree safe-Rust port of pproxy's pure-Python
+  SEED over 128-bit CFB. Without `legacy-crypto`, all legacy methods fail with
+  `LegacyMethodUnsupported`.
 - Feature-gated pproxy SSR compatibility is isolated under `compat/` and
   implements only pproxy 2.7.9 address framing plus the six built-in plugin
   names. It is not native Shadowsocks AEAD and `tls1.2_ticket_auth` is not
@@ -82,8 +84,11 @@ Legacy stream ciphers, OTA, and PacketCipher compatibility are isolated behind
 and an optional configured user prefix. Plugin metadata is retained in source
 order and validated against `plain`, `origin`, `http_simple`,
 `tls1.2_ticket_auth`, `verify_simple`, and `verify_deflate`. The code is behind
-the `pproxy-legacy` feature; UDP SSR and external SIP003 plugins are not
-implemented.
+the `pproxy-legacy` feature. That closed set is the complete pproxy 2.7.9
+surface: upstream gives `SSR` no UDP methods and resolves plugins only from its
+built-in module registry, so there is no SSR-over-UDP or external-plugin
+capability to match. OTA-tagged address tags (`0x11/0x13/0x14`) are accepted as
+aliases of the plain tags, as upstream does.
 
 ## Dependencies
 

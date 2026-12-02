@@ -31,11 +31,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
-`cargo check` is not a separate required gate because Clippy and the test build already compile the workspace. It remains useful interactively when a faster compile-only pass is desired. The one exception is product-relevant optional compatibility features: the default workspace build does not enable `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto`, or `pproxy-daemon`, so a source break behind one of those features would not surface in the ordinary suite. The bounded compile-only gate below covers exactly that hole (no `--all-features`, no `insecure-quic`):
+`cargo check` is not a separate required gate because Clippy and the test build already compile the workspace. It remains useful interactively when a faster compile-only pass is desired. The parity features (`ssh`, `quic`, `pproxy-legacy`, `legacy-crypto`, `pproxy-daemon`) now ship in the default build, so the remaining hole is the *reduced* profiles: a source break behind `slim` would not surface in the ordinary suite. The bounded compile-only gate below covers that reduced graph (no `--all-features`, no `insecure-quic`):
 
 ```bash
 cargo check -p eggress-cli --locked --no-default-features \
-  --features full,ssh,quic,pproxy-legacy,legacy-crypto,pproxy-daemon \
+  --features slim \
   --bins
 ```
 

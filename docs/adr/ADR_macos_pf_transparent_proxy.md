@@ -1,11 +1,38 @@
-# ADR: macOS PF Transparent Proxy
+# ADR: macOS PF Transparent Proxy (Superseded)
 
 | Field | Value |
 |-------|-------|
-| Status | Accepted (Intentional Non-Parity) |
-| Date | Phase 9 review (original decision retained) |
+| Status | Superseded by `plans/adrs/ADR-0005-macos-pf-original-destination.md` |
+| Date | Phase 9 review; superseded 2026-11-18 |
 | Decision makers | Eggress maintainers |
 | Related | `crates/eggress-server/src/listener/transparent.rs`, `crates/eggress-runtime/src/platform.rs` |
+
+## Superseding decision
+
+ADR-0004 made at least full functional parity with pinned `pproxy==2.7.9` the
+shipping contract, so "do not implement macOS PF" stopped being an acceptable
+disposition and became a tracked gap (M004 / W1).
+`plans/adrs/ADR-0005-macos-pf-original-destination.md` replaces the decision
+below: `eggress-runtime` now opens `/dev/pf` behind a privileged capability
+probe and issues `DIOCNATLOOK` against a correctly sized 84-byte
+`struct pfioc_natlook`, with `std::mem::offset_of!`/`size_of` compile-time
+asserts. The manifest entry is `protocol.macos_pf_transparent` with
+`platform_limited` status.
+
+Two facts in the text below are now wrong and are recorded here rather than
+edited in place:
+
+1. Divert sockets are not required for original-destination recovery; a
+   `DIOCNATLOOK` ioctl on an already-open `/dev/pf` suffices, and that is
+   what both pproxy and this implementation do.
+2. "No maintained safe wrapper exists" remains true, but it is a cost, not a
+   boundary. ADR-0005 records the second documented per-function
+   `#[allow(unsafe_code)]` exception, following
+   [`ADR_transparent_proxy_unsafe_boundary.md`](ADR_transparent_proxy_unsafe_boundary.md).
+
+The runtime claim stays `platform_limited`, not `matched`: no macOS runner
+exists in CI, so end-to-end original-destination recovery has not been
+executed.
 
 ## Context
 
@@ -24,7 +51,7 @@ returns `KernelUnsupported` on macOS (and `UnsupportedPlatform` elsewhere)
 to honestly reflect that no PF integration exists, rather than reporting
 `Available` based on `/dev/pf` existence.
 
-## Decision
+## Decision (superseded — see above)
 
 **Eggress will NOT implement macOS PF transparent proxy in this phase.**
 

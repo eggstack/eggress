@@ -5,7 +5,7 @@
 > dives), 11 fuzz targets, 5 Criterion benches, 4 GitHub workflows.
 
 Eggress is a Rust-native, embeddable, multi-protocol proxy framework and CLI
-targeting practical and behavioral compatibility with Python `pproxy==2.7.9`.
+targeting at least full functional parity with Python `pproxy==2.7.9`, with every protocol family in the default build.
 It is built on Tokio around one central design decision: **everything is a
 boxed byte stream**. Protocols, TLS, SSH, QUIC, and chain hops all consume an
 `AsyncRead + AsyncWrite` stream and return an upgraded one, so any listener
@@ -32,7 +32,7 @@ module maps, APIs, control flow, and reviewer gotchas.
         config ─────────────▶│ relay (per connection)   │    ┌───────────▼─────────────┐
    (eggress-config TOML)     ├──────────────────────────┤    │ transports              │
                              │ routing: rules → groups  │    │ tls (always available)  │
-        observability ──────▶│ → schedulers → health    │    │ ssh / quic / h3 (opt-in)│
+        observability ──────▶│ → schedulers → health    │    │ ssh / quic / h3 (parity)│
    (admin HTTP + metrics)    ├──────────────────────────┤    └─────────────────────────┘
                              │ admin · metrics · udp ·  │
                              │ system-proxy · reverse   │
@@ -330,7 +330,7 @@ The opt-in Python distribution `eggress-pproxy-compat`
 shim namespace and must never be installed beside upstream `pproxy`; the
 Rust crate `eggress-pproxy-compat` is the parser/gate library behind it.
 Contract truth lives in `docs/parity/pproxy_capability_manifest.toml` + the
-practical compatibility matrix.
+compatibility matrix.
 
 ### Verification infrastructure & tools
 
@@ -379,8 +379,8 @@ summary of the discrete pieces:
   (`TEST_TAXONOMY.md`); `pytest.ini` forces `--import-mode=importlib` so the
   source tree can't shadow the built extension.
 - **CI — exactly 4 workflows.** `ci.yml` (Ubuntu Rust smoke: fmt, clippy,
-  workspace tests, bounded optional-compat compile gates for CLI
-  (`full,ssh,quic,pproxy-legacy,legacy-crypto,pproxy-daemon`), embed
+  workspace tests, a reduced-build (`slim`) CLI compile gate,
+  lean-graph legacy-rejection tests, embed
   (`ssh` / `pproxy-compat` / `ssh,pproxy-compat`), and outbound
   (base/`toml`/`pproxy-compat`/`ssh`/`ssh,pproxy-compat`/`udp`), OpenSSH-backed
   embed SSH regression, fuzz-target
@@ -466,9 +466,9 @@ Optional product surface: `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto`,
 Lean build:
 `cargo build -p eggress-cli --release --no-default-features --features common`.
 MSRV 1.89; release profiles use thin-LTO/symbol-stripping. Never substitute
-`--all-features` (drags in test-only `insecure-quic`); the bounded
-`full,ssh,quic,pproxy-legacy,legacy-crypto,pproxy-daemon` check covers the
-product-relevant optional surface.
+`--all-features` (drags in test-only `insecure-quic`). Parity features are in
+the default build; the bounded `slim` check covers the reduced surface, and a
+scoped `eggress-runtime` run keeps the lean-graph rejection tests alive.
 
 ## Repository layout
 

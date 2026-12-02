@@ -149,7 +149,7 @@ See `docs/adr/ADR_b3_ws_raw_runtime_promotion.md` and
 
 ## 9. Limitations
 
-- HTTP/3 and raw QUIC require the optional `quic` feature
+- HTTP/3 and raw QUIC are compiled into the default build (`quic`); the `slim` build omits them
 - No WebSocket subprotocol negotiation beyond binary framing
 - No WebSocket compression (permessage-deflate)
 - Raw tunnels have no authentication or encryption — target must be trusted

@@ -18,7 +18,7 @@ notes, platform caveats, and verification steps.
 ## 1. Introduction
 
 Eggress is a Rust-native, embeddable, multi-protocol proxy framework
-targeting practical and behavioral parity with Python `pproxy` 2.7.9. It
+targeting at least full functional parity with Python `pproxy` 2.7.9. It
 provides:
 
 - A CLI binary (`eggress`) with pproxy-compatible subcommands
@@ -203,12 +203,16 @@ relies on BIND, you need an alternative approach.
 | SOCKS5 CONNECT (IPv4/IPv6/domain) | Yes | Yes (compatible) |
 | SOCKS5 username/password auth | Yes | Yes (compatible) |
 | SOCKS5 auth rejection | Yes | Yes (compatible) |
-| SOCKS5 UDP ASSOCIATE | Yes (custom framing) | Yes (SOCKS5 UDP ASSOCIATE framing) |
+| SOCKS5 UDP ASSOCIATE | Yes (reply omits the address header) | Yes (RFC 1928 for `socks5_udp_associate`; pproxy reply framing for `standalone_pproxy_udp`) |
 | SOCKS5 BIND | Yes | Not implemented (returns 0x07) |
 
 **Migration notes:**
-- UDP ASSOCIATE framing differs (pproxy uses custom framing; eggress
-  uses standard SOCKS5 UDP ASSOCIATE). Both relay UDP successfully.
+- Request framing is identical in both implementations (RSV/FRAG/ATYP).
+  pproxy's reply path omits the address header because `Socks5` overrides
+  neither `udp_pack` nor `udp_unpack`; eggress reproduces that for
+  `mode = "standalone_pproxy_udp"` and its SOCKS5 UDP upstream, while the
+  native `socks5_udp_associate` path keeps strict RFC 1928 framing in both
+  directions.
 - Standalone UDP mode is available via `-ul`/`-ur` flags or
   `mode = "standalone_pproxy_udp"` in TOML.
 - SOCKS5 BIND is not supported.
@@ -228,14 +232,14 @@ standard Shadowsocks implementations (ssserver, sslocal, shadowsocks-rust).
 | Shadowsocks UDP upstream (AEAD) | Yes | Yes (standard AEAD format) |
 | Standalone Shadowsocks UDP listener | Yes (`PacketCipher`) | Yes (pproxy `PacketCipher`) |
 | Shadowsocks inbound listener | Yes | Yes (explicit protocol mode) |
-| Legacy stream ciphers | Yes | **Not supported** (security) |
-| ShadowsocksR (SSR) | Yes | Bounded TCP framing/plugins behind the opt-in `pproxy-legacy` feature (removed from the default CLI `full`); UDP, external plugins, and legacy encryption remain unsupported |
+| Legacy stream ciphers | Yes | Compiled into the default build via `legacy-crypto`; unauthenticated and warning-bearing |
+| ShadowsocksR (SSR) | Yes | TCP framing plus the six built-in plugins (the complete 2.7.9 surface), compiled into the default build via `pproxy-legacy` |
 
 **Migration notes:**
-- **Only AEAD methods** are supported: `aes-128-gcm`, `aes-192-gcm`,
-  `aes-256-gcm`, `chacha20-ietf-poly1305`. Legacy stream ciphers produce
-  `LegacyMethodUnsupported` errors.
-- The bounded Phase 3 SSR surface supports raw TCP framing and pproxy's six built-in plugins behind the opt-in `pproxy-legacy` feature (no longer pulled in by the default CLI `full`); UDP SSR, external plugins, and legacy stream-cipher encryption remain unsupported.
+- **AEAD methods are the recommended path**: `aes-128-gcm`, `aes-192-gcm`,
+  `aes-256-gcm`, `chacha20-ietf-poly1305`. Legacy stream ciphers are compiled in
+  via `legacy-crypto` but are unauthenticated and always warning-bearing.
+- The SSR surface supports raw TCP framing and pproxy's six built-in plugins, compiled in via `pproxy-legacy`. pproxy 2.7.9 defines no SSR-over-UDP path and loads no external plugins, so that closed set is the whole surface. Legacy stream-cipher encryption, including `cast5-cfb`, `idea-cfb`, `rc2-cfb` and `seed-cfb`, is compiled in via `legacy-crypto` and remains unauthenticated and warning-bearing.
 - Shadowsocks TCP framing uses standard SIP003 AEAD (two AEAD
   operations per chunk, encrypted length). This is a change from
   earlier eggress versions that used non-standard framing.
@@ -376,8 +380,8 @@ for d in diags:
 
 ### macOS
 
-- **No PF transparent proxy** (`intentional_non_parity`). Use `pfctl`
-  with a standard listener instead.
+- **No PF transparent proxy** (tracked parity gap). Use `pfctl` with a
+  standard listener until it lands.
 - System proxy inspection uses `networksetup`.
 - Eggress compatibility `--sys` is refused; use `eggress system-proxy inspect`
   for the native read-only surface. Rust system-proxy planning and rollback
@@ -386,8 +390,8 @@ for d in diags:
 
 ### Windows
 
-- **No Unix domain socket listeners** (`intentional_non_parity`).
-- **No transparent proxy** (`intentional_non_parity`).
+- **No Unix domain socket listeners** (platform constraint on Windows).
+- **No transparent proxy** (platform constraint on Windows).
 - System proxy inspection reads the registry.
 - All other features available.
 

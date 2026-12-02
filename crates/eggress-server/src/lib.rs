@@ -265,6 +265,8 @@ mod tests {
             trojan: None,
             fixed_target: None,
             local_bind: None,
+            #[cfg(feature = "ssh")]
+            ssh_sessions: None,
         }
     }
 
@@ -1332,6 +1334,8 @@ mod metrics_lifecycle_tests {
             trojan: None,
             fixed_target: None,
             local_bind: None,
+            #[cfg(feature = "ssh")]
+            ssh_sessions: None,
         }
     }
 
@@ -1558,6 +1562,8 @@ mod lean_negative_tests {
             trojan: None,
             fixed_target: None,
             local_bind: None,
+            #[cfg(feature = "ssh")]
+            ssh_sessions: None,
         };
 
         let report = serve_connection(boxed, config).await;
@@ -1602,6 +1608,8 @@ mod lean_negative_tests {
             }),
             fixed_target: None,
             local_bind: None,
+            #[cfg(feature = "ssh")]
+            ssh_sessions: None,
         };
 
         let report = serve_connection(boxed, config).await;
@@ -1642,6 +1650,8 @@ mod lean_negative_tests {
             trojan: None,
             fixed_target: None,
             local_bind: None,
+            #[cfg(feature = "ssh")]
+            ssh_sessions: None,
         };
         client.write_all(&[0xff]).await.unwrap();
 
@@ -1679,6 +1689,8 @@ mod lean_negative_tests {
                 trojan: None,
                 fixed_target: None,
                 local_bind: None,
+                #[cfg(feature = "ssh")]
+                ssh_sessions: None,
             };
             serve_connection(boxed, config).await
         });

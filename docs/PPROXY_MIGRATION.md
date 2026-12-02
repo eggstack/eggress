@@ -176,10 +176,10 @@ the notes below call out the boundaries users most often misread:
 
 - **Trojan** — client (upstream) and server (listener) roles are both
   implemented; see `uri.scheme_trojan` in the manifest.
-- **`--daemon`** — supported with a warning behind the opt-in Linux
-  `pproxy-daemon` feature (safe re-exec after validation); feature-off or
-  non-Linux builds fail closed with a structured diagnostic. It is distinct
-  from `-d`/debug.
+- **`--daemon`** — supported with a warning on Linux (safe re-exec after
+  validation); the `pproxy-daemon` feature is compiled into the default build.
+  Reduced and non-Linux builds fail closed with a structured diagnostic. It is
+  distinct from `-d`/debug.
 - **`--sys`** — supported with a warning in compatibility mode: after
   listeners bind, the runtime applies the selected local SOCKS5 (or HTTP
   fallback) listener through the existing system-proxy backend and restores
@@ -191,26 +191,31 @@ the notes below call out the boundaries users most often misread:
   in-process upstream test). `--auth` changes only the reuse interval, not
   whether authentication happens. See `cli.*` entries in the manifest for the
   exact tier.
-- **SSH** — upstream-only behind the opt-in `ssh` feature; listeners are
-  refused. Host-key acceptance is warning-bearing to match pproxy's
+- **SSH** — upstream-only; listeners are refused. Compiled into the default
+  build via `ssh`. Host-key acceptance is warning-bearing to match pproxy's
   permissive behavior.
-- **H3/QUIC** — behind the opt-in `quic` feature; `h3://` is HTTP/3 CONNECT
-  and `quic+http://` is raw QUIC streams. Listeners require certificate/key
-  material; UDP association mode is an explicit unsupported composition.
-- **Shadowsocks legacy/SSR** — modern AEAD is the default path. Legacy
-  stream ciphers and OTA are behind the explicit `legacy-crypto` feature;
-  SSR TCP framing plus the six built-in plugins are behind the opt-in
-  `pproxy-legacy` feature (not in the default CLI `full`). UDP SSR and
-  external/SIP003 plugins remain unsupported; `cast5-cfb`, `idea-cfb`,
-  `rc2-cfb`, and `seed-cfb` are intentional non-parity.
+- **H3/QUIC** — compiled into the default build via `quic`; `h3://` is HTTP/3
+  CONNECT and `quic+http://` is raw QUIC streams. Listeners require
+  certificate/key material; UDP association mode is an explicit unsupported
+  composition.
+- **Shadowsocks legacy/SSR** — modern AEAD remains the recommended path and
+  the native default. Legacy stream ciphers and OTA are compiled in via
+  `legacy-crypto`, now covering the full 2.7.9 inventory including
+  `cast5-cfb`, `idea-cfb`, `rc2-cfb` and `seed-cfb`; SSR TCP framing plus the
+  six built-in plugins are compiled in via `pproxy-legacy`. pproxy 2.7.9 has
+  no SSR-over-UDP path and loads no external or SIP003 plugins, so the closed
+  built-in set is the entire surface: those were withdrawn as claimed gaps
+  from the pinned source, not excluded.
 - **Platform boundaries** — Linux `redir://` and Unix `unix://` apply where
-  the OS facility exists; macOS PF transparent recovery is intentional
-  non-parity. Listener topology is not hot-reloaded; routing/upstreams may
-  be replaced atomically.
+  the OS facility exists; macOS `pf://` original-destination recovery is
+  implemented through `DIOCNATLOOK` and gated on privileged `/dev/pf` access,
+  with macOS-hardware verification outstanding (`platform_limited`). Listener
+  topology is not hot-reloaded; routing/upstreams may be replaced atomically.
 
-The default CLI `full` feature group intentionally does not enable every
-optional legacy/transport feature above. Build with the documented opt-in
-features when the migrated deployment needs them.
+The default `full` feature group is the parity build: it enables every
+protocol family above. `--no-default-features --features slim` drops ssh,
+quic, SSR framing, legacy ciphers and daemonization when a smaller binary
+matters more than parity.
 
 Unsupported transports or roles fail with structured, actionable diagnostics
 rather than silent fallback.
@@ -276,8 +281,8 @@ Example diagnostic codes (non-exhaustive; the manifest is authoritative):
 | Code | Example trigger |
 |------|----------------|
 | `unsupported_protocol` | `ssh://` as listener, or unrecognized scheme |
-| `unsupported_flag` | `--daemon` without the opt-in feature, unknown flags |
-| `unsupported_security_sensitive_legacy_feature` | SSR URIs (`ssr://`) without `pproxy-legacy` |
+| `unsupported_flag` | `--daemon` in a build without the feature, unknown flags |
+| `unsupported_security_sensitive_legacy_feature` | SSR URIs (`ssr://`) in a build without `pproxy-legacy` |
 | `invalid_cipher_method` | Legacy stream cipher without `legacy-crypto` |
 | `invalid_uri_syntax` | Malformed URI or argument list |
 | `invalid_chainComposition` | Conflicting protocol chain |

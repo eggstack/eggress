@@ -929,11 +929,10 @@ and comprehensive API inventory documents under `docs/python/`.
   are distinct: the generic `RuntimeConfig` path supports Shadowsocks/Trojan
   listener sections; the embed/Python service facade exposes TCP/UDP upstream
   Shadowsocks plus SOCKS5/HTTP inbound convenience paths in the current
-  release. Legacy stream ciphers require a wheel built with the optional
-  `legacy-crypto` feature and remain compatibility-only. SSH upstreams are
-  available only in wheels built with the optional `ssh` feature; SSH remains
-  upstream-only. Linux pproxy daemon mode requires the optional
-  `pproxy-daemon` feature. Multiple remotes default to round-robin.
+  release. Legacy stream ciphers are compiled into the default wheel via
+  `legacy-crypto` and remain compatibility-only. SSH upstreams are compiled in
+  via `ssh`; SSH remains upstream-only. Linux pproxy daemon mode is compiled in
+  via `pproxy-daemon`. Multiple remotes default to round-robin.
 - **mypy/typing**: `py.typed` marker plus maintained `.pyi` stubs ship for all
   public modules (see “Type stubs” below). PyO3 private-implementation
   attributes may still have limitations where tests/type checking prove them;

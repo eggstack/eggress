@@ -12,8 +12,11 @@ name: Release CLI binaries
 # The tag supplies the version namespace; archive names stay stable within a
 # release (`eggress-<target>.tar.gz`/`.zip`) and do not duplicate `X.Y.Z`.
 # Release binaries use the default `eggress-cli` feature set (the same as a
-# normal `cargo install eggress-cli`). Optional features (ssh, quic, legacy
-# crypto, pproxy legacy) remain opt-in source/Cargo build choices.
+# normal `cargo install eggress-cli`). That default is the parity build: ssh,
+# quic, pproxy-legacy, legacy-crypto and pproxy-daemon are compiled in, so the
+# shipped archives accept every protocol family pproxy 2.7.9 exposes. Reduced
+# builds are a source/Cargo choice via
+# `--no-default-features --features slim`.
 #
 # Linux GNU artifacts target an explicit glibc 2.17 floor via cargo-zigbuild
 # + Zig (see scripts/install-zig.sh), matching the manylinux2014 Python wheel

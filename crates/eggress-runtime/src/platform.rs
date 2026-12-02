@@ -244,17 +244,22 @@ fn check_linux_transparent_bind() -> CapabilityStatus {
 // macOS PF original destination
 // ---------------------------------------------------------------------------
 //
-// macOS exposes PF via `/dev/pf`, but Eggress does not implement PF-based
-// original-destination recovery (see ADR_macos_pf_transparent_proxy.md).
-// Reporting `/dev/pf` as Available would falsely imply that running eggress
-// on macOS yields full transparent proxy semantics; we instead always
-// return UnsupportedPlatform so callers cannot route traffic on that
-// assumption.
+// macOS exposes PF through `/dev/pf`; opening it read-write is the runtime
+// capability probe used before enabling PF transparent listeners.
 
 #[cfg(target_os = "macos")]
 fn check_macos_pf_original_dst() -> CapabilityStatus {
-    // Even when /dev/pf exists, Eggress has no PF integration.
-    CapabilityStatus::KernelUnsupported
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/pf")
+    {
+        Ok(_) => CapabilityStatus::Available,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            CapabilityStatus::MissingPrivilege
+        }
+        Err(_) => CapabilityStatus::KernelUnsupported,
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -586,12 +591,13 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn macos_pf_real_probe_always_kernel_unsupported() {
+    fn macos_pf_real_probe_returns_probe_status() {
         let status = check_capability(PlatformCapability::MacosPfOriginalDst);
-        assert_eq!(
+        assert!(matches!(
             status,
-            CapabilityStatus::KernelUnsupported,
-            "PF integration is intentionally unimplemented; probe must not claim Available"
-        );
+            CapabilityStatus::Available
+                | CapabilityStatus::MissingPrivilege
+                | CapabilityStatus::KernelUnsupported
+        ));
     }
 }

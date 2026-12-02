@@ -33,11 +33,17 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
-      - name: Check optional compat features
+      - name: Check reduced (slim) build
         run: >-
           cargo check -p eggress-cli --locked --no-default-features
-          --features full,ssh,quic,pproxy-legacy,legacy-crypto,pproxy-daemon
-          --bins
+          --features slim --bins
+      # The workspace test job unifies features, so `legacy-crypto` is on there
+      # and the lean-graph rejection tests in these two targets are compiled out.
+      # This scoped invocation keeps them running.
+      - name: Run legacy-rejection tests in the lean graph
+        run: >-
+          cargo test -p eggress-runtime --locked
+          --test shadowsocks_tcp --test shadowsocks_udp
       - name: Check embed SSH feature boundaries
         run: >-
           cargo check -p eggress-embed --locked --no-default-features

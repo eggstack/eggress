@@ -11,7 +11,7 @@ Use `eggress-protocol-shadowsocks` directly when building custom Shadowsocks pro
 ## Feature flags
 
 - `pproxy-legacy` — Enable pproxy-compatible legacy compression (flate2).
-- `legacy-crypto` — Enable legacy stream ciphers: `aes`, `blowfish`, `camellia`, `chacha20`, `des`, `hmac`, `salsa20`.
+- `legacy-crypto` — Enable legacy stream ciphers: `aes`, `blowfish`, `camellia`, `cast5`, `chacha20`, `des`, `hmac`, `idea`, `rc2`, `salsa20`, and in-tree `seed`.
 
 ## Documentation
 

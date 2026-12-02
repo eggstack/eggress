@@ -53,7 +53,19 @@ pub async fn ssr_accept(
     let mut header = vec![0u8; 1];
     let mut read_from = 1;
     stream.read_exact(&mut header).await?;
-    match header[0] {
+    // pproxy 2.7.9 (proto.py: SSR.guess / SSR.accept, via
+    // socks_address_stream) treats the OTA-tagged ATYPs 0x11/0x13/0x14 as
+    // aliases of 0x01/0x03/0x04. SSR framing itself carries no HMAC - the
+    // one-time-auth check lives in the ss:// cipher layer (SS.accept) - so
+    // the OTA bit is informational here and must not be rejected.
+    let atyp = match header[0] {
+        17 => 1,
+        19 => 3,
+        20 => 4,
+        other => other,
+    };
+    header[0] = atyp;
+    match atyp {
         1 => header.resize(7, 0),
         3 => {
             let mut len = [0u8; 1];
@@ -63,11 +75,6 @@ pub async fn ssr_accept(
             read_from = 2;
         }
         4 => header.resize(19, 0),
-        17 | 19 | 20 => {
-            return Err(ShadowsocksError::Other(
-                "SSR OTA framing is not supported".into(),
-            ))
-        }
         other => {
             return Err(ShadowsocksError::InvalidAddress(format!(
                 "unknown SSR address type {other:#04x}"
@@ -310,6 +317,48 @@ mod tests {
         assert_eq!(server.await.unwrap(), b"hello SSR");
     }
 
+    /// pproxy accepts the OTA-tagged ATYPs 0x11/0x13/0x14 in SSR framing and
+    /// treats them as 0x01/0x03/0x04; SSR itself carries no OTA HMAC.
+    #[tokio::test]
+    async fn ssr_accept_treats_ota_tagged_address_types_as_plain() {
+        let ipv4 = TargetAddr {
+            host: TargetHost::Ip("1.2.3.4".parse().unwrap()),
+            port: 80,
+        };
+        let domain = TargetAddr {
+            host: TargetHost::Domain("example.com".into()),
+            port: 443,
+        };
+        let ipv6 = TargetAddr {
+            host: TargetHost::Ip("::1".parse().unwrap()),
+            port: 53,
+        };
+
+        let mut domain_header = vec![19u8, 11];
+        domain_header.extend_from_slice(b"example.com");
+        domain_header.extend_from_slice(&443u16.to_be_bytes());
+
+        let mut ipv6_header = vec![20u8];
+        ipv6_header.extend_from_slice(&[0u8; 15]);
+        ipv6_header.push(1);
+        ipv6_header.extend_from_slice(&53u16.to_be_bytes());
+
+        for (header, expected) in [
+            (vec![17u8, 1, 2, 3, 4, 0, 80], ipv4),
+            (domain_header, domain),
+            (ipv6_header, ipv6),
+        ] {
+            let (left, right) = tokio::io::duplex(4096);
+            let server =
+                tokio::spawn(
+                    async move { ssr_accept(Box::new(right), &SsrConfig::default()).await },
+                );
+            let mut client = Box::new(left) as BoxStream;
+            client.write_all(&header).await.unwrap();
+            let (_stream, target) = server.await.unwrap().unwrap();
+            assert_eq!(target, expected, "header {header:02x?}");
+        }
+    }
     #[test]
     fn address_types_are_exactly_socks_tags() {
         for (host, tag) in [

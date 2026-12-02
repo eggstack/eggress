@@ -51,6 +51,71 @@ async fn start_udp_echo() -> std::net::SocketAddr {
 }
 
 #[tokio::test]
+async fn standalone_pproxy_udp_uses_bare_payload_replies() {
+    let echo_addr = start_udp_echo().await;
+    // Reserve an ephemeral loopback port for the standalone UDP listener.
+    let reserved_udp_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let relay_addr = reserved_udp_socket.local_addr().unwrap();
+    drop(reserved_udp_socket);
+
+    let config = format!(
+        r#"
+version = 1
+
+[[listeners]]
+name = "pproxy-udp"
+bind = "127.0.0.1:0"
+protocols = ["http"]
+
+[listeners.udp]
+mode = "standalone_pproxy_udp"
+bind = "{relay_addr}"
+
+[[rules]]
+id = "route-all"
+any = true
+direct = true
+"#
+    );
+    let f = write_config(&config);
+    let path = f.path().to_str().unwrap();
+    let mut sup = eggress_runtime::ServiceSupervisor::start(path).unwrap();
+    let state = sup.state().clone();
+    let token = sup.shutdown_token();
+    let jh = tokio::task::spawn_blocking(move || sup.run());
+
+    for _ in 0..100 {
+        if state.readiness.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        state.readiness.load(std::sync::atomic::Ordering::Relaxed),
+        "supervisor should become ready"
+    );
+
+    let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    client.connect(relay_addr).await.unwrap();
+    let payload = b"pproxy-runtime-bare-reply";
+    let request = ipv4_socks5_packet([127, 0, 0, 1], echo_addr.port(), payload);
+    client.send(&request).await.unwrap();
+
+    let mut response = [0u8; 65535];
+    let n = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        client.recv(&mut response),
+    )
+    .await
+    .expect("standalone UDP reply timed out")
+    .expect("receive standalone UDP reply");
+    assert_eq!(&response[..n], payload);
+
+    token.cancel();
+    jh.await.expect("supervisor task should join").unwrap();
+}
+
+#[tokio::test]
 async fn udp_disabled_returns_socks_failure() {
     let config = r#"
 version = 1

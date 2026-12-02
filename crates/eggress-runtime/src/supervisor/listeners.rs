@@ -226,7 +226,12 @@ pub(crate) async fn prepare_listener_set(
         // Transparent TCP listeners.
         if let Some(ref transparent_cfg) = lcfg.transparent {
             if transparent_cfg.enabled {
-                let capability = check_capability(PlatformCapability::LinuxOriginalDstIpv4);
+                let required_capability = if transparent_cfg.protocol == "pf" {
+                    PlatformCapability::MacosPfOriginalDst
+                } else {
+                    PlatformCapability::LinuxOriginalDstIpv4
+                };
+                let capability = check_capability(required_capability);
                 if capability != crate::platform::CapabilityStatus::Available {
                     #[cfg(feature = "operations")]
                     state_ref
@@ -234,7 +239,7 @@ pub(crate) async fn prepare_listener_set(
                         .record_platform_capability_check_failure();
                     let _cap_span = tracing::info_span!(
                         "capability_check_failed",
-                        capability = %PlatformCapability::LinuxOriginalDstIpv4,
+                        capability = %required_capability,
                         status = %capability,
                         listener = %lcfg.name,
                     );

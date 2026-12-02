@@ -495,10 +495,44 @@ impl ServiceSupervisor {
 
             #[cfg(feature = "extended")]
             let mut shadowsocks_udp_relays = Vec::new();
+            let mut standalone_pproxy_udp_relays = Vec::new();
             let mut echo_udp_relays = Vec::new();
 
             for prepared_listener in &listener_set.prepared {
                 if let Some(ref udp_cfg) = prepared_listener.udp {
+                    if udp_cfg.mode == eggress_udp::UdpMode::StandalonePproxyUdp {
+                        let framing = eggress_udp::codec::UdpFraming::for_mode(udp_cfg.mode)
+                            .ok_or_else(|| {
+                                RuntimeError::Other(format!(
+                                    "listener '{}' UDP mode {:?} has no standalone framing",
+                                    prepared_listener.name, udp_cfg.mode
+                                ))
+                            })?;
+                        let socket =
+                            Arc::new(tokio::net::UdpSocket::bind(udp_cfg.bind).await.map_err(
+                                |source| RuntimeError::ListenerBind {
+                                    addr: udp_cfg.bind.to_string(),
+                                    source,
+                                },
+                            )?);
+                        let relay_config = eggress_udp::standalone::StandaloneUdpConfig {
+                            routing: routing.clone(),
+                            udp_metrics: state_ref.udp_metrics.clone(),
+                            limits: eggress_udp::limits::UdpLimits::from_listener_config(
+                                udp_cfg.max_associations_global,
+                                udp_cfg.max_associations,
+                                udp_cfg.max_targets_per_association,
+                                udp_cfg.max_datagram_size,
+                                udp_cfg.idle_timeout,
+                                udp_cfg.client_pin,
+                                udp_cfg.target_idle_timeout,
+                            ),
+                            listener: prepared_listener.name.clone(),
+                            generation: state_ref.snapshot.load().generation,
+                            allow_private_egress: udp_cfg.allow_private_egress,
+                        };
+                        standalone_pproxy_udp_relays.push((socket, relay_config, framing));
+                    }
                     #[cfg(feature = "extended")]
                     if udp_cfg.mode == eggress_udp::UdpMode::ShadowsocksUdp {
                         shadowsocks_udp_relays.push(
@@ -553,6 +587,22 @@ impl ServiceSupervisor {
                             %error,
                             "Shadowsocks UDP relay ended with error"
                         );
+                    }
+                });
+            }
+
+            for (socket, relay_config, framing) in standalone_pproxy_udp_relays {
+                let relay_cancel = cancel.clone();
+                tasks.spawn(async move {
+                    let result = eggress_udp::standalone::standalone_udp_relay_with_framing(
+                        socket,
+                        relay_config,
+                        framing,
+                        relay_cancel,
+                    )
+                    .await;
+                    if let Err(error) = result {
+                        tracing::debug!(%error, "standalone pproxy UDP relay ended with error");
                     }
                 });
             }

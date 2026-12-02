@@ -5,12 +5,13 @@ Use when implementing or modifying HTTP/2 CONNECT, HTTP/3 CONNECT, WebSocket
 tunnels, raw fixed-target tunnels, QUIC streams, or TLS/ALPN negotiation.
 
 ## QUIC/HTTP/3 status
-QUIC and HTTP/3 are implemented behind the opt-in `quic` feature. The
-`eggress-transport-quic` crate owns Quinn endpoint and stream lifecycle, and
-`eggress-protocol-h3` owns HTTP/3 CONNECT. `h3://` is the multiplexed HTTP/3
-form; `quic+http://` is raw QUIC carrying the HTTP protocol. Default and
-`common` builds remain dependency-free. Native clients verify certificates;
-the compatibility-only insecure mode must be explicit and warning-bearing.
+QUIC and HTTP/3 are implemented behind the `quic` feature, which is part of
+the default `full` parity build. The `eggress-transport-quic` crate owns Quinn
+endpoint and stream lifecycle, and `eggress-protocol-h3` owns HTTP/3 CONNECT.
+`h3://` is the multiplexed HTTP/3 form; `quic+http://` is raw QUIC carrying
+the HTTP protocol. `slim` and `common` builds remain dependency-free. Native
+clients verify certificates; the compatibility-only insecure mode must be
+explicit and warning-bearing.
 
 QUIC listeners require certificate/key material and advertise ALPN `h3` for
 HTTP/3. UDP association mode is rejected because UDP-over-QUIC stream mapping

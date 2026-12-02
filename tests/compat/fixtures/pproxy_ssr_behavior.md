@@ -118,8 +118,12 @@ will fail:
 The `ssr://` scheme is recognized and lowered to the bounded
 `pproxy-legacy` TCP compatibility path. It applies the optional auth prefix,
 preserves plugin order, and supports pproxy's six built-in plugin codecs.
-Legacy stream-cipher encryption, SSR UDP, and external plugins remain outside
-the supported surface and produce structured diagnostics.
+pproxy 2.7.9 defines no SSR-over-UDP path (its UDP methods live only on `SS`)
+and resolves plugins only from its built-in module registry, so UDP SSR and
+external plugins are not part of the contract at all. OTA-tagged ATYPs
+`0x11`/`0x13`/`0x14` are accepted as aliases of `0x01`/`0x03`/`0x04`, as
+upstream does. Legacy stream-cipher encryption is a separate `legacy-crypto`
+path.
 
 ## Source
 

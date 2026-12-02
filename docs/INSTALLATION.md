@@ -119,9 +119,11 @@ export PATH="$HOME/.local/bin:$PATH"
    installation untouched.
 
 Release binaries use the default `eggress-cli` feature set (the same as
-`cargo install eggress-cli`). Optional features (`ssh`, `quic`, legacy
-crypto, `pproxy-legacy`) are not in the prebuilt binaries; use a Cargo/source
-build below when needed.
+`cargo install eggress-cli`). That default is the parity build: `ssh`, `quic`,
+legacy crypto, `pproxy-legacy` and `pproxy-daemon` are compiled in, so the
+prebuilt binaries accept every protocol family pproxy 2.7.9 exposes. Reduced
+builds are a source/Cargo choice below (`--no-default-features --features
+slim`).
 
 ## Windows standalone install
 
@@ -173,8 +175,9 @@ cargo install --path crates/eggress-cli
 
 ## Custom feature / source builds
 
-Canonical release binaries use default `eggress-cli` features. Build from
-source when the deployment needs opt-in features or an unsupported target:
+Canonical release binaries use the default `eggress-cli` features, which is
+the parity build. Build from source for an unsupported target or a reduced
+binary:
 
 ```bash
 # Lean HTTP/SOCKS local proxy
@@ -183,14 +186,11 @@ cargo build -p eggress-cli --release --no-default-features --features common
 # Optional smallest optimization profile
 cargo build -p eggress-cli --profile release-small --no-default-features --features common
 
-# Optional SSH upstream transport
-cargo build -p eggress-cli --features ssh
+# Reduced build: drops ssh, quic, SSR framing, legacy ciphers and daemonization
+cargo build -p eggress-cli --release --no-default-features --features slim
 
-# Optional QUIC/H3
-cargo build -p eggress-cli --features quic
-
-# Optional pproxy legacy crypto and Linux daemon compatibility
-cargo build -p eggress-cli --features legacy-crypto,pproxy-daemon
+# Re-add a single family to a reduced build
+cargo build -p eggress-cli --no-default-features --features slim,ssh
 ```
 
 See `crates/eggress-cli/README.md` for the full feature list.
@@ -306,11 +306,12 @@ glibc the build runner happens to provide.
 - Destination not writable: the installer never escalates privilege. Rerun
   with a user-writable `--dir` / `-InstallDir`, or from a shell with write
   access to the destination.
-- Need for optional features (`ssh`, `quic`, legacy crypto, SSR plugins) not
-  present in the default binary: use a Cargo/source build with the documented
-  opt-in features.
+- Deliberately reduced binary: the default archives already include `ssh`,
+  `quic`, legacy crypto, SSR framing and `pproxy-daemon`. If you want to drop
+  them, build from source with `--no-default-features --features slim` and
+  re-add only what you need.
 - `eggress update` reports an unsupported target: that host has no prebuilt
-  archive — use a Cargo/source build with the documented opt-in features.
+  archive — use a Cargo/source build.
 - `eggress update` reports a missing/mismatched sibling `pproxy`: reinstall
   with the bootstrap installer to repair the version-aligned pair, then
   update normally.

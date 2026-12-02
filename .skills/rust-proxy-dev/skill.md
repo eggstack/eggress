@@ -46,9 +46,11 @@ stateful TCP framing, OTA HMAC framing, and PacketCipher-style UDP packets.
 It is separate from native Shadowsocks AEAD and rustls TLS:
 
 - `LegacyMethodUnsupported` error variant — produced when the optional path is
-  off, or when an inventory member without a maintained primitive (`cast5-cfb`,
-  `idea-cfb`, `rc2-cfb`, `seed-cfb`) is requested. Modern AEAD coverage is
-  `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, and `chacha20-ietf-poly1305`.
+  off, or when a method outside the implemented inventory is requested. The
+  inventory is complete for pproxy 2.7.9, including `cast5-cfb`, `idea-cfb`,
+  `rc2-cfb` and `seed-cfb` (SEED is an in-tree port, not a crate). Modern AEAD
+  coverage is `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, and
+  `chacha20-ietf-poly1305`.
 - `PproxyPlugin` — closed enum for `plain`, `origin`, `http_simple`, `tls1.2_ticket_auth`, `verify_simple`, and `verify_deflate`.
 - `ssr_connect()` / `ssr_accept()` — SOCKS-address framing with optional prefix and ordered plugin adapters.
 - `is_legacy_method()` in `eggress-protocol-shadowsocks::method` — detects known legacy methods.

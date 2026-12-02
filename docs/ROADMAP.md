@@ -17,12 +17,17 @@ remain production-ready with broad pproxy 2.7.9 behavioral compatibility. See th
 active [compatibility matrix](parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md)
 and [capability manifest](parity/pproxy_capability_manifest.toml).
 
-Known boundaries:
-- Legacy Shadowsocks stream ciphers remain intentional non-parity (opt-in via `legacy-crypto` feature).
-- QUIC/HTTP/3 is optional and feature-gated (`quic` feature).
-- SSH upstream compatibility is optional and feature-gated (`ssh` feature); SSH listeners remain unsupported.
-- Bounded pproxy SSR TCP framing/plugin path is feature-gated compatibility work.
-- macOS PF original-destination recovery and four unavailable legacy cipher names are intentional exclusions.
+Shipping posture:
+- `eggress-cli` and `eggress-embed` `full` are the parity builds. They include `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto` (plus `pproxy-daemon` for the CLI), matching the canonical release archives; `slim` is the reduced opt-out set.
+- SSH listeners remain unsupported because pproxy has no SSH listener either.
+
+Parity gap status: no manifest entry carries `status = "gap"`. The four
+capabilities tracked in M004 are closed — macOS `pf://` (`DIOCNATLOOK`,
+`platform_limited`), `cast5-cfb`/`idea-cfb`/`rc2-cfb`/`seed-cfb`, pproxy SOCKS5
+UDP reply framing, and the withdrawal of the SSR-over-UDP/external-plugin
+claim with pinned-source evidence. See
+`plans/implementation/parity-compat/004-default-parity-shipping-and-remaining-gaps.md`
+and `plans/closure/parity-compat/004-status.md`.
 
 See `docs/parity/README.md` and `crates/eggress-pproxy-compat/src/tier.rs`
 for the tier taxonomy (`docs/PPROXY_PARITY_SPEC.md` is historical provenance only).
@@ -159,6 +164,32 @@ its M019 remains blocked until the new API is published in a normal
 maintainer-authorized Eggress release.
 
 Source implementation/closure does not itself authorize a version bump or tag.
+
+### Active maintenance — parity-default shipping and remaining capability gaps
+
+Parity Compat M004 is registered at
+[`plans/implementation/parity-compat/004-default-parity-shipping-and-remaining-gaps.md`](../plans/implementation/parity-compat/004-default-parity-shipping-and-remaining-gaps.md)
+under [ADR-0004](../plans/adrs/ADR-0004-parity-target-and-default-shipping.md).
+
+The required target is now at least full functional parity with `pproxy==2.7.9`,
+including the exotic protocols, and that functionality ships in the default
+build. `eggress-cli` and `eggress-embed` `full` compile in `ssh`, `quic`,
+`pproxy-legacy` and `legacy-crypto` (plus `pproxy-daemon` for the CLI), matching
+the release archives; `slim` is the reduced opt-out set.
+`intentional_non_parity` no longer disposes of an upstream capability, so every
+unclosed capability was recorded as a manifest `gap` instead of being explained
+away.
+
+The M004 work packages are closed and the manifest carries no `gap` entry:
+pproxy SOCKS5 UDP reply framing, the four previously missing legacy cipher
+names, macOS `pf://` recovery (ADR-0005, `platform_limited`), and the
+withdrawal of the claimed SSR-over-UDP/external-plugin gap with pinned-source
+evidence. Closure evidence: `plans/closure/parity-compat/004-status.md`. The post-2.7.9 `httpadmin://` follow-up is recorded as a boundary in
+`plans/implementation/parity-compat/005-httpadmin-boundary.md`; it is outside
+the 2.7.9 contract rather than a tracked capability gap.
+
+This milestone does not authorize a version bump or tag: published `v1.0.12`
+artifacts predate the default change.
 
 ### Conditionally closed maintenance — optional relay no-progress timeout
 

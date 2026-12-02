@@ -229,6 +229,7 @@ fn test_pproxy_run_unknown_flag_fails() {
 }
 
 #[test]
+#[cfg(any(not(feature = "pproxy-daemon"), not(target_os = "linux")))]
 fn test_pproxy_run_daemon_fails() {
     let listener = format!("http://:{}", next_listener_port());
     let output = run_with_timeout(
@@ -396,6 +397,7 @@ fn test_pproxy_run_in_memory_config() {
 }
 
 #[test]
+#[cfg(any(not(feature = "pproxy-daemon"), not(target_os = "linux")))]
 fn test_pproxy_run_unsupported_exit_code_matches_standalone() {
     // Both entry points must return exit code 5 (EXIT_UNSUPPORTED_FEATURE)
     // for the same unsupported feature.

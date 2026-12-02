@@ -23,9 +23,13 @@ pproxy exposes the following exact legacy inventory across `cipher.py` and
 | `aes-*-cfb1`, `aes-*-cfb8`, `aes-*-ofb` | method-specific | 16 bytes | CFB/OFB |
 | `bf-cfb`, `des-cfb`, `camellia-*-cfb` | method-specific | 8/16 bytes | CFB |
 
-`cast5-cfb`, `idea-cfb`, `rc2-cfb`, and `seed-cfb` are recognized inventory
-members but remain unsupported because no maintained safe Rust primitive is
-included. The exact `-py` aliases and `!` OTA suffix are recognized.
+`cast5-cfb`, `idea-cfb` and `rc2-cfb` use the maintained RustCrypto `cast5`,
+`idea` and `rc2` block ciphers over 64-bit CFB. `seed-cfb` is an in-tree
+safe-Rust port of pproxy's pure-Python SEED over 128-bit CFB, because no
+maintained crate provides SEED. Key lengths (16 bytes for all four) and IV
+lengths (8 bytes, 16 for SEED) match pproxy exactly, and ciphertexts are
+asserted against the pinned oracle. The exact `-py` aliases and `!` OTA
+suffix are recognized.
 
 Method names are case-insensitive in pproxy.
 

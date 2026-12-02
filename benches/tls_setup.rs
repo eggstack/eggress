@@ -88,7 +88,14 @@ fn tls_setup_benchmark(c: &mut Criterion) {
         b.iter(|| black_box(eggress_transport_tls::default_h2_client_config().unwrap()))
     });
     group.bench_function("chain_executor_construction", |b| {
-        b.iter(|| black_box(eggress_outbound::build_chain_executor(None, None)));
+        // Feature-agnostic constructor: `build_chain_executor`'s arity tracks
+        // the `extended`/`ssh` feature gates, which vary with workspace
+        // unification. Default options match `(None, None, None)`.
+        b.iter(|| {
+            black_box(eggress_outbound::build_chain_executor_with_options(
+                eggress_outbound::OutboundExecutorOptions::new(),
+            ))
+        });
     });
 
     let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();

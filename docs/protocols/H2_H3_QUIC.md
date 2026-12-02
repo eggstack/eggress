@@ -6,9 +6,9 @@ HTTP/2 CONNECT provides a multiplexed tunnel transport using the HTTP/2
 CONNECT method. Each tunneled stream is an independent HTTP/2 stream within
 a single TLS connection, enabling connection multiplexing.
 
-HTTP/3 over QUIC is available behind the optional `quic` feature. The
-implementation follows the pproxy 2.7.9 CONNECT contract while keeping Quinn
-and H3 dependencies out of default builds.
+HTTP/3 over QUIC is available behind the `quic` feature, which is part of the
+default `full` parity build. The implementation follows the pproxy 2.7.9 CONNECT
+contract; `slim` and `common` builds keep Quinn and H3 dependencies out.
 
 Source: `crates/eggress-protocol-h2/src/`
 

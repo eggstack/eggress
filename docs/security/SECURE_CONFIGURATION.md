@@ -267,7 +267,7 @@ candidate verification. Its trust boundary is deliberately narrow:
 - **Advisories are gated.** CI and the release preflight run
   `cargo deny --workspace check`. The only ignores are the tracked
   `zip 6.0.0` advisories inherited from `eggup-archive` and the unmaintained
-  `chrono` transitive through the optional `ssh` path (`russh-util`); both are
+  `chrono` transitive through the default `ssh` path (`russh-util`); both are
   listed with owners and removal/review conditions in `deny.toml`.
 
 For a fully operator-controlled deployment, prefer the OS package flow (install
