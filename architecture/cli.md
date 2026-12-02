@@ -181,7 +181,7 @@ Failures are typed (`DaemonizeError::UnsupportedPlatform` → 6,
 | `ssh` | `eggress-runtime/ssh`, `eggress-pproxy-compat/ssh` | SSH transport |
 | `quic` | `eggress-config/quic`, `eggress-runtime/quic`, `eggress-pproxy-compat/quic`, `dep:eggress-transport-quic`, `dep:eggress-protocol-h3` | QUIC + H3 |
 | `insecure-quic` | `eggress-runtime/insecure-quic`, `eggress-transport-quic/insecure-quic` | Test-only cert bypass (never part of the routine product gate) |
-| `pproxy-legacy` | `eggress-runtime/pproxy-legacy` | Bounded SSR TCP framing + six built-in plugins (opt-in; not in default `full`) |
+| `pproxy-legacy` | `eggress-runtime/pproxy-legacy` | Bounded SSR TCP framing + six built-in plugins (compiled into the default `full`; `slim` omits it) |
 | `legacy-crypto` | `eggress-runtime/legacy-crypto`, `eggress-pproxy-compat/legacy-crypto` | Legacy Shadowsocks ciphers |
 | `pproxy-daemon` | `pproxy-compat`, `eggress-pproxy-compat/daemon` | Linux `--daemon` re-exec |
 

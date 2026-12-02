@@ -292,10 +292,10 @@ The workspace defines bounded feature groups that control which protocol familie
 | `operations` | runtime, cli | System proxy |
 | `reverse` | runtime, cli | Reverse/backward proxy control-channel |
 | `pproxy-compat` | cli, embed | pproxy compatibility translator and binary |
-| `ssh` | cli, embed, runtime, server, Python | Optional pproxy-compatible SSH upstream transport; disabled by default |
-| `legacy-crypto` | cli, embed, runtime, server, Python | Optional unauthenticated pproxy legacy Shadowsocks subset, OTA, and PacketCipher UDP codecs |
-| `pproxy-daemon` | cli, Python | Optional Linux safe re-exec daemon startup; disabled by default |
-| `full` | common, extended, operations, reverse, pproxy-compat, pproxy-legacy | Default feature group; optional SSH and QUIC remain opt-in |
+| `ssh` | cli, embed, runtime, server, Python | pproxy-compatible SSH upstream transport, compiled into the default `full` build |
+| `legacy-crypto` | cli, embed, runtime, server, Python | Unauthenticated pproxy legacy Shadowsocks subset, OTA, and PacketCipher UDP codecs, compiled into the default `full` build |
+| `pproxy-daemon` | cli, Python | Linux safe re-exec daemon startup, compiled into the default `full` build (CLI only) |
+| `full` | common, extended, operations, reverse, pproxy-compat, pproxy-legacy, ssh, quic, legacy-crypto (plus `pproxy-daemon` for the CLI) | Parity default: every protocol family pproxy 2.7.9 exposes; `slim` is the reduced opt-out set |
 
 Admin and metrics remain required dependencies for the snapshot invariant. The
 `extended` feature gates protocol accept paths, chain executor handlers, and

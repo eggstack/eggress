@@ -170,19 +170,26 @@ def test_auth_failure():
     assert any(w.category == "credential-in-toml" for w in result.warnings)
 
 
-def test_unsupported_ssh():
-    """9. Unsupported SSH returns structured UnsupportedFeature."""
+def test_ssh_upstream_bounded():
+    """9. SSH upstreams are compiled into the default build, so translation succeeds."""
     result = translate_pproxy_args([
         "-l", "socks5://127.0.0.1:0",
         "-r", "ssh://user@host:22",
     ])
+    assert result.ok
+    assert not result.unsupported
+    assert 'uri = "ssh://user@host:22"' in result.toml
+
+
+def test_ssh_listener_unsupported():
+    """10. SSH listeners remain unsupported — pproxy has no SSH listener either."""
+    result = translate_pproxy_args(["-l", "ssh://host:22"])
     assert not result.ok
-    assert len(result.unsupported) > 0
-    assert any(u.feature == "ssh-upstream" for u in result.unsupported)
+    assert any(u.feature == "ssh-listener" for u in result.unsupported)
 
 
 def test_shadowsocks_supported():
-    """10. Shadowsocks TCP is now fully supported — translation succeeds."""
+    """11. Shadowsocks TCP is now fully supported — translation succeeds."""
     result = translate_pproxy_args([
         "-l", "ss://aes-256-gcm:secret@127.0.0.1:8388",
     ])
@@ -193,10 +200,7 @@ def test_shadowsocks_supported():
 def test_from_pproxy_args_rejects_unsupported():
     """from_pproxy_args rejects unsupported features by default."""
     with pytest.raises(UnsupportedFeatureError):
-        EggressService.from_pproxy_args([
-            "-l", "socks5://127.0.0.1:0",
-            "-r", "ssh://user@host:22",
-        ])
+        EggressService.from_pproxy_args(["-l", "ssh://host:22"])
 
 
 def test_from_pproxy_args_allow_partial():
@@ -248,15 +252,7 @@ class TestRunPproxyTestNativeBinding:
     def test_unsupported_execution_gate_raises_unsupported_feature(self):
         from eggress._eggress import run_pproxy_test
 
-        # ssh-upstream is a known unsupported translation that blocks the
+        # ssh-listener is a known unsupported translation that blocks the
         # shared execution gate before side effects or network I/O.
         with pytest.raises(UnsupportedFeatureError):
-            run_pproxy_test(
-                [
-                    "-l",
-                    "socks5://127.0.0.1:0",
-                    "-r",
-                    "ssh://user@host:22",
-                ],
-                "http://example.com/",
-            )
+            run_pproxy_test(["-l", "ssh://host:22"], "http://example.com/")

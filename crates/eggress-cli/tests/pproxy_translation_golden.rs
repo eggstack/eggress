@@ -141,12 +141,14 @@ fn golden_ssr_rejection() {
 }
 
 #[test]
-fn golden_ssh_unsupported() {
-    run_golden_test("ssh_unsupported");
+fn golden_ssh_listener_unsupported() {
+    run_golden_test("ssh_listener_unsupported");
 }
 
 // `ssh` is compiled into the default parity build, so an SSH *upstream* now
-// translates successfully; only SSH listeners stay unsupported.
+// translates successfully; only SSH listeners stay unsupported. This fixture
+// is feature-gated because a `slim` build refuses the upstream again.
+#[cfg(feature = "ssh")]
 #[test]
 fn golden_ssh_upstream() {
     run_golden_test("ssh_upstream");

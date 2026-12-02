@@ -879,7 +879,7 @@ pub(crate) fn build_intermediates(
                     output = output.with_unsupported(
                     "ssr-udp",
                     format!(
-                        "ShadowsocksR (SSR) UDP upstream '{}': only bounded SSR TCP framing/plugins are supported; SSR UDP is not implemented",
+                        "ShadowsocksR (SSR) UDP upstream '{}': pproxy 2.7.9 defines no SSR-over-UDP path, so only bounded SSR TCP framing/plugins are available",
                         remote_uri.redacted_display()
                     ),
                 );

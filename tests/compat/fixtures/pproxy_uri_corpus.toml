@@ -1014,7 +1014,7 @@ expected_warnings = []
 expected_unsupported = ""
 
 # ============================================================================
-# 19. SSH (unsupported)
+# 19. SSH (listener unsupported; upstream compiled into the default build)
 # ============================================================================
 
 [[cases]]
@@ -1029,15 +1029,15 @@ expected_warnings = []
 expected_unsupported = "ssh-listener"
 
 [[cases]]
-id = "ssh_upstream_unsupported"
+id = "ssh_upstream_bounded"
 raw_uri = "ssh://user:pass@host:22"
 pproxy_interpretation = "SSH tunnel upstream"
-expected_interpretation = "SSH upstream is not supported"
-compatibility_tier = "intentional_non_parity"
+expected_interpretation = "SSH upstream transport"
+compatibility_tier = "supported"
 has_credentials = true
 expected_redacted_display = "ssh://****:****@host:22"
 expected_warnings = []
-expected_unsupported = "ssh-upstream"
+expected_unsupported = ""
 
 # ============================================================================
 # 20. QUIC (pproxy transport; optional in eggress)

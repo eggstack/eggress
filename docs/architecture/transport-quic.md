@@ -64,4 +64,5 @@ Rust 1.97.1. Release binary measurements on that toolchain were:
 | `--features quic` | 12,102,376 bytes | 11,038,104 bytes |
 
 The feature reuses the workspace rustls/ring backend; it does not add a
-second TLS implementation. QUIC/H3 remains disabled by default.
+second TLS implementation. QUIC/H3 is compiled into the default `full` build;
+`slim` omits it.

@@ -143,7 +143,7 @@ Transparent TCP proxy support. Linux uses `SO_ORIGINAL_DST`; macOS `pf` uses `DI
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `enabled` | bool | yes | Enable transparent proxy mode |
-| `protocol` | string | `"redir"` | Transparent proxy protocol: `"redir"` (iptables REDIRECT, or macOS PF redirection) or `"pf"` (macOS PF, selected explicitly so the capability gate probes `/dev/pf`) |
+| `protocol` | string | `"redir"` | Transparent proxy protocol: `"redir"` (Linux iptables/nftables REDIRECT) or `"pf"` (macOS PF, selected explicitly so the capability gate probes `/dev/pf`) |
 
 When enabled, incoming connections have their original destination extracted
 before protocol detection: `SO_ORIGINAL_DST` on Linux, `DIOCNATLOOK` on macOS.
@@ -152,9 +152,8 @@ to the eggress listener port. If the capability is unavailable or lacks
 privilege, the listener logs a warning and falls back to a normal TCP listener.
 
 **Platform requirements:**
-- Linux only (kernel 2.4+)
-- Requires `CAP_NET_ADMIN` capability or root
-- iptables/nftables REDIRECT rules must be configured
+- Linux: kernel 2.4+, `CAP_NET_ADMIN` or root, and iptables/nftables REDIRECT rules
+- macOS: `protocol = "pf"`, privileged access to `/dev/pf`, and PF `rdr` rules
 
 ```toml
 [[listeners]]
@@ -254,7 +253,7 @@ protocol://[user:pass@]host:port[/rule][+tls]
 
 **Shadowsocks URI:** `shadowsocks://method:password@host:port`
 
-Supported AEAD methods are `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, and `chacha20-ietf-poly1305`. Legacy stream ciphers remain rejected. The compatibility translator also accepts the bounded pproxy 2.7.9 `ssr://` surface; SSR framing is compiled into the default build via the `pproxy-legacy` feature and uses a closed plugin list.
+Supported AEAD methods are `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, and `chacha20-ietf-poly1305`. The legacy stream-cipher inventory (including `cast5-cfb`, `idea-cfb`, `rc2-cfb` and `seed-cfb`) is compiled into the default build; it is unauthenticated, warning-bearing, and used only when named explicitly. The compatibility translator also accepts the bounded pproxy 2.7.9 `ssr://` surface; SSR framing is compiled into the default build via the `pproxy-legacy` feature and uses a closed plugin list.
 
 ```toml
 # Shadowsocks upstream (TCP)

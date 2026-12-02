@@ -430,7 +430,7 @@ summary of the discrete pieces:
   UDP, `unsafe_code = "deny"`, pure-Rust deps (no OpenSSL/C/build scripts
   without architectural reason).
 - **Platforms:** Linux, macOS, Windows where the capability exists; SSH/QUIC/
-  daemon/legacy-crypto are explicit opt-in features; MSRV 1.89, edition 2021.
+  daemon/legacy-crypto ship in the default `full` build; MSRV 1.89, edition 2021.
 
 Full checklists: `docs/CAPABILITIES.md`, `docs/OPERATIONS.md`,
 `docs/SECURITY_REVIEW.md` + `docs/security/`, compatibility contract in
@@ -457,18 +457,18 @@ Full checklists: `docs/CAPABILITIES.md`, `docs/OPERATIONS.md`,
 ## Build profiles
 
 `eggress-cli` default `full` = `common`+`extended`+`operations`+`reverse`+
-`pproxy-compat` — it leaves off `ssh`, `quic`, `pproxy-legacy`,
-`legacy-crypto`, `pproxy-daemon`. `eggress-embed` default `full` adds
-`pproxy-legacy` to the same set (embed has no `pproxy-daemon`; `ssh` and `quic`
-remain opt-in in both, and `insecure-quic` is test-only in the CLI).
-Optional product surface: `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto`,
-`pproxy-daemon` (CLI-only).
+`pproxy-compat`+`ssh`+`quic`+`pproxy-legacy`+`legacy-crypto`+`pproxy-daemon` —
+the parity build, matching the release archives. `eggress-embed` default `full`
+is the same set without `pproxy-daemon` (the facade has no daemon feature).
+`slim` is the reduced opt-out set: `common`+`extended`+`operations`+`reverse`+
+`pproxy-compat` for the CLI, plus `pproxy-legacy` for the embed facade, which
+has no separate SSR gate.
 Lean build:
 `cargo build -p eggress-cli --release --no-default-features --features common`.
 MSRV 1.89; release profiles use thin-LTO/symbol-stripping. Never substitute
-`--all-features` (drags in test-only `insecure-quic`). Parity features are in
-the default build; the bounded `slim` check covers the reduced surface, and a
-scoped `eggress-runtime` run keeps the lean-graph rejection tests alive.
+`--all-features` (drags in test-only `insecure-quic`). The bounded `slim`
+check covers the reduced surface, and a scoped `eggress-runtime` run keeps the
+lean-graph rejection tests alive.
 
 ## Repository layout
 

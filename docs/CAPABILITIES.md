@@ -126,7 +126,8 @@ Legend: `[x]` complete, `[ ]` not complete.
 - [x] Interoperability with `shadowsocks-rust`
 - [x] pproxy 2.7.9 SSR address framing with IPv4, IPv6, domain, and optional auth prefix
 - [x] Bounded pproxy SSR plugin codecs, compiled into the default build via
-      the `pproxy-legacy` feature (`--no-default-features --features slim` omits them)
+      the `pproxy-legacy` feature (the CLI `slim` set omits them; the embed
+      facade has no separate gate and always keeps `pproxy-legacy`)
 - [x] Ordered `plain`, `origin`, `http_simple`, `tls1.2_ticket_auth`, `verify_simple`, and `verify_deflate` plugin names
 
 ## Trojan

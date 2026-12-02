@@ -903,7 +903,7 @@ class ProxySSH(ProxySimple):
     async def tcp_connect(self, *args: Any, **kwargs: Any) -> Any:
         raise UnsupportedPProxyFeature(
             "ProxySSH.tcp_connect",
-            alternative="Use the native OutboundConnector with the optional ssh feature",
+            alternative="Use the native OutboundConnector; the ssh transport is compiled into the default build",
         )
 
     async def start_server(
@@ -933,7 +933,7 @@ class ProxySSH(ProxySimple):
     ) -> Any:
         raise UnsupportedPProxyFeature(
             "ProxySSH.wait_open_connection",
-            alternative="SSH connection pooling is owned by the native OutboundConnector; build with the optional ssh feature",
+            alternative="SSH connection pooling is owned by the native OutboundConnector; the ssh transport is compiled into the default build",
         )
 
     async def wait_ssh_connection(
@@ -948,7 +948,7 @@ class ProxySSH(ProxySimple):
         """
         raise UnsupportedPProxyFeature(
             "ProxySSH.wait_ssh_connection",
-            alternative="Use the native OutboundConnector with the optional ssh feature",
+            alternative="Use the native OutboundConnector; the ssh transport is compiled into the default build",
         )
 
     def __repr__(self) -> str:

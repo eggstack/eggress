@@ -401,7 +401,7 @@ scheme[+scheme...][!param]://[user:pass@]host:port[/path][?rule][#fragment][,plu
 | `ssl` / `secure` | `ss+ssl://` | TLS transport wrapper | **B** | eggress TLS in `transport.tls` TOML section |
 | `h2` | `http+h2://` | HTTP/2 transport | **D** | Protocol-crate only |
 | `quic` / `h3` | `ss+quic://` | QUIC transport | **D** | Optional native `quic` feature; UDP association mode is unsupported |
-| `ssh` | `ssh://` | SSH transport | **D** | Deferred |
+| `ssh` | `ssh://` | SSH transport | **D** | Native `ssh://` upstreams are compiled into the default build; the Python protocol-class facade remains construction-only |
 | `in` | `socks5+in://` | Reverse (backward) proxy mode | **B** | eggress reverse protocol crate |
 | `!param` | `socks5!timeout://` | Protocol parameter | **D** | eggress handles via config struct fields |
 | `user:pass` | `ss:user:pass@host:port` | Credentials (also `cipher:key` for SS) | **B** | eggress TOML `credentials` or URI inline |

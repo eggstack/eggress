@@ -1390,7 +1390,7 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_chain_hops_ssh_unsupported() {
+    fn test_validate_chain_hops_ssh_follows_feature() {
         let chain = parse_pproxy_chain("http://h1:80__ssh://h2:22").unwrap();
         let unsupported = validate_chain_hops(&chain);
         #[cfg(feature = "ssh")]

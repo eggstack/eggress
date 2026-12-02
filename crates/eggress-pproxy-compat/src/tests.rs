@@ -373,7 +373,7 @@ fn test_https_upstream_translates_to_http_tls() {
 }
 
 #[test]
-fn test_ssh_upstream_unsupported() {
+fn test_ssh_upstream_follows_ssh_feature() {
     let args = PproxyArgs::parse(&[
         "-l".into(),
         "socks5://127.0.0.1:1080".into(),

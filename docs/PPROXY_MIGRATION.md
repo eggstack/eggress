@@ -324,7 +324,7 @@ table.
 Check the [compatibility matrix](parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md)
 for the scheme/role inventory; common listener/upstream schemes include
 `http`, `socks4`, `socks5`, `trojan`, Shadowsocks AEAD, direct, and the
-opt-in H2/WS/raw/SSH/SSR forms.
+H2/WS/raw/SSH/SSR forms, all compiled into the default build.
 
 ### "no local listener specified"
 

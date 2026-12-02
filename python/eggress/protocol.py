@@ -1091,17 +1091,19 @@ class H3(H2):
 class SSH(BaseProtocol):
     """Structural SSH protocol facade for the pproxy namespace.
 
-    Native URI/CLI execution uses the optional Rust ``ssh`` feature. This
-    Python protocol-class facade remains construction-incompatible because
-    packet-level SSH operations are owned by the native transport.
+    Native URI/CLI execution uses the Rust ``ssh`` transport, which is
+    compiled into the default build. This Python protocol-class facade remains
+    construction-incompatible because packet-level SSH operations are owned by
+    the native transport.
     """
 
     _SUPPORTED_IN_EGRESS: bool = False
 
     def __init__(self, param: str = "") -> None:
         raise UnsupportedFeatureError(
-            "SSH protocol-class operations require the optional native ssh "
-            "feature; use the native URI/CLI path for SSH upstreams."
+            "SSH protocol-class operations require the native ssh transport "
+            "(compiled into the default build); use the native URI/CLI path "
+            "for SSH upstreams."
         )
 
 

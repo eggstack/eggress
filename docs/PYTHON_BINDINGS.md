@@ -583,7 +583,7 @@ from eggress import supported_features
 features = supported_features()
 print("socks5" in features)  # True
 print("http" in features)    # True
-print("ssh" in features)     # True when the wheel is built with the optional ssh feature
+print("ssh" in features)     # True in the default build
 ```
 
 ## Reverse URI inspection (Phase 31)

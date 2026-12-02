@@ -375,7 +375,7 @@ The embed crate supports the same feature groups as the CLI and runtime:
 | `pproxy-compat` | pproxy URI translation and compatibility binary |
 | `ssh` | Native/TOML SSH upstream transport; does not activate `pproxy-compat` |
 | `quic` | QUIC/H3 transport and protocol |
-| `full` | `common` + `extended` + `operations` + `reverse` + `pproxy-compat` + `pproxy-legacy` (default; SSH and QUIC remain opt-in) |
+| `full` | `common` + `extended` + `operations` + `reverse` + `pproxy-compat` + `pproxy-legacy` + `ssh` + `quic` + `legacy-crypto` (default parity build; `slim` is the reduced opt-out set) |
 
 A lean build excludes optional protocol families and operational integrations:
 

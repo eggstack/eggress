@@ -54,7 +54,7 @@ contract.
 |---|---|---|
 | HTTP/HTTPS, SOCKS4/4a, SOCKS5 CONNECT | `matched` | URI, protocol, and paired compatibility tests |
 | SOCKS5 username/password authentication | `matched` | Success and failure differential cases |
-| SOCKS5 UDP ASSOCIATE | `matched` | RFC 1928 framing for `socks5_udp_associate`; `standalone_pproxy_udp` implements pproxy's reply framing (bare payload, no RSV/FRAG/ATYP header) on both the listener reply and the SOCKS5 UDP upstream receive path, because `proto.py` overrides neither `udp_pack` nor `udp_unpack` |
+| SOCKS5 UDP ASSOCIATE | `supported_difference` | pproxy-compatible interop is served by `standalone_pproxy_udp`, which implements pproxy's reply framing (bare payload, no RSV/FRAG/ATYP header) on both the listener reply and the SOCKS5 UDP upstream receive path, because `proto.py` overrides neither `udp_pack` nor `udp_unpack`. The native `socks5_udp_associate` path keeps strict RFC 1928 in both directions and is recorded separately as `protocol.socks5_udp_framing` |
 | Direct TCP/UDP and HTTP/SOCKS upstreams | `matched` | Runtime and differential tests |
 | pproxy backward/reverse raw channels | `supported_difference` | Separate raw-auth adapter, reconnect and jump tests; QUIC is compiled in by default |
 | pproxy backward/reverse SOCKS5 `+in` | `supported_difference` | Real pproxy 2.7.9 oracle payload evidence via the gated `reverse_interop` tests; reverse/backward TLS composition remains unsupported; the native reverse listener topology is a distinct stronger protocol |
@@ -63,7 +63,7 @@ contract.
 | Shadowsocks AEAD TCP/UDP | `supported_difference` | Four modern methods with method-specific salts; standard UDP upstream plus exact pproxy PacketCipher standalone inbound path |
 | Trojan client/server roles | `supported_difference` | Native implementation; no private pproxy API claim |
 | H2 and WS/WSS | `supported_difference` | Upstream and compatibility listener roles; H2 multiplexes CONNECT streams, WS/WSS use fixed targets |
-| SSR framing and built-in plugins | `matched` | TCP framing and the six built-in plugin codecs are the complete 2.7.9 surface: `proto.py` gives `SSR` no UDP methods (only `SS` has them) and `plugin.py:152` builds a closed registry from module globals with no external loader. OTA-tagged ATYPs `0x11/0x13/0x14` are accepted as aliases of `0x01/0x03/0x04`, as upstream does |
+| SSR framing and built-in plugins | `supported_difference` | TCP framing and the six built-in plugin codecs are the complete 2.7.9 surface: `proto.py` gives `SSR` no UDP methods (only `SS` has them) and `plugin.py:152` builds a closed registry from module globals with no external loader. OTA-tagged ATYPs `0x11/0x13/0x14` are accepted as aliases of `0x01/0x03/0x04`, as upstream does. The canonical manifest keeps `protocol.ssr` at `supported_difference` because this is a bounded framing/plugin subset and its connect-side ATYP choice is not oracle-verified |
 | SSH upstream/jump/remote-forward | `supported_difference` | `ssh` transport compiled in by default; upstream-only (pproxy has no SSH listener either) and warning-bearing host-key behavior |
 | QUIC/H3 listener/client roles | `supported_difference` | `quic` transport compiled in by default; UDP association mode is an explicit unsupported composition |
 | Legacy stream ciphers and OTA | `supported_difference` | The full 2.7.9 inventory now parses and runs, including `cast5-cfb`, `idea-cfb`, `rc2-cfb` and `seed-cfb`; OTA HMAC and PacketCipher UDP framing included. Warning-bearing and unauthenticated by design, compiled in by default |
