@@ -160,6 +160,12 @@ maintainer-authorized Eggress release.
 
 Source implementation/closure does not itself authorize a version bump or tag.
 
+### Conditionally closed maintenance — optional relay no-progress timeout
+
+[Issue #10](https://github.com/eggstack/eggress/issues/10) requests an opt-in no-progress timeout at the generic relay API. The source implementation is complete under accepted [ADR-0003](../plans/adrs/ADR-0003-relay-idle-timeout-semantics.md); see the [subsystem roadmap](../plans/subsystems/proxy-core-relay-roadmap.md), [implementation plan](../plans/implementation/proxy-core-relay/003-optional-relay-idle-timeout.md), and [closure record](../plans/closure/proxy-core-relay/003-status.md).
+
+The additive API is implemented and existing relay calls remain disabled and source-compatible. Closure remains conditional pending a separately authorized compatible release and the downstream adoption handoff; the workspace verification gate passes on the reconciled tree (2026-11-28). No release or downstream issue was created. After a compatible API release is separately authorized and published, the plan calls for linked Eggchaos config-adoption and Eggtunnel exact-pin/adoption issues (with its existing `relay_drain` kept separate).
+
 ## Completed Milestones
 
 ### Phase 1: Core TCP proxy foundation
