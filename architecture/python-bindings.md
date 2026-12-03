@@ -121,7 +121,12 @@ Server(listen=[...], remote=[...])
    the GIL is released during network I/O, config parsing, and service startup.
    The pattern lives in `service.rs`, `connection.rs`, `compat.rs`,
    `outbound.rs`, and `system_proxy.rs` (not `lib.rs`, which is module
-   registration only).
+   registration only). Lifecycle state (`PyEggressService`, `PyEggressHandle`,
+   `PyConnection`, `PyAppliedSystemProxy`) lives behind `Mutex<Option<_>>` and
+   every lock is acquired *inside* the detached closure, so a thread never waits
+   on a lock while attached to the GIL and no guard spans a detach. That is what
+   makes overlapping `start()`/`shutdown()`/`close()`/`restore()` callers
+   idempotent instead of raising `Already borrowed`.
 
 3. **Outbound runtime**: A process-wide `OnceLock<Result<Arc<Runtime>>>`
    (`runtime.rs:8-9`, `PY_OUTBOUND_RUNTIME` + `outbound_runtime()`) provides a shared Tokio runtime for outbound
@@ -133,7 +138,12 @@ Server(listen=[...], remote=[...])
    translation (`translate_pproxy_args_to_native` → `EggressConfig::from_compiled`,
    no TOML re-parse for startup; TOML retained only for `config` display).
    `__del__` tries `Handle::try_current().spawn(shutdown)` and falls back to
-   `drop(handle)` + `eprintln` (no `std::mem::forget` in `eggress-python`).
+   `drop(handle)` + `eprintln` (no `std::mem::forget` in `eggress-python`); it
+   reaches the handle through `try_lock`, so finalization never waits on the
+   lifecycle lock. `PyOutboundStream` serializes readers on a Tokio mutex and
+   cancels a pending read through a `tokio::sync::watch` signal set by
+   `close()`; the read half sits in a short-critical-section `std` mutex that is
+   never held across an await.
 
 5. **Async bridge** (single maintained pattern): `AsyncBridge`
    (`python/eggress/_asyncio.py`) binds on first use, enforces loop affinity,

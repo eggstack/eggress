@@ -1,21 +1,33 @@
 //! System-proxy bridging: apply/restore the OS proxy from Python.
 
+use std::sync::Mutex;
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 #[pyclass]
 pub(crate) struct PyAppliedSystemProxy {
-    inner: Option<eggress_system_proxy::AppliedProxy>,
+    inner: Mutex<Option<eggress_system_proxy::AppliedProxy>>,
 }
 
 #[pymethods]
 impl PyAppliedSystemProxy {
-    fn restore(&mut self, py: Python<'_>) -> PyResult<()> {
-        if let Some(mut applied) = self.inner.take() {
-            py.detach(|| applied.restore())
-                .map_err(PyValueError::new_err)?;
+    fn restore(&self, py: Python<'_>) -> PyResult<()> {
+        let outcome = py.detach(|| {
+            // Take while detached, then release the guard before restoring OS state.
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|_| "system proxy lock poisoned")?;
+            let applied = inner.take();
+            drop(inner);
+            Ok::<_, &str>(applied.map(|mut applied| applied.restore()))
+        });
+        match outcome {
+            Err(error) => Err(PyValueError::new_err(error)),
+            Ok(Some(Err(error))) => Err(PyValueError::new_err(error)),
+            Ok(Some(Ok(()))) | Ok(None) => Ok(()),
         }
-        Ok(())
     }
 
     fn __enter__(slf: Py<Self>) -> Py<Self> {
@@ -23,7 +35,7 @@ impl PyAppliedSystemProxy {
     }
 
     fn __exit__(
-        &mut self,
+        &self,
         py: Python<'_>,
         _exc_type: &Bound<'_, PyAny>,
         _exc_value: &Bound<'_, PyAny>,
@@ -55,5 +67,7 @@ pub(crate) fn apply_system_proxy(
     let inner = py
         .detach(|| eggress_system_proxy::apply_compatibility_proxy(kind, address))
         .map_err(PyValueError::new_err)?;
-    Ok(PyAppliedSystemProxy { inner: Some(inner) })
+    Ok(PyAppliedSystemProxy {
+        inner: Mutex::new(Some(inner)),
+    })
 }

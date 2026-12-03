@@ -246,8 +246,8 @@ are never reported as durably written.
 bytes accepted, but only submits via the private native `_submit_write` to the
 same ordered pump. Transport I/O runs on the shared Tokio runtime;
 `await stream.drain()` is the completion and failure point for writes submitted
-before it. `close()` is non-blocking, while `await stream.wait_closed()` waits
-for pump cleanup. Boxed transports remain supported; no file descriptor is
+before it. `close()` is non-blocking and interrupts a pending `read()`, while
+`await stream.wait_closed()` waits for pump cleanup. Boxed transports remain supported; no file descriptor is
 required. `OutboundConnector.preview_connect()["hop_count"]` reports chain hops
 (`hop_count()`, 0 for direct), not the upstream count.
 
@@ -383,6 +383,17 @@ All Rust calls that perform blocking I/O or CPU work release the GIL via
   hold the Python GIL.
 - Service startup (`start()`) blocks the calling thread while the Rust runtime
   initializes, but does not hold the GIL.
+- Lifecycle calls are safe and idempotent from any thread. `start()`,
+  `shutdown()`, `close()`, `wait_closed()`, and `restore()` keep their state in
+  take-once interior storage, so a second caller arriving while the first has
+  released the GIL gets the documented result (a no-op, or the existing
+  "already started"/"handle consumed" error) instead of
+  `RuntimeError: Already borrowed`.
+- `close()` interrupts a pending `read()`: the blocked reader unblocks with
+  `ConnectionClosedError` rather than waiting for the peer.
+- A stream has single-reader semantics. Concurrent readers serialize on the
+  stream without holding the GIL, so an unrelated Python thread keeps running
+  while a read waits.
 
 ## Lifecycle management
 
@@ -838,7 +849,9 @@ finally:
 ### Thread safety
 
 - Construction: safe from any thread
-- `start()`/`close()`: safe from any thread
+- `start()`/`close()`: safe from any thread, including concurrent callers
+  (close is idempotent; a second start raises the documented "already started"
+  error)
 - `run()`: must be called from the main thread
 - `astart()`/`aclose()`: must be called from an asyncio event loop thread
 

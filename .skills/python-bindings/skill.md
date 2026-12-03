@@ -131,7 +131,8 @@ close/wait) + `wrap_blocking_call` (one-shot blocking calls).
   are synchronous completion; only the async adapter's synchronous `write()`
   uses the private native `_submit_write` queue-only path (never list it as
   supported API), `drain()` reports completion/failure, `close()` is
-  non-blocking, and async `wait_closed()` waits for pump cleanup through the
+  non-blocking and interrupts a pending `read()`, and async `wait_closed()`
+  waits for pump cleanup through the
   blocking-call bridge.
 - `OutboundConnector.aconnect_tcp`, `Connection.aclose`/`await_closed`,
   `CompatibleStreamWriter.drain` use `wrap_blocking_call`.

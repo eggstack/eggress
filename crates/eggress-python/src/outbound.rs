@@ -11,7 +11,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use tokio::io::{split, AsyncReadExt, AsyncWriteExt, ReadHalf};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::errors::{ConnectionClosedError, ConnectionError};
 use super::runtime::outbound_runtime;
@@ -294,11 +294,11 @@ impl WritePump {
         }
     }
 
-    fn close(&self) -> PyResult<()> {
+    fn close_impl(&self) -> Result<(), ()> {
         if let Ok(mut state) = self.status.lock() {
             state.closed = true;
         } else {
-            return Err(ConnectionError::new_err("outbound write state poisoned"));
+            return Err(());
         }
         if let Ok(mut sender) = self.sender.lock() {
             sender.take();
@@ -361,26 +361,124 @@ fn bounded_error(message: String) -> String {
 #[pyclass]
 pub(crate) struct PyOutboundStream {
     runtime: Arc<tokio::runtime::Runtime>,
+    // This slot is held only while taking or returning the read half, never
+    // across detach or an await. Keep the GIL-free read gate separate.
     read_state: Mutex<Option<ReadHalf<eggress_core::BoxStream>>>,
+    read_gate: tokio::sync::Mutex<()>,
+    closed_tx: watch::Sender<bool>,
     write_pump: WritePump,
     peer_addr: Option<String>,
     local_addr: Option<String>,
     hop_count: usize,
 }
 
+#[derive(Clone, Copy)]
+enum ReadOperation {
+    Read(Option<usize>),
+    ReadExactly(usize),
+}
+
+#[derive(Debug)]
+enum ReadFailure {
+    Closed,
+    Io(std::io::Error),
+    Poisoned,
+}
+
+#[derive(Debug)]
+enum CloseFailure {
+    ReadPoisoned,
+    WritePoisoned,
+}
+
+impl ReadFailure {
+    fn into_pyerr(self, operation: &str) -> PyErr {
+        match self {
+            Self::Closed => ConnectionClosedError::new_err("outbound stream is closed"),
+            Self::Io(error) => ConnectionError::new_err(format!("{operation} failed: {error}")),
+            Self::Poisoned => ConnectionError::new_err("outbound read lock poisoned"),
+        }
+    }
+}
+
+async fn perform_read(
+    stream: &mut ReadHalf<eggress_core::BoxStream>,
+    operation: ReadOperation,
+) -> std::io::Result<Vec<u8>> {
+    match operation {
+        ReadOperation::Read(Some(len)) => {
+            let mut data = vec![0_u8; len];
+            let count = stream.read(&mut data).await?;
+            data.truncate(count);
+            Ok(data)
+        }
+        ReadOperation::Read(None) => {
+            let mut data = Vec::new();
+            let mut limited = stream.take(PyOutboundStream::MAX_READ_LEN as u64);
+            limited.read_to_end(&mut data).await?;
+            Ok(data)
+        }
+        ReadOperation::ReadExactly(len) => {
+            let mut data = vec![0_u8; len];
+            stream.read_exact(&mut data).await?;
+            Ok(data)
+        }
+    }
+}
+
 impl PyOutboundStream {
-    fn with_read_stream<T>(
-        &self,
-        operation: impl FnOnce(&mut ReadHalf<eggress_core::BoxStream>) -> T,
-    ) -> PyResult<T> {
-        let mut state = self
-            .read_state
+    /// Called only after the binding has detached from Python. The async gate
+    /// serializes readers without making a contending Python thread wait on a
+    /// std mutex while attached.
+    fn read_impl(&self, operation: ReadOperation) -> Result<Vec<u8>, ReadFailure> {
+        self.runtime.block_on(async {
+            let _read_guard = self.read_gate.lock().await;
+            let mut closed = self.closed_tx.subscribe();
+            if *closed.borrow() {
+                return Err(ReadFailure::Closed);
+            }
+
+            // Take ownership under a short critical section, then release the
+            // std guard before awaiting transport I/O or observing close.
+            let mut stream = self
+                .read_state
+                .lock()
+                .map_err(|_| ReadFailure::Poisoned)?
+                .take()
+                .ok_or(ReadFailure::Closed)?;
+
+            let result = tokio::select! {
+                biased;
+                _ = closed.changed() => Err(ReadFailure::Closed),
+                result = perform_read(&mut stream, operation) => {
+                    result.map_err(ReadFailure::Io)
+                }
+            };
+
+            if *closed.borrow() {
+                return Err(ReadFailure::Closed);
+            }
+            let mut slot = self.read_state.lock().map_err(|_| ReadFailure::Poisoned)?;
+            if *closed.borrow() {
+                return Err(ReadFailure::Closed);
+            }
+            *slot = Some(stream);
+            result
+        })
+    }
+
+    /// Set the cancellation signal before touching the read slot, so a
+    /// pending read is woken even while its half is taken out of the slot.
+    fn close_impl(&self) -> Result<(), CloseFailure> {
+        self.closed_tx.send_replace(true);
+        self.read_state
             .lock()
-            .map_err(|_| ConnectionError::new_err("outbound read lock poisoned"))?;
-        let stream = state
-            .as_mut()
-            .ok_or_else(|| ConnectionClosedError::new_err("outbound stream is closed"))?;
-        Ok(operation(stream))
+            .map_err(|_| CloseFailure::ReadPoisoned)?
+            .take();
+        self.write_pump
+            .close_impl()
+            .map_err(|_| CloseFailure::WritePoisoned)?;
+        Ok(())
     }
 
     fn write_blocking(&self, py: Python<'_>, data: &[u8]) -> PyResult<usize> {
@@ -401,12 +499,12 @@ impl PyOutboundStream {
     }
 
     fn close_inner(&self) -> PyResult<()> {
-        if let Ok(mut state) = self.read_state.lock() {
-            state.take();
-        } else {
-            return Err(ConnectionError::new_err("outbound read lock poisoned"));
-        }
-        self.write_pump.close()
+        self.close_impl().map_err(|failure| match failure {
+            CloseFailure::ReadPoisoned => ConnectionError::new_err("outbound read lock poisoned"),
+            CloseFailure::WritePoisoned => {
+                ConnectionError::new_err("outbound write state poisoned")
+            }
+        })
     }
 }
 
@@ -488,24 +586,8 @@ impl PyOutboundStream {
             }
             Some(len)
         };
-        let runtime = self.runtime.clone();
-        self.with_read_stream(|stream| {
-            py.detach(|| {
-                runtime.block_on(async {
-                    if let Some(len) = len {
-                        let mut data = vec![0_u8; len];
-                        let count = stream.read(&mut data).await?;
-                        data.truncate(count);
-                        Ok(data)
-                    } else {
-                        let mut data = Vec::new();
-                        let mut limited = stream.take(Self::MAX_READ_LEN as u64);
-                        limited.read_to_end(&mut data).await.map(|_| data)
-                    }
-                })
-            })
-        })?
-        .map_err(|e: std::io::Error| ConnectionError::new_err(format!("read failed: {e}")))
+        py.detach(|| self.read_impl(ReadOperation::Read(len)))
+            .map_err(|failure| failure.into_pyerr("read"))
     }
 
     fn readexactly(&self, py: Python<'_>, n: usize) -> PyResult<Vec<u8>> {
@@ -515,16 +597,8 @@ impl PyOutboundStream {
                 Self::MAX_READ_LEN
             )));
         }
-        let runtime = self.runtime.clone();
-        self.with_read_stream(|stream| {
-            py.detach(|| {
-                runtime.block_on(async {
-                    let mut data = vec![0_u8; n];
-                    stream.read_exact(&mut data).await.map(|_| data)
-                })
-            })
-        })?
-        .map_err(|e: std::io::Error| ConnectionError::new_err(format!("readexactly failed: {e}")))
+        py.detach(|| self.read_impl(ReadOperation::ReadExactly(n)))
+            .map_err(|failure| failure.into_pyerr("readexactly"))
     }
 
     fn write(&self, py: Python<'_>, data: &[u8]) -> PyResult<usize> {
@@ -658,9 +732,12 @@ impl PyOutboundConnector {
         let (stream, info) = result
             .map_err(|e| ConnectionError::new_err(format!("outbound connect failed: {e}")))?;
         let (read_state, write_pump) = WritePump::new(&runtime, stream);
+        let (closed_tx, _closed_rx) = watch::channel(false);
         Ok(PyOutboundStream {
             runtime,
             read_state: Mutex::new(Some(read_state)),
+            read_gate: tokio::sync::Mutex::new(()),
+            closed_tx,
             write_pump,
             peer_addr: info.peer_addr.map(|addr| addr.to_string()),
             local_addr: info.local_addr.map(|addr| addr.to_string()),
@@ -852,6 +929,186 @@ mod tests {
             *gate.written.lock().expect("written lock"),
             b"sync-bytes".to_vec()
         );
+    }
+
+    struct PendingReadState {
+        read_polled_tx: Mutex<Option<mpsc::Sender<()>>>,
+        read_waker: Mutex<Option<Waker>>,
+    }
+
+    struct PendingReadTransport {
+        state: Arc<PendingReadState>,
+    }
+
+    impl PendingReadTransport {
+        fn new() -> (Self, Arc<PendingReadState>, mpsc::Receiver<()>) {
+            let (tx, rx) = mpsc::channel();
+            let state = Arc::new(PendingReadState {
+                read_polled_tx: Mutex::new(Some(tx)),
+                read_waker: Mutex::new(None),
+            });
+            (
+                Self {
+                    state: Arc::clone(&state),
+                },
+                state,
+                rx,
+            )
+        }
+    }
+
+    impl AsyncRead for PendingReadTransport {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            _buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            if let Ok(mut sender) = self.state.read_polled_tx.lock() {
+                if let Some(sender) = sender.take() {
+                    let _ = sender.send(());
+                }
+            }
+            if let Ok(mut waker) = self.state.read_waker.lock() {
+                *waker = Some(cx.waker().clone());
+            }
+            Poll::Pending
+        }
+    }
+
+    impl AsyncWrite for PendingReadTransport {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    fn pending_read_stream(
+        runtime: Arc<tokio::runtime::Runtime>,
+    ) -> (Arc<PyOutboundStream>, mpsc::Receiver<()>) {
+        let (transport, _state, polled) = PendingReadTransport::new();
+        let boxed: eggress_core::BoxStream = Box::new(transport);
+        let (read_state, write_pump) = WritePump::new(&runtime, boxed);
+        let (closed_tx, _closed_rx) = watch::channel(false);
+        (
+            Arc::new(PyOutboundStream {
+                runtime,
+                read_state: Mutex::new(Some(read_state)),
+                read_gate: tokio::sync::Mutex::new(()),
+                closed_tx,
+                write_pump,
+                peer_addr: None,
+                local_addr: None,
+                hop_count: 0,
+            }),
+            polled,
+        )
+    }
+
+    fn spawn_pending_read(
+        stream: Arc<PyOutboundStream>,
+    ) -> mpsc::Receiver<Result<Vec<u8>, ReadFailure>> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = stream.read_impl(ReadOperation::Read(Some(1)));
+            let _ = tx.send(result);
+        });
+        rx
+    }
+
+    #[test]
+    fn close_interrupts_blocked_read() {
+        let runtime = Arc::new(test_runtime());
+        let (stream, read_polled) = pending_read_stream(runtime);
+        let result_rx = spawn_pending_read(Arc::clone(&stream));
+        read_polled
+            .recv_timeout(Duration::from_secs(2))
+            .expect("read transport must be polled before close");
+
+        let close_started = std::time::Instant::now();
+        stream.close_impl().expect("close succeeds");
+        let close_elapsed = close_started.elapsed();
+        assert!(
+            close_elapsed < Duration::from_secs(1),
+            "close should not wait for peer I/O: {close_elapsed:?}"
+        );
+        let read_started = std::time::Instant::now();
+        let result = result_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("close must interrupt pending read promptly");
+        let read_elapsed = read_started.elapsed();
+        assert!(matches!(result, Err(ReadFailure::Closed)));
+        eprintln!(
+            "close_interrupts_blocked_read close={close_elapsed:?} read_unblock={read_elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn close_is_idempotent_under_pending_read() {
+        let runtime = Arc::new(test_runtime());
+        let (stream, read_polled) = pending_read_stream(runtime);
+        let result_rx = spawn_pending_read(Arc::clone(&stream));
+        read_polled
+            .recv_timeout(Duration::from_secs(2))
+            .expect("read transport must be polled before close");
+
+        stream.close_impl().expect("first close succeeds");
+        stream.close_impl().expect("second close succeeds");
+        let result = result_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("idempotent close must interrupt pending read");
+        assert!(matches!(result, Err(ReadFailure::Closed)));
+    }
+
+    #[test]
+    fn second_reader_observes_close_while_first_is_pending() {
+        let runtime = Arc::new(test_runtime());
+        let (stream, read_polled) = pending_read_stream(runtime);
+        let first_rx = spawn_pending_read(Arc::clone(&stream));
+        read_polled
+            .recv_timeout(Duration::from_secs(2))
+            .expect("first read transport must be polled");
+
+        // This proves the second reader returns the closed error promptly
+        // after close, while the first read was transport-pending. The start
+        // signal is immediately before its call, so it does not assert exact
+        // scheduler placement; the detached Tokio-gate acquisition is also
+        // structurally visible in read_impl.
+        let (second_started_tx, second_started_rx) = mpsc::channel();
+        let (second_result_tx, second_result_rx) = mpsc::channel();
+        let second_stream = Arc::clone(&stream);
+        std::thread::spawn(move || {
+            let _ = second_started_tx.send(());
+            let result = second_stream.read_impl(ReadOperation::Read(Some(1)));
+            let _ = second_result_tx.send(result);
+        });
+        second_started_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("second reader thread must start");
+
+        stream.close_impl().expect("close succeeds");
+        assert!(matches!(
+            first_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("first read unblocks"),
+            Err(ReadFailure::Closed)
+        ));
+        assert!(matches!(
+            second_result_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("second read observes close promptly"),
+            Err(ReadFailure::Closed)
+        ));
     }
 
     #[test]

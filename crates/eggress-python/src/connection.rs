@@ -4,7 +4,7 @@
 //! (`PY_CONNECTION_*`) lives here with its only consumer.
 
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError};
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PySequence};
@@ -24,7 +24,7 @@ const STATE_FAILED: u8 = 5;
 #[pyclass]
 pub(crate) struct PyConnection {
     state: Arc<AtomicU8>,
-    handle: Option<eggress_embed::EggressHandle>,
+    handle: Mutex<Option<eggress_embed::EggressHandle>>,
     config_toml: String,
     bound_addr: Option<String>,
     remote_addr: Option<String>,
@@ -83,7 +83,7 @@ impl PyConnection {
 
         Ok(Self {
             state: Arc::new(AtomicU8::new(STATE_CREATED)),
-            handle: Some(handle),
+            handle: Mutex::new(Some(handle)),
             config_toml: output_toml,
             bound_addr: bound,
             remote_addr: None,
@@ -145,13 +145,29 @@ impl PyConnection {
         Ok(dict.into())
     }
 
-    fn close(&mut self, py: Python<'_>) -> PyResult<()> {
+    fn close(&self, py: Python<'_>) -> PyResult<()> {
         if !begin_close(&self.state) {
             return Ok(());
         }
-        if let Some(handle) = self.handle.take() {
-            py.detach(|| handle.shutdown_blocking())
-                .map_err(|e| ConnectionError::new_err(format!("shutdown error: {e}")))?;
+        let result = py.detach(|| {
+            // Acquire the handle lock only inside detach; never wait for it with the GIL held.
+            let handle = {
+                let mut slot = self
+                    .handle
+                    .lock()
+                    .map_err(|_| "connection handle lock poisoned".to_owned())?;
+                slot.take()
+            };
+            if let Some(handle) = handle {
+                handle
+                    .shutdown_blocking()
+                    .map_err(|error| error.to_string())
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(error) = result {
+            return Err(ConnectionError::new_err(format!("shutdown error: {error}")));
         }
         self.state.store(STATE_CLOSED, Ordering::Release);
         let _ = PY_CONNECTION_LIVE_COUNT
@@ -159,7 +175,7 @@ impl PyConnection {
         Ok(())
     }
 
-    fn wait_closed(&mut self, py: Python<'_>) -> PyResult<()> {
+    fn wait_closed(&self, py: Python<'_>) -> PyResult<()> {
         let current = self.state.load(Ordering::Acquire);
         if current == STATE_CLOSED || current == STATE_FAILED {
             return Ok(());
@@ -173,7 +189,7 @@ impl PyConnection {
     }
 
     fn __exit__(
-        &mut self,
+        &self,
         py: Python<'_>,
         _exc_type: &Bound<'_, PyAny>,
         _exc_value: &Bound<'_, PyAny>,
@@ -183,14 +199,20 @@ impl PyConnection {
         Ok(false)
     }
 
-    fn __del__(&mut self) {
+    fn __del__(&self) {
         if !begin_close(&self.state) {
             return;
         }
         eprintln!(
             "Warning: Connection object was not properly closed. Calling close() in __del__."
         );
-        if let Some(handle) = self.handle.take() {
+        // Finalization must not wait for the lifecycle lock; try_lock is non-blocking.
+        let handle = match self.handle.try_lock() {
+            Ok(mut slot) => slot.take(),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().take(),
+            Err(TryLockError::WouldBlock) => None,
+        };
+        if let Some(handle) = handle {
             match tokio::runtime::Handle::try_current() {
                 Ok(runtime) => {
                     runtime.spawn(async move {

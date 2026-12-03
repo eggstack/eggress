@@ -142,6 +142,9 @@ handle = await service.astart()
 
 - Tokio multi-threaded runtime under the hood
 - GIL is released on all blocking Rust calls
+- Lifecycle mutations use take-once interior state, so concurrent
+  `shutdown()`/`close()`/`restore()` callers are idempotent and never raise a
+  Python borrow error
 - Protocol detection, connection acceptance, and relay all run natively in Rust
 - Async context managers (`with`/`async with`) ensure cleanup on scope exit
 

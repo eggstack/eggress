@@ -179,6 +179,9 @@ class CloseWaiter:
       all waiters observe the result.
     - ``wait_closed()`` cancellation does not corrupt internal state.
 
+    ``is_closed`` and ``is_closing`` are advisory, lock-free snapshots; do not
+    use either property as a synchronization primitive.
+
     Usage::
 
         waiter = CloseWaiter()
@@ -370,19 +373,20 @@ class AsyncBridge:
 
     def _bind_loop(self) -> asyncio.AbstractEventLoop:
         """Bind to the current running loop on first use."""
-        if self._closed:
-            raise RuntimeError(f"{self._label} is closed")
         current = get_running_loop()
-        if current is None:
-            raise RuntimeError(
-                f"{self._label} must be used inside a running event loop"
-            )
-        if self._loop is not None and self._loop is not current:
-            raise LoopAffinityError(
-                f"{self._label} was created on loop {self._loop!r} "
-                f"but is being used from loop {current!r}"
-            )
-        self._loop = current
+        with self._lock:
+            if self._closed:
+                raise RuntimeError(f"{self._label} is closed")
+            if current is None:
+                raise RuntimeError(
+                    f"{self._label} must be used inside a running event loop"
+                )
+            if self._loop is not None and self._loop is not current:
+                raise LoopAffinityError(
+                    f"{self._label} was created on loop {self._loop!r} "
+                    f"but is being used from loop {current!r}"
+                )
+            self._loop = current
         return current
 
     async def run(
@@ -397,12 +401,12 @@ class AsyncBridge:
         First call binds the bridge to the running loop.  Subsequent calls
         verify loop affinity.
         """
-        self._bind_loop()
-        if self._closed:
-            raise RuntimeError(f"{self._label} is closed")
+        loop = self._bind_loop()
+        with self._lock:
+            if self._closed:
+                raise RuntimeError(f"{self._label} is closed")
 
         ctx = contextvars.copy_context()
-        loop = self._loop
 
         def _run() -> T:
             return ctx.run(functools.partial(func, *args, **kwargs))
