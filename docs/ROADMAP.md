@@ -465,17 +465,18 @@ and two concurrency defects reproduce against the current build (`RuntimeError:
 Already borrowed` from overlapping lifecycle calls, and a `close()`/`read()`
 lock inversion that freezes the interpreter in the GIL build). `ADR-0007` was
 **accepted** on 2026-12-03, which amends the delivery non-goal and authorizes the
-two milestones. `Delivery M005` is active; `Delivery M006` is gated on M005
-closure. Neither milestone authorizes a version bump, tag, or publication, and
-the published `v1.0.12` artifacts are unchanged:
+two milestones. `Delivery M005` is **closed** ([status record](../plans/closure/delivery/005-status.md));
+`Delivery M006` is active. Neither milestone authorizes a version bump, tag, or
+publication, and the published `v1.0.12` artifacts are unchanged:
 
 - [`ADR-0007`](../plans/adrs/ADR-0007-python-free-threaded-support-boundary.md) —
   accepted: amends the delivery non-goal and fixes the artifact boundary.
 - [`Delivery M005`](../plans/implementation/delivery/005-python-binding-concurrency-correctness.md) —
-  active: concurrency correctness.
+  closed: concurrency correctness; lifecycle calls are idempotent and `close()`
+  interrupts a pending read.
 - [`Delivery M006`](../plans/implementation/delivery/006-free-threaded-wheel-distribution.md) —
-  blocked on M005 closure: free-threaded wheel family, exact artifact
-  validation, GIL-disabled CI lane.
+  active: free-threaded wheel family, exact artifact validation, GIL-disabled
+  CI lane.
 
 Compatibility claims remain governed by the active [compatibility matrix](parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md)
 and [capability manifest](parity/pproxy_capability_manifest.toml).

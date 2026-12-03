@@ -34,7 +34,7 @@ Complementary authority: `docs/ROADMAP.md` (canonical roadmap), `docs/parity/ppr
 | Transports | active | `plans/subsystems/transports-roadmap.md` | M003 downstream-safe WebSocket API | M004/M005 closed 2026-11-16; M003 remains ready (additive, no hard blocker). |
 | Outbound chains and connectors | closed | `plans/subsystems/outbound-chains-roadmap.md` | All milestones closed; pooled-transport/H2/ALPN correctives qualified | None. |
 | Parity contract and compatibility translation | closed | `plans/subsystems/parity-compat-roadmap.md` | M003, M004 and M006 closed; M005 recorded as a boundary | M004 closed (`plans/closure/parity-compat/004-status.md`): parity-default `full` feature graph under ADR-0004, macOS `pf` implemented as `platform_limited` under ADR-0005, the exotic legacy ciphers implemented, pproxy SOCKS5 UDP reply framing matched, and SSR-over-UDP/external plugins withdrawn as a false gap with pinned-source evidence. Manifest has zero `gap` and zero `intentional_non_parity` entries. M005 records `httpadmin://` as a post-2.7.9 boundary. A post-M004 audit found the ADR-0005 `pf` premise (82-byte packing / malformed ioctl) arithmetically false and one Pproxy UDP receive-path defect; M006 corrected both, plus four contract/coverage surfaces, without changing any tier (`plans/closure/parity-compat/006-status.md`). No release authorized; published `v1.0.12` does not contain the new defaults. |
-| Delivery (CLI, embed, Python, release) | active | `plans/subsystems/delivery-roadmap.md` | M001–M004 closed; M005 active; M006 blocked on M005 closure | M003 closed 2026-09-29 (`plans/closure/delivery/003-status.md`); M004 closed 2026-11-16 (`plans/closure/delivery/004-status.md`) with seven `zip` advisories tracked in `deny.toml` (owner/review date recorded); `v1.0.12` published 2026-10-08; next version bump is a separate maintainer-authorized release action. |
+| Delivery (CLI, embed, Python, release) | active | `plans/subsystems/delivery-roadmap.md` | M001–M004 closed; M005 closed 2026-12-03; M006 active | M003 closed 2026-09-29 (`plans/closure/delivery/003-status.md`); M004 closed 2026-11-16 (`plans/closure/delivery/004-status.md`) with seven `zip` advisories tracked in `deny.toml` (owner/review date recorded); `v1.0.12` published 2026-10-08; next version bump is a separate maintainer-authorized release action. |
 | Security hardening (cross-cutting corrective) | closed (2026-11-16) | `plans/subsystems/security-hardening-roadmap.md` | S1–S6 implemented and verified | Seven `zip 6.0.0` advisories plus the unmaintained `chrono` transitive (`russh-util`) remain as narrow, commented `deny.toml` exceptions with owner and review date; no release authorized. |
 
 ## Implementation plans and dependency state
@@ -52,8 +52,8 @@ Complementary authority: `docs/ROADMAP.md` (canonical roadmap), `docs/parity/ppr
 | Parity Compat | M004 parity-default shipping and remaining capability gaps | closed | `plans/implementation/parity-compat/004-default-parity-shipping-and-remaining-gaps.md` | `plans/closure/parity-compat/004-status.md`; ADR-0004 and ADR-0005 |
 | Parity Compat | M005 post-2.7.9 `httpadmin://` boundary | boundary recorded (not implemented) | `plans/implementation/parity-compat/005-httpadmin-boundary.md` | Not in the pinned 2.7.9 contract; promotion needs the five decisions in the record |
 | Parity Compat | M006 post-M004 parity audit corrective | closed | `plans/implementation/parity-compat/006-post-m004-parity-audit-corrective.md` | `plans/closure/parity-compat/006-status.md`; ADR-0006 supersedes ADR-0005's premise only |
-| Delivery | M005 Python binding concurrency correctness | active | `plans/implementation/delivery/005-python-binding-concurrency-correctness.md` | Corrective for measured `Already borrowed` and `close()`/`read()` defects. Authorized 2026-12-03 by accepted ADR-0007; no other dependency. |
-| Delivery | M006 free-threaded wheel distribution and verification | blocked | `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | ADR-0007 accepted 2026-12-03; blocked on Delivery M005 closure. |
+| Delivery | M005 Python binding concurrency correctness | closed | `plans/implementation/delivery/005-python-binding-concurrency-correctness.md` | `plans/closure/delivery/005-status.md` — six of nine probes failed on the baseline, all pass after; workspace 3151 passed / 0 failed. |
+| Delivery | M006 free-threaded wheel distribution and verification | active | `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | ADR-0007 accepted; M005 closed 2026-12-03. No tag or publication. |
 
 The six security-corrective plans above closed on 2026-11-16 after the
 coordinator broad gate. Delivery M003 landed and closed 2026-09-29
@@ -66,8 +66,8 @@ Python free-threading workstream (registered 2026-12-03; ADR-0007 **accepted** 2
 | Document | Status | Purpose | Dependency |
 |---|---|---|---|
 | `plans/adrs/ADR-0007-python-free-threaded-support-boundary.md` | accepted | Amends the delivery non-goal; fixes the free-threaded artifact boundary and keeps the `gil_used = false` attestation | — |
-| `plans/implementation/delivery/005-python-binding-concurrency-correctness.md` | active | Fix the measured lifecycle borrow errors and the `close()`/`read()` lock inversion | ADR-0007 |
-| `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | blocked | Free-threaded wheel family, exact artifact validation, GIL-disabled CI lane | M005 closure |
+| `plans/implementation/delivery/005-python-binding-concurrency-correctness.md` | closed | Fix the measured lifecycle borrow errors and the `close()`/`read()` lock inversion | ADR-0007; `plans/closure/delivery/005-status.md` |
+| `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | active | Free-threaded wheel family, exact artifact validation, GIL-disabled CI lane | M005 closed |
 
 Proxy core and relay M003 source implementation is complete and conditionally closed pending the named verification and post-publication handoff in its closure record.
 
