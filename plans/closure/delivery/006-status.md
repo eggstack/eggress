@@ -210,7 +210,7 @@ cargo test --workspace --locked --no-fail-fast
 
 ## 8. Hosted CI evidence
 
-Both runs are on `ca83906` under `dbowm91/eggress`:
+Both runs are on `ca83906` in `eggstack/eggress`:
 
 | Run | Workflow | Jobs | Result |
 |---|---|---|---|
