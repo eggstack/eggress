@@ -33,7 +33,8 @@ predicted:
   port (SEED), so no new `unsafe` and no new ADR were needed.
 - **W1** closed with the documented second `unsafe` exception (ADR-0005), and
   deliberately implements the *correct* 84-byte `pfioc_natlook` instead of
-  reproducing pproxy's malformed 82-byte packing.
+  reproducing pproxy's malformed 82-byte packing (a premise now known to be
+  wrong; see ADR-0006).
 - **W3 was withdrawn as a false gap.** Pinned 2.7.9 has no SSR-over-UDP and no
   external plugin loader, so neither can be a parity gap. The one real
   divergence underneath it — OTA-tagged ATYPs in SSR framing — was fixed.
@@ -106,6 +107,13 @@ error until each vector was generated in a fresh process).
 (`!16s16s32xHxxHxx8xBBxB`), writing its fields at 78/79/81 while the kernel reads
 84, so its own path is malformed. That is why `pf` cannot be differential-tested
 against the oracle at all.
+
+> **Correction (M006, 2026-12-03; ADR-0006).** `struct.calcsize` for
+> `!16s16s32xHxxHxx8xBBxB` is 84, with `sport`/`dport` at 64/68 and
+> `af`/`proto`/`direction` at 80/81/83 (`proto_variant`@82 is zero); pproxy's
+> reads of `rdaddr`@48 and `rdxport.port`@76 are correct. The request is
+> byte-equivalent to Eggress's. Encoding is differential-checkable; runtime
+> verification needs a disposable macOS runner.
 
 ## 4. Verification executed
 

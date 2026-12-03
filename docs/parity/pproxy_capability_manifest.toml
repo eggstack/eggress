@@ -2351,13 +2351,13 @@ cli = "complete"
 python = "not_applicable"
 docs = "complete"
 evidence = "integration"
-tests = ["crates/eggress-udp/src/codec.rs::framing_maps_only_the_socks5_modes", "crates/eggress-udp/src/codec.rs::framing_modes_encode_replies_and_decode_requests_identically", "crates/eggress-udp/tests/standalone_udp.rs::standalone_udp_rfc1928_reply_keeps_header", "crates/eggress-udp/tests/socks5_upstream.rs::standalone_pproxy_upstream_bare_reply_delivered_as_payload", "crates/eggress-runtime/tests/udp.rs::standalone_pproxy_udp_uses_bare_payload_replies"]
+tests = ["crates/eggress-udp/src/codec.rs::framing_maps_only_the_socks5_modes", "crates/eggress-udp/src/codec.rs::framing_modes_encode_replies_and_decode_requests_identically", "crates/eggress-udp/tests/standalone_udp.rs::standalone_udp_rfc1928_reply_keeps_header", "crates/eggress-udp/tests/socks5_upstream.rs::standalone_pproxy_upstream_bare_reply_delivered_as_payload", "crates/eggress-runtime/tests/udp.rs::standalone_pproxy_udp_uses_bare_payload_replies", "crates/eggress-udp/src/codec.rs::pproxy_framing_matches_recorded_oracle_vector", "crates/eggress-udp/src/codec.rs::pproxy_framing_strips_matching_upstream_header", "crates/eggress-udp/src/codec.rs::pproxy_framing_does_not_adopt_mismatched_upstream_header", "crates/eggress-udp/src/codec.rs::rfc1928_framing_rejects_mismatched_upstream_header", "crates/eggress-udp/tests/socks5_upstream.rs::standalone_pproxy_upstream_standard_headered_reply_delivered_as_payload"]
 upstream_evidence = "pproxy/proto.py:Socks5 (no udp_pack/udp_unpack override), pproxy/proto.py:SS.udp_pack for contrast, and pproxy/server.py:datagram_handler"
 implementation = "crates/eggress-udp/src/codec.rs, src/standalone.rs and crates/eggress-runtime/src/supervisor.rs"
 status = "matched"
 strict_closure_required = false
 strict_phase = "5"
-notes = "The divergence was reply-direction only, established by a live probe of the pinned oracle: a standard-framed request 000000017f000001913f68656c6c6f returned 4543484f3a68656c6c6f (b'ECHO:hello') with no header. Native SOCKS5 UDP ASSOCIATE keeps strict RFC 1928 in both directions and is recorded separately as protocol.socks5_udp_framing."
+notes = "The divergence was reply-direction only, established by a live probe of the pinned oracle: a standard-framed request 000000017f000001913f68656c6c6f returned 4543484f3a68656c6c6f (b'ECHO:hello') with no header. Native SOCKS5 UDP ASSOCIATE keeps strict RFC 1928 in both directions and is recorded separately as protocol.socks5_udp_framing. A Pproxy listener also accepts a standard upstream: a reply whose RFC 1928 header names the flow's destination has that header stripped, and any other datagram is delivered as already-bare payload, so one listener composition works against both pproxy and a standard SOCKS5 UDP relay."
 rationale = "Framing follows the compiled listener mode rather than being negotiated, because pproxy has no negotiation: a mode that emitted RFC 1928 replies could never satisfy a pproxy UDP peer, and a mode that emitted bare replies would break RFC 1928 clients."
 
 [[capability]]
@@ -2480,8 +2480,8 @@ notes = "At the pinned oracle, proto.py:SSR defines only guess/accept/connect an
 id = "protocol.macos_pf_transparent"
 category = "protocol"
 pproxy_surface = "pf:// transparent listener on macOS"
-pproxy_behavior = "Recover the original destination through a DIOCNATLOOK ioctl on /dev/pf. The pinned 2.7.9 packing is 82 bytes (`!16s16s32xHxxHxx8xBBxB`) for an 84-byte `struct pfioc_natlook`, so the kernel reads two bytes past the buffer and the ioctl request is malformed."
-eggress_behavior = "Opens /dev/pf under a privileged capability probe and issues DIOCNATLOOK against a correctly sized 84-byte pfioc_natlook (af/proto/direction at offsets 80/81/83), with std::mem::offset_of! and size_of compile-time asserts. The reported address family, port, and protocol come from the same socket that is being relayed."
+pproxy_behavior = "Recover the original destination through a DIOCNATLOOK ioctl on /dev/pf. The pinned 2.7.9 packing (`!16s16s32xHxxHxx8xBBxB`) is exactly the 84 bytes of `struct pfioc_natlook` that DIOCNATLOOK (`0xc0544417`) encodes: sport@64, dport@68, af@80, proto@81, proto_variant@82 left zero, direction@83. It packs saddr and its port from the accepted connection's peer, daddr and dport from its local address, af from the socket family, proto=IPPROTO_TCP and direction=2 (PF_OUT), then reads the original destination from rdaddr@48 and rdxport.port@76."
+eggress_behavior = "Opens /dev/pf under a privileged capability probe and issues DIOCNATLOOK against the 84-byte pfioc_natlook (af/proto/direction at offsets 80/81/83), with std::mem::offset_of! and size_of compile-time asserts. The request is byte-equivalent to pproxy 2.7.9's. The reported address family, port, and protocol come from the same socket that is being relayed."
 tier = "compatible_with_warning"
 parser = "complete"
 translator = "complete"
@@ -2493,12 +2493,12 @@ docs = "complete"
 evidence = "unit"
 tests = ["crates/eggress-runtime/tests/transparent.rs::test_transparent_pf_protocol_accepted"]
 upstream_evidence = "pproxy/proto.py:Pf.query_remote and XNU bsd/net/pfvar.h:struct pfioc_natlook"
-implementation = "crates/eggress-runtime/src/platform.rs and plans/adrs/ADR-0005-macos-pf-original-destination.md"
+implementation = "crates/eggress-runtime/src/platform.rs and plans/adrs/ADR-0006-macos-pf-natlook-layout.md"
 status = "platform_limited"
 strict_closure_required = false
 strict_phase = "9"
-notes = "Platform-limited by construction: the code path requires privileged /dev/pf access and macOS hardware, so it cannot run in the Linux CI gate. Compile-time layout asserts and the structural acceptance test are verified on every host; end-to-end original-destination recovery on macOS has not been executed and is not claimed. Deliberately does not reproduce the upstream 82-byte packing defect."
-rationale = "ADR-0005 records the second documented unsafe exception, the exact 84-byte layout, and why byte-for-byte reproduction of the upstream malformed ioctl would be worse than the defect. Runtime confirmation needs a disposable macOS runner."
+notes = "Platform-limited by construction: the code path requires privileged /dev/pf access and macOS hardware, so it cannot run in the Linux CI gate. Compile-time layout asserts and the structural acceptance test are verified on every host; end-to-end original-destination recovery on macOS has not been executed and is not claimed. Runtime verification needs a disposable macOS runner, not a correction to the upstream encoding."
+rationale = "ADR-0006 records the second documented unsafe exception and the exact 84-byte layout, correcting ADR-0005's premise while keeping its decision: pproxy's packing is also 84 bytes, so this request is byte-equivalent to upstream's. Runtime confirmation needs a disposable macOS runner."
 
 [[capability]]
 id = "protocol.trojan_client"
@@ -3510,7 +3510,7 @@ id = "python.cipher_dependency_policy"
 category = "python"
 pproxy_surface = "pproxy.cipher AEAD operations"
 pproxy_behavior = "Functional AES-GCM and ChaCha20-Poly1305 operations require the cipher implementation dependency."
-eggress_behavior = "eggress[cipher-api] and eggress-pproxy-compat declare cryptography>=42,<47; legacy stream ciphers remain rejected by the default Python facade unless an opt-in native compatibility build is selected."
+eggress_behavior = "eggress[cipher-api] and eggress-pproxy-compat declare cryptography>=42,<47. The native default build compiles the full 2.7.9 stream-cipher inventory in, as protocol.shadowsocks_legacy_crypto records; the pure-Python eggress.cipher convenience classes still raise for idea, rc2, cast5 and seed because no cryptography backend provides them."
 tier = "drop_in"
 parser = "complete"
 translator = "not_applicable"

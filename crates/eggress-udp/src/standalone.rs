@@ -16,8 +16,8 @@ use crate::error::UdpError;
 use crate::flow::resolve_endpoint;
 use crate::flow::target_to_socks_addr;
 use crate::flow::{
-    can_use_flow, close_all_flows, local_udp_bind_addr, reap_idle_flows, socks_addr_equivalent,
-    socks_to_target_addr, ClientFlowState, TargetFlowEntry, UdpFlowKey, UdpFlowKind,
+    can_use_flow, close_all_flows, local_udp_bind_addr, reap_idle_flows, socks_to_target_addr,
+    ClientFlowState, TargetFlowEntry, UdpFlowKey, UdpFlowKind,
 };
 use crate::limits::UdpLimits;
 use crate::metrics::UdpMetrics;
@@ -86,7 +86,6 @@ pub async fn standalone_udp_relay_with_framing(
                     None => break,
                 },
             };
-            out.clear();
             match framing.encode_reply(&msg.target, &msg.payload, &mut out) {
                 Ok(()) => match socket_clone.send_to(&out, msg.client).await {
                     Ok(bytes_written) => {
@@ -292,13 +291,9 @@ pub async fn standalone_udp_relay_with_framing(
                                                         tracing::trace!(%peer, %relay_addr, "discarding UDP response from unexpected peer");
                                                         continue;
                                                     }
-                                                    let response = match framing {
-                                                        UdpFraming::Rfc1928 => eggress_protocol_socks::socks5::udp_codec::decode_socks5_udp_datagram(&recv_buf[..n])
-                                                            .ok()
-                                                            .filter(|response| socks_addr_equivalent(&response.target, &flow_target))
-                                                            .map(|response| (response.target, response.payload.to_vec())),
-                                                        UdpFraming::Pproxy => Some((flow_target.clone(), recv_buf[..n].to_vec())),
-                                                    };
+                                                    let response = framing
+                                                        .decode_upstream_reply(&recv_buf[..n], &flow_target)
+                                                        .map(|(target, payload)| (target, payload.to_vec()));
                                                     if let Some((response_target, response_payload)) = response {
                                                         match flow_response_tx.try_send(ResponseMsg {
                                                             client: flow_client,
@@ -440,7 +435,7 @@ pub async fn standalone_udp_relay_with_framing(
                                                 )
                                             {
                                                 let resp_socks_addr = target_to_socks_addr(&resp_target);
-                                                if socks_addr_equivalent(&resp_socks_addr, &flow_target) {
+                                                if crate::flow::socks_addr_equivalent(&resp_socks_addr, &flow_target) {
                                                     match flow_response_tx.try_send(ResponseMsg {
                                                         client: flow_client,
                                                         target: resp_socks_addr,
@@ -686,6 +681,7 @@ async fn build_direct_flow(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flow::socks_addr_equivalent;
     use crate::limits::UdpLimits;
     use crate::max_standalone_flows;
     use crate::metrics::UdpMetrics;

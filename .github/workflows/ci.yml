@@ -124,3 +124,13 @@ jobs:
         run: "cargo test -p eggress-cli --locked --bin eggress update::"
       - name: Updater contract suites
         run: cargo test -p eggress-cli --locked --test release_contract --test cli_exit_codes
+      # The default feature set compiles `legacy-crypto` in, which turns the
+      # exit-code-5 legacy rejection into a warn-and-continue path, so
+      # `test_exit_code_unsupported_legacy_cipher` is compiled out above. Run
+      # the same suite under `slim` so the rejection contract stays executed.
+      # One lane is enough: the assertion is platform-independent.
+      - name: Lean-graph exit-code contract
+        if: runner.os == 'Linux'
+        run: >-
+          cargo test -p eggress-cli --locked --no-default-features
+          --features slim --test cli_exit_codes

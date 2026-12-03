@@ -1,6 +1,6 @@
 # Parity Contract and Compatibility Translation Roadmap
 
-Status: active — M003 closed; M004 parity-default shipping and remaining capability gaps in progress
+Status: closed — M003, M004 and M006 closed; M005 is a recorded post-2.7.9 boundary
 
 Long-term references:
 
@@ -108,3 +108,4 @@ Manifest-authoritative contract with `gap`-free tiered coverage and derived repo
 | 3 | closed | `plans/implementation/parity-compat/003-auth-reuse-and-compat-redaction.md` | `plans/closure/parity-compat/003-status.md` | — (manifest claim unchanged; `check --json` raw-field follow-up tracked in the closure §10) |
 | 4 | closed | `plans/implementation/parity-compat/004-default-parity-shipping-and-remaining-gaps.md` | `plans/closure/parity-compat/004-status.md` | — (macOS `pf` stays `platform_limited` pending macOS hardware; no release authorized) |
 | 5 | boundary recorded (not implemented) | `plans/implementation/parity-compat/005-httpadmin-boundary.md` | n/a — outside the pinned 2.7.9 contract | Promotion needs an ADR covering the five decisions in the record |
+| 6 | closed | `plans/implementation/parity-compat/006-post-m004-parity-audit-corrective.md` | `plans/closure/parity-compat/006-status.md` | ADR-0006 accepted; the ADR-0005 premise is superseded and its decision retained |

@@ -53,13 +53,16 @@ async fn start_udp_echo() -> std::net::SocketAddr {
 #[tokio::test]
 async fn standalone_pproxy_udp_uses_bare_payload_replies() {
     let echo_addr = start_udp_echo().await;
-    // Reserve an ephemeral loopback port for the standalone UDP listener.
-    let reserved_udp_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let relay_addr = reserved_udp_socket.local_addr().unwrap();
-    drop(reserved_udp_socket);
+    // The listener needs a concrete port, so reserve briefly and retry if
+    // another process claims it before the supervisor binds.
+    let mut ready_attempt = None;
+    for _ in 0..3 {
+        let reserved_udp_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let relay_addr = reserved_udp_socket.local_addr().unwrap();
+        drop(reserved_udp_socket);
 
-    let config = format!(
-        r#"
+        let config = format!(
+            r#"
 version = 1
 
 [[listeners]]
@@ -76,20 +79,40 @@ id = "route-all"
 any = true
 direct = true
 "#
-    );
-    let f = write_config(&config);
-    let path = f.path().to_str().unwrap();
-    let mut sup = eggress_runtime::ServiceSupervisor::start(path).unwrap();
-    let state = sup.state().clone();
-    let token = sup.shutdown_token();
-    let jh = tokio::task::spawn_blocking(move || sup.run());
+        );
+        let f = write_config(&config);
+        let path = f.path().to_str().unwrap();
+        let mut sup = eggress_runtime::ServiceSupervisor::start(path).unwrap();
+        let state = sup.state().clone();
+        let token = sup.shutdown_token();
+        let jh = tokio::task::spawn_blocking(move || sup.run());
 
-    for _ in 0..100 {
-        if state.readiness.load(std::sync::atomic::Ordering::Relaxed) {
+        // A bind failure exits the supervisor task immediately, so the retry
+        // does not need a short bound; a generous one keeps a slow machine
+        // from being mistaken for a taken port.
+        let became_ready = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if state.readiness.load(std::sync::atomic::Ordering::Relaxed) {
+                    return true;
+                }
+                if jh.is_finished() {
+                    return false;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if became_ready {
+            ready_attempt = Some((relay_addr, state, token, jh, f));
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        token.cancel();
+        let _ = jh.await;
     }
+    let (relay_addr, state, token, jh, _config_file) =
+        ready_attempt.expect("supervisor failed to become ready after 3 UDP port attempts");
     assert!(
         state.readiness.load(std::sync::atomic::Ordering::Relaxed),
         "supervisor should become ready"

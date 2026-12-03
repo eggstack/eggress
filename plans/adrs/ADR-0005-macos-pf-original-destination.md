@@ -1,6 +1,6 @@
 # ADR-0005: macOS `pf://` original-destination recovery
 
-Status: accepted
+Status: superseded on 2026-12-03 by ADR-0006 (corrected premise: pproxy 2.7.9 packs the same 84-byte layout; the implementation decision in this record stands).
 
 Date: 2026-12-02
 

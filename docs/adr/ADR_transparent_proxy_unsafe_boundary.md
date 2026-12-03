@@ -58,6 +58,12 @@ The request layout is deliberately *not* byte-compatible with pinned pproxy
 `struct pfioc_natlook` and therefore lets the kernel read two bytes past its
 buffer. ADR-0005 records that defect and the decision not to reproduce it.
 
+> **Correction (2026-12-03, M006; ADR-0006).** `struct.calcsize` for the
+> format above is 84, with `sport`/`dport` at 64/68 and `af`/`proto`/
+> `direction` at 80/81/83 (`proto_variant`@82 is zero). Its `rdaddr`@48 and
+> `rdxport.port`@76 reads are correct, so the request is byte-equivalent to
+> Eggress's. The unsafe exception catalogued above is unchanged.
+
 ## IPv6 caveat
 
 Linux's IPv6 `SO_ORIGINAL_DST` support is only present when nf_conntrack

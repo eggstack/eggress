@@ -69,7 +69,7 @@ contract.
 | Legacy stream ciphers and OTA | `supported_difference` | The full 2.7.9 inventory now parses and runs, including `cast5-cfb`, `idea-cfb`, `rc2-cfb` and `seed-cfb`; OTA HMAC and PacketCipher UDP framing included. Warning-bearing and unauthenticated by design, compiled in by default |
 | SOCKS4/SOCKS5 BIND | `unsupported` by both | Tagged accept paths require CONNECT (`0x01`); not Eggress-specific strict work |
 | Linux redir | `platform_limited` | Requires original-destination facilities and privileges |
-| macOS PF | `platform_limited` | `DIOCNATLOOK` original-destination recovery implemented behind the correct 84-byte `pfioc_natlook` layout, with compile-time offset asserts; requires privileged `/dev/pf` access and macOS hardware, so runtime verification is outstanding (ADR-0005) |
+| macOS PF | `platform_limited` | `DIOCNATLOOK` original-destination recovery implemented behind the correct 84-byte `pfioc_natlook` layout, with compile-time offset asserts; requires privileged `/dev/pf` access and macOS hardware, so runtime verification is outstanding (corrected premise: ADR-0006; implementation decision: ADR-0005) |
 
 ## Python package inventory
 
@@ -105,13 +105,15 @@ required work in M004 closed as follows:
 
 - **macOS `pf://` original-destination recovery** — implemented as
   `DIOCNATLOOK` against the correct 84-byte `pfioc_natlook` layout
-  (`plans/adrs/ADR-0005-macos-pf-original-destination.md`), with compile-time
-  size and offset asserts. Status is `platform_limited`: it needs privileged
-  `/dev/pf` access and macOS hardware, so runtime interop verification is
-  outstanding and is not claimed. The pinned upstream packs the same struct as
-  82 bytes with `af`/`proto`/`direction` at the wrong offsets, so its own path
-  is malformed on current Darwin; Eggress implements the intent, not the
-  defective encoding.
+  (`plans/adrs/ADR-0006-macos-pf-natlook-layout.md`; the implementation
+  decision remains in ADR-0005), with compile-time size and offset asserts.
+  Status is `platform_limited`: it needs privileged `/dev/pf` access and macOS
+  hardware, so runtime interop verification is outstanding and is not claimed.
+  The pproxy 2.7.9 format `!16s16s32xHxxHxx8xBBxB` is 84 bytes:
+  `sport`/`dport` at 64/68, `af`/`proto`/`direction` at 80/81/83, with
+  `proto_variant`@82 zero. Its `rdaddr`@48 and `rdxport.port`@76 reads are
+  correct, making the request byte-equivalent to Eggress's; the upstream-defect
+  conclusion is withdrawn.
 - **`cast5-cfb`, `idea-cfb`, `rc2-cfb`, `seed-cfb`** — implemented. CAST5, IDEA
   and RC2 use maintained RustCrypto block ciphers; SEED is an in-tree safe
   implementation ported from the pinned pure-Python reference. All four carry

@@ -191,6 +191,31 @@ the 2.7.9 contract rather than a tracked capability gap.
 This milestone does not authorize a version bump or tag: published `v1.0.12`
 artifacts predate the default change.
 
+### Closed maintenance — post-M004 parity audit corrective
+
+A post-M004 audit of `026a588` and `92bca06` was registered as
+[Parity Compat M006](../plans/implementation/parity-compat/006-post-m004-parity-audit-corrective.md)
+and is closed in [its status record](../plans/closure/parity-compat/006-status.md).
+
+It corrected one blocker and five should-fix findings without changing a
+capability tier. The findings were:
+
+- the ADR-0005 macOS `pf` premise is arithmetically false — pproxy 2.7.9 packs
+  `!16s16s32xHxxHxx8xBBxB` into 84 bytes with `af`/`proto`/`direction` at
+  80/81/83, matching `DIOCNATLOOK`'s encoded size, so its ioctl is correct and
+  the eggress implementation is byte-equivalent to it;
+- `UdpFraming::Pproxy` adopted a standard upstream's RFC 1928 header as payload;
+- the canonical manifest still described the legacy ciphers as opt-in;
+- CI no longer executed the lean-graph exit-code test;
+- the oracle UDP reply vector was recorded in prose only;
+- `docs/INSTALLATION.md` promised the parity build for the published `v1.0.12`
+  assets.
+
+The `platform_limited` status for `protocol.macos_pf_transparent` is unchanged:
+macOS runtime verification still needs a disposable runner, and ADR-0006
+supersedes ADR-0005's premise only — its implementation decision stands. No
+version bump, tag, or publication occurred.
+
 ### Conditionally closed maintenance — optional relay no-progress timeout
 
 [Issue #10](https://github.com/eggstack/eggress/issues/10) requests an opt-in no-progress timeout at the generic relay API. The source implementation is complete under accepted [ADR-0003](../plans/adrs/ADR-0003-relay-idle-timeout-semantics.md); see the [subsystem roadmap](../plans/subsystems/proxy-core-relay-roadmap.md), [implementation plan](../plans/implementation/proxy-core-relay/003-optional-relay-idle-timeout.md), and [closure record](../plans/closure/proxy-core-relay/003-status.md).

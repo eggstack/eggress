@@ -1676,6 +1676,56 @@ mod tests {
         );
     }
 
+    /// M006 corrective-pass contract test: a parity feature must not be
+    /// described as opt-in once the default build compiles it in.
+    ///
+    /// `legacy-crypto` is part of `full`, so the stream-cipher inventory is
+    /// present in every default native build. The Python facade still cannot
+    /// construct the four exotic names, which is a narrower and separate fact.
+    #[test]
+    fn parity_features_no_stale_opt_in_wording() {
+        let path = match find_canonical_manifest_path() {
+            Some(p) => p,
+            None => {
+                eprintln!("canonical manifest not found, skipping");
+                return;
+            }
+        };
+        let manifest =
+            validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
+
+        let stale_phrases = [
+            "opt-in native compatibility build",
+            "opt-in native build",
+            "unless an opt-in",
+            "remain rejected by the default Python facade",
+        ];
+        for id in [
+            "python.cipher_dependency_policy",
+            "protocol.shadowsocks_legacy_crypto",
+        ] {
+            let capability = manifest
+                .capability
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("{id} entry must exist"));
+            for phrase in &stale_phrases {
+                assert!(
+                    !capability.eggress_behavior.contains(phrase),
+                    "{id} eggress_behavior must not describe a default feature as opt-in ('{}'): {}",
+                    phrase,
+                    capability.eggress_behavior
+                );
+                assert!(
+                    !capability.notes.contains(phrase),
+                    "{id} notes must not describe a default feature as opt-in ('{}'): {}",
+                    phrase,
+                    capability.notes
+                );
+            }
+        }
+    }
+
     /// Corrective-pass contract test: system_proxy.apply must not claim drop_in.
     #[test]
     fn system_proxy_apply_not_cli_command() {

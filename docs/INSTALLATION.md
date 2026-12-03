@@ -119,11 +119,21 @@ export PATH="$HOME/.local/bin:$PATH"
    installation untouched.
 
 Release binaries use the default `eggress-cli` feature set (the same as
-`cargo install eggress-cli`). That default is the parity build: `ssh`, `quic`,
-legacy crypto, `pproxy-legacy` and `pproxy-daemon` are compiled in, so the
-prebuilt binaries accept every protocol family pproxy 2.7.9 exposes. Reduced
-builds are a source/Cargo choice below (`--no-default-features --features
-slim`).
+`cargo install eggress-cli`). On the current tree that default is the parity
+build: `ssh`, `quic`, legacy crypto, `pproxy-legacy` and `pproxy-daemon` are
+compiled in, so a binary built from this tree accepts every protocol family
+pproxy 2.7.9 exposes. Reduced builds are a source/Cargo choice below
+(`--no-default-features --features slim`).
+
+**Release boundary.** The published `v1.0.12` archives were built before that
+default changed: they carry the earlier feature set, which is what `slim`
+selects today. Those archives do **not** include `ssh`, `quic`, legacy crypto,
+`pproxy-legacy` or `pproxy-daemon`, so downloading `v1.0.12` does not give you
+the parity build. Parity archives require a later release; until one is
+published, build from source (`cargo install eggress-cli --locked`) to get the
+parity default. A version string cannot distinguish the two — `1.0.12` is the
+version of both the published reduced archive and a parity build from this tree
+— so the next release must bump the version rather than reuse `v1.0.12`.
 
 ## Windows standalone install
 
@@ -175,9 +185,11 @@ cargo install --path crates/eggress-cli
 
 ## Custom feature / source builds
 
-Canonical release binaries use the default `eggress-cli` features, which is
-the parity build. Build from source for an unsupported target or a reduced
-binary:
+Canonical release binaries built from this tree use the default `eggress-cli`
+features, which is the parity build — see the release-boundary note above:
+the published `v1.0.12` archives predate that default and were built with the
+reduced set. Build from source for an unsupported target, the parity feature
+set today, or a reduced binary:
 
 ```bash
 # Lean HTTP/SOCKS local proxy

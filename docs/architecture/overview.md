@@ -295,7 +295,7 @@ The workspace defines bounded feature groups that control which protocol familie
 | `ssh` | cli, embed, runtime, server, Python | pproxy-compatible SSH upstream transport, compiled into the default `full` build |
 | `legacy-crypto` | cli, embed, runtime, server, Python | Unauthenticated pproxy legacy Shadowsocks subset, OTA, and PacketCipher UDP codecs, compiled into the default `full` build |
 | `pproxy-daemon` | cli, Python | Linux safe re-exec daemon startup, compiled into the default `full` build (CLI only) |
-| `full` | common, extended, operations, reverse, pproxy-compat, pproxy-legacy, ssh, quic, legacy-crypto (plus `pproxy-daemon` for the CLI) | Parity default: every protocol family pproxy 2.7.9 exposes; `slim` is the reduced opt-out set |
+| `full` | common, extended, operations, reverse, pproxy-compat, pproxy-legacy, ssh, quic, legacy-crypto (plus `pproxy-daemon` for the CLI) | Parity default: every protocol family pproxy 2.7.9 exposes; `slim` is the reduced opt-out set. The two facades' `slim` differ: the CLI's `slim` also drops `pproxy-legacy`, while the embed facade's `slim` keeps it |
 
 Admin and metrics remain required dependencies for the snapshot invariant. The
 `extended` feature gates protocol accept paths, chain executor handlers, and

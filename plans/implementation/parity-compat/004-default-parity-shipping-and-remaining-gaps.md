@@ -143,6 +143,13 @@ per-function `#[allow(unsafe_code)]`, following
 catalogue it; `docs/adr/ADR_macos_pf_transparent_proxy.md` is superseded with a
 banner, not rewritten.
 
+> **Correction (M006, 2026-12-03; ADR-0006).** `struct.calcsize` for
+> `!16s16s32xHxxHxx8xBBxB` is 84, with `sport`/`dport` at 64/68 and
+> `af`/`proto`/`direction` at 80/81/83 (`proto_variant`@82 is zero); pproxy's
+> reads of `rdaddr`@48 and `rdxport.port`@76 are correct. The request is
+> byte-equivalent to Eggress's. Encoding is differential-checkable; runtime
+> verification needs a disposable macOS runner.
+
 Residual: no macOS runner exists in CI, so end-to-end recovery has not been
 executed. That is why the claim stays `platform_limited`.
 

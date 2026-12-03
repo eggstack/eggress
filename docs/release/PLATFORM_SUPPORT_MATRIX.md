@@ -69,14 +69,19 @@ manifest.
   Linux hosts. This is `platform_limited` (`compatible_with_warning`) per
   manifest entry `protocol.macos_pf_transparent`; the decision and the second
   documented unsafe exception are recorded in
-  `plans/adrs/ADR-0005-macos-pf-original-destination.md`.
+  `plans/adrs/ADR-0005-macos-pf-original-destination.md` (implementation
+  decision), with the corrected premise recorded in
+  `plans/adrs/ADR-0006-macos-pf-natlook-layout.md`.
 - End-to-end original-destination recovery on macOS hardware has **not** been
   executed. No macOS runner exists in CI, so the claim stays `platform_limited`
   and never `matched`. `eggress-runtime::platform` reports the capability as
   `MissingPrivilege`/`KernelUnsupported` when `/dev/pf` cannot be opened.
-- Pinned pproxy 2.7.9 packs 82 bytes for the 84-byte ioctl structure, so the
-  kernel reads two bytes past its buffer. eggress deliberately does not
-  reproduce that defect.
+- Pproxy 2.7.9's `!16s16s32xHxxHxx8xBBxB` format is 84 bytes, with
+  `sport`/`dport` at 64/68 and `af`/`proto`/`direction` at 80/81/83
+  (`proto_variant`@82 is zero); its `rdaddr`@48 and `rdxport.port`@76 reads
+  are correct. The request is byte-equivalent to Eggress's, and the upstream-
+  defect conclusion is withdrawn (ADR-0006). Runtime verification still needs
+  a disposable macOS runner, so the capability stays `platform_limited`.
 - System proxy inspection uses `networksetup -getwebproxy` /
   `-getsecurewebproxy` / `-getsocksfirewallproxy`. The Rust library retains
   platform command-planning primitives, but no public apply or rollback CLI

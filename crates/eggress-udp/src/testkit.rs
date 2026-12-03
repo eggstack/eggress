@@ -312,10 +312,24 @@ async fn handle_socks5_connection(
             tokio::spawn(async move {
                 let mut buf = [0u8; 65535];
                 while let Ok((n, peer)) = udp_socket_clone.recv_from(&mut buf).await {
-                    if n < 10 {
+                    if n < 4 {
                         continue;
                     }
-                    let payload = buf[10..n].to_vec();
+                    let header_len = match buf[3] {
+                        0x01 => 10,
+                        0x04 => 22,
+                        0x03 => {
+                            if n < 5 {
+                                continue;
+                            }
+                            7 + buf[4] as usize
+                        }
+                        _ => continue,
+                    };
+                    if n < header_len {
+                        continue;
+                    }
+                    let payload = buf[header_len..n].to_vec();
                     let _ = tx_clone.send(payload.clone()).await;
                     let response = if bare_response {
                         payload
