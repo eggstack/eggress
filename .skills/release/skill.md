@@ -78,21 +78,33 @@ git push origin main
 ### 5. Verify the release-only Python workflow
 
 The authoritative workflow is `.github/workflows/publish-python.yml`. It is
-release-only and bounded to ten `cp39-abi3` wheel families (Linux
-x86_64/aarch64/armv7l GNU + musllinux x86_64/aarch64/armv7l, macOS x86_64/arm64,
-Windows x86_64/ARM64) plus one sdist. GNU wheels use the manylinux floor
+release-only and bounded to eleven wheels plus one sdist: ten `cp39-abi3`
+families (Linux x86_64/aarch64/armv7l GNU + musllinux x86_64/aarch64/armv7l,
+macOS x86_64/arm64, Windows x86_64/ARM64) and one free-threaded
+`cp314-cp314t` wheel for Linux x86_64 GNU. GNU wheels use the manylinux floor
 declared per matrix entry (2014 for x86_64/aarch64, 2_28 for armv7l — never an
 invented armv7l manylinux2014 tag, and 2_31 has no maturin-action container); musl wheels use `musllinux_1_2`. The
-collector (`scripts/validate_release_artifacts.py`, `packaging`-based) fails
-on missing targets, duplicate targets, non-abi3 wheels, unapproved platforms,
+free-threaded wheel is built inside `quay.io/pypa/manylinux_2_28_x86_64` with an
+explicit `--interpreter`, because `PyO3/maturin-action` has no interpreter
+input and without one maturin emits a `cp39-abi3` wheel from a 3.14t
+interpreter. The
+collector (`scripts/validate_release_artifacts.py`, `packaging`-based)
+enumerates both families keyed by interpreter/ABI tag and platform, and fails
+on missing targets, duplicate targets, an unapproved tag pair (including
+`cp315-abi3t`, which no build here produces), unapproved platforms,
 debug artifacts, or an unexpected sdist. Its installed-artifact smoke is
 `scripts/release_artifact_smoke.py`, which imports both `eggress` and top-level
 `pproxy`, starts a port-0 service, checks readiness/bound addresses, shuts it
-down, and checks readiness is false.
+down, and checks readiness is false. The `free-threaded-smoke` job installs the
+3.14t wheel on a GIL-disabled interpreter, asserts `sys._is_gil_enabled() is
+False`, and asserts the `cp39-abi3` wheel does not resolve there.
 
 Manually dispatch the workflow with `publish_target=pypi` (the only manual
 option; there is no TestPyPI path — it was removed because TestPyPI has no
-usable trusted publisher for this repo). Confirm every build, collection,
+usable trusted publisher for this repo). A dispatch is a real publication, not a
+dry run: `build-free-threaded-wheel` and `free-threaded-smoke` cannot be
+exercised without a dispatch or a tag, so their first execution is release-time
+verification. Confirm every build, collection,
 wheel smoke, compatibility-range smoke, sdist smoke, and publish job succeeds.
 Record the run URL and artifact filenames in the corrective plan before
 production use. Do not push a production tag solely to test the workflow.
@@ -107,7 +119,7 @@ git tag -a v<new_version> -m "Release v<new_version>"
 git push origin v<new_version>
 ```
 
-The Python workflow builds prebuilt wheels for Linux (x86_64, aarch64, armv7l; GNU + musl), macOS (x86_64, arm64), and Windows (x86_64, ARM64), plus one source distribution, then publishes to PyPI via OIDC trusted publishers. Production publication enforces version coherence and fails on existing versions rather than skipping. Ordinary CPython 3.9–3.15 is covered by one `cp39-abi3` artifact per platform (3.15 RC-qualified); free-threaded wheels are explicitly separate.
+The Python workflow builds prebuilt wheels for Linux (x86_64, aarch64, armv7l; GNU + musl), macOS (x86_64, arm64), and Windows (x86_64, ARM64), plus one source distribution, then publishes to PyPI via OIDC trusted publishers. Production publication enforces version coherence and fails on existing versions rather than skipping. Ordinary CPython 3.9–3.15 is covered by one `cp39-abi3` artifact per platform (3.15 RC-qualified); free-threaded CPython 3.14 installs the `cp314-cp314t` wheel on Linux x86_64 and falls back to the sdist elsewhere.
 
 The binary workflow (`release-binaries.yml`) validates the tag with `scripts/release-preflight.sh`, builds the five canonical `eggress-cli` archives with default features (`eggress`+`pproxy` per archive), smoke-tests `eggress version` / `pproxy --version` natively, and creates/updates the GitHub Release with archives, SHA-256 sidecars, and `packaging/install.sh` / `packaging/install.ps1`. It never publishes crates.io packages and never reruns the ordinary suite.
 

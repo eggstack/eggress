@@ -1,6 +1,6 @@
 # Delivery (CLI, Embed, Python, Release) Roadmap
 
-Status: active; M001-M004 closed; M004 carries a tracked `zip 6.0.0` upstream exception (owner and review date in `deny.toml`). `ADR-0007` was accepted 2026-12-03: M005 is **closed** (`plans/closure/delivery/005-status.md`) and M006 is **active**.
+Status: active; M001-M004 closed; M004 carries a tracked `zip 6.0.0` upstream exception (owner and review date in `deny.toml`). `ADR-0007` was accepted 2026-12-03: M005 is **closed** (`plans/closure/delivery/005-status.md`) and M006 is **conditionally closed** (`plans/closure/delivery/006-status.md`) pending release-time execution of the free-threaded publish jobs.
 
 Long-term references:
 
@@ -64,7 +64,7 @@ CLI surface (hard)
     +--> M003 Eggup updater convergence [CLOSED with registry 0.1.2 pair]
     `--> M004 updater trust/advisory gate [implemented; zip upstream blocker tracked as a deny.toml exception]
     `--> M005 Python binding concurrency correctness [CLOSED]
-    `--> M006 free-threaded wheel distribution [ACTIVE]
+    `--> M006 free-threaded wheel distribution [CONDITIONALLY CLOSED]
 ```
 
 ## 7. Milestones
@@ -119,8 +119,10 @@ changes; `fmt`/`clippy`/workspace and Python suites pass.
 
 Plan: `plans/implementation/delivery/006-free-threaded-wheel-distribution.md`.
 
-Class: capability / infrastructure. Status: active — Milestone 5 closed
-2026-12-03 under accepted ADR-0007.
+Class: capability / infrastructure. Status: conditionally closed (2026-12-03) —
+Milestone 5 closed 2026-12-03 under accepted ADR-0007; the free-threaded family,
+the exact validator, and the GIL-disabled lane are done, and the release-path dry
+run is the named condition (`plans/closure/delivery/006-status.md` §15).
 
 Objective: add a free-threaded wheel family without narrowing the existing
 `cp39-abi3` family, record the tag each build actually emits, follow that record
@@ -156,4 +158,4 @@ Existing delivery surfaces are qualified and 1.0.10 is published as `v1.0.10` (2
 | 3 | closed | `plans/implementation/delivery/003-eggup-archive-pair-self-update-adoption.md` | `plans/closure/delivery/003-status.md` | — (registry 0.1.2 pair adopted; updater lanes green) |
 | 4 | closed | `plans/implementation/delivery/004-updater-trust-and-advisory-gate.md` | `plans/closure/delivery/004-status.md` | Four `zip 6.0.0` advisories remain as a narrow, commented `deny.toml` exception with an owner and review date, pending an upstream `eggup-archive` release with `zip >= 9.0.0` |
 | 5 | closed | `plans/implementation/delivery/005-python-binding-concurrency-correctness.md` | `plans/closure/delivery/005-status.md` | Workspace 3151 passed / 0 failed; Python 2323 passed / 115 skipped |
-| 6 | active | `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | — | M005 closed 2026-12-03; no tag or publication |
+| 6 | conditionally closed | `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | `plans/closure/delivery/006-status.md` | Free-threaded family limited to `linux-x86_64-gnu` (the only build proof); release-time execution of `build-free-threaded-wheel` + `free-threaded-smoke` remains; no tag or publication |
