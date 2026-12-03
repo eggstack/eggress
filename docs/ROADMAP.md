@@ -454,7 +454,28 @@ is implemented and closed:
 1. [`plans/archive/phase-records/PYPI_WHEEL_MATRIX_EXPANSION.md`](../plans/archive/phase-records/PYPI_WHEEL_MATRIX_EXPANSION.md) — **IMPLEMENTED**. Tier A ten-family `cp39-abi3` matrix plus sdist, matrix-driven validation, native ARM smokes, musl/ARMv7 execution smokes, ordinary CPython 3.9–3.15 qualification (3.15 RC-qualified). Tier B deferred per sequencing; physical SBC qualification documented as a pending one-time procedure.
 2. [`plans/archive/phase-records/MANUAL_CRATES_IO_PUBLISHING_SIMPLIFICATION.md`](../plans/archive/phase-records/MANUAL_CRATES_IO_PUBLISHING_SIMPLIFICATION.md) — **IMPLEMENTED**. Graph-derived resumable local helper (`scripts/publish-crates.py`); crates.io publication stays local/manual. Native workspace publication is nightly-only on stable 1.89, hence Outcome B.
 
-This campaign was release-engineering only. Existing Rust/Python/CLI/configuration/protocol behavior and pproxy compatibility claims remain fixed constraints. Free-threaded Python and automated crates.io publication remain explicitly out of scope.
+This campaign was release-engineering only. Existing Rust/Python/CLI/configuration/protocol behavior and pproxy compatibility claims remain fixed constraints. Free-threaded Python and automated crates.io publication were out of scope for that campaign; free-threaded Python now carries a separately registered workstream under an accepted boundary decision (below).
+
+### Python free-threading workstream (authorized 2026-12-03)
+
+A post-release audit of the Python bindings measured three facts: PyO3 already
+attests thread-safety (`Py_MOD_GIL_NOT_USED`) on every `import eggress`; the
+published `cp39-abi3` wheel cannot be installed on a free-threaded interpreter;
+and two concurrency defects reproduce against the current build (`RuntimeError:
+Already borrowed` from overlapping lifecycle calls, and a `close()`/`read()`
+lock inversion that freezes the interpreter in the GIL build). `ADR-0007` was
+**accepted** on 2026-12-03, which amends the delivery non-goal and authorizes the
+two milestones. `Delivery M005` is active; `Delivery M006` is gated on M005
+closure. Neither milestone authorizes a version bump, tag, or publication, and
+the published `v1.0.12` artifacts are unchanged:
+
+- [`ADR-0007`](../plans/adrs/ADR-0007-python-free-threaded-support-boundary.md) —
+  accepted: amends the delivery non-goal and fixes the artifact boundary.
+- [`Delivery M005`](../plans/implementation/delivery/005-python-binding-concurrency-correctness.md) —
+  active: concurrency correctness.
+- [`Delivery M006`](../plans/implementation/delivery/006-free-threaded-wheel-distribution.md) —
+  blocked on M005 closure: free-threaded wheel family, exact artifact
+  validation, GIL-disabled CI lane.
 
 Compatibility claims remain governed by the active [compatibility matrix](parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md)
 and [capability manifest](parity/pproxy_capability_manifest.toml).

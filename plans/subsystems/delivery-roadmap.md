@@ -1,6 +1,6 @@
 # Delivery (CLI, Embed, Python, Release) Roadmap
 
-Status: closed; M001-M004 closed; M004 carries a tracked `zip 6.0.0` upstream exception (owner and review date in `deny.toml`)
+Status: active; M001-M004 closed; M004 carries a tracked `zip 6.0.0` upstream exception (owner and review date in `deny.toml`). `ADR-0007` was accepted 2026-12-03: M005 is **active** and M006 is **blocked on M005 closure**.
 
 Long-term references:
 
@@ -39,7 +39,8 @@ Architecture: `architecture/cli.md`, `architecture/admin.md`, `architecture/metr
 
 ## 3. Non-goals
 
-- Free-threaded Python; automated crates.io publication; proxy/protocol/runtime behavior changes unrelated to delivery. M003 may change self-update implementation mechanics only while preserving the established user-visible updater contract.
+- Free-threaded Python — *withdrawn as a non-goal by accepted [`ADR-0007`](../adrs/ADR-0007-python-free-threaded-support-boundary.md) (2026-12-03)*: the boundary is now the version-specific-free-threaded-wheel-first policy recorded there, gated on M005. The historical non-goal wording is retained here rather than deleted.
+- Automated crates.io publication; proxy/protocol/runtime behavior changes unrelated to delivery. M003 may change self-update implementation mechanics only while preserving the established user-visible updater contract.
 
 ## 4. Current state
 
@@ -62,6 +63,8 @@ CLI surface (hard)
     +--> Release automation (operational: tags, PyPI env, crates.io manual)
     +--> M003 Eggup updater convergence [CLOSED with registry 0.1.2 pair]
     `--> M004 updater trust/advisory gate [implemented; zip upstream blocker tracked as a deny.toml exception]
+    `--> M005 Python binding concurrency correctness [ACTIVE]
+    `--> M006 free-threaded wheel distribution [BLOCKED ON M005]
 ```
 
 ## 7. Milestones
@@ -96,6 +99,38 @@ Objective: gate the updater test hook out of release builds; replace PATH-resolv
 
 Exit: default builds reject `EGRESS_UPDATE_BASE_URL`/`file://`; no PATH hash authority; staging is private/create-new/symlink-safe; JSON has no credentials; the gate runs; the `zip` blocker is recorded in the registry with a removal condition. No release/tag.
 
+### Milestone 5 — Python binding concurrency correctness
+
+Plan: `plans/implementation/delivery/005-python-binding-concurrency-correctness.md`.
+
+Class: invariant. Status: active — authorized 2026-12-03 by accepted ADR-0007.
+
+Objective: make the documented concurrency contract true. Lifecycle methods
+(`shutdown`, `start`, `close`, `restore`) must be idempotent under concurrent
+callers instead of raising `RuntimeError: Already borrowed`, and no binding call
+may hold a `std` lock across `Python::detach` or block the interpreter while
+another thread is in I/O. `close()` must interrupt a pending `read()`.
+
+Exit: the measured C1 and C2 defects are reproduced as failing tests on the
+baseline and pass after the fix; no public symbol, exception identity, or message
+changes; `fmt`/`clippy`/workspace and Python suites pass.
+
+### Milestone 6 — Free-threaded wheel distribution and verification
+
+Plan: `plans/implementation/delivery/006-free-threaded-wheel-distribution.md`.
+
+Class: capability / infrastructure. Status: blocked on Milestone 5 closure
+(ADR-0007 accepted 2026-12-03).
+
+Objective: add a free-threaded wheel family without narrowing the existing
+`cp39-abi3` family, record the tag each build actually emits, follow that record
+in `scripts/validate_release_artifacts.py`, and add a GIL-disabled CI lane that
+asserts `sys._is_gil_enabled()` is `False` after import.
+
+Exit: a free-threaded interpreter installs a wheel from the local artifact set
+and runs the Python suite with the GIL off; the GIL family is unchanged;
+validation remains exact; no tag, release, or publication.
+
 ## 8. Cross-cutting requirements
 
 Features: `eggress-cli full` excludes `ssh`/`quic`/`pproxy-legacy`/`legacy-crypto`/`pproxy-daemon` (extra check command for those paths); `eggress-embed full` includes `pproxy-legacy`; never `--all-features` (drags test-only `insecure-quic`). Python: maturin develop + pytest from root with `importlib` mode. Fuzz workspace standalone. Compat: Python `pproxy` namespace owned only by `python-pproxy-compat`.
@@ -120,3 +155,5 @@ Existing delivery surfaces are qualified and 1.0.10 is published as `v1.0.10` (2
 | 2 | closed | archive distribution records | registry control points | maintainer release action (out of planning scope) |
 | 3 | closed | `plans/implementation/delivery/003-eggup-archive-pair-self-update-adoption.md` | `plans/closure/delivery/003-status.md` | — (registry 0.1.2 pair adopted; updater lanes green) |
 | 4 | closed | `plans/implementation/delivery/004-updater-trust-and-advisory-gate.md` | `plans/closure/delivery/004-status.md` | Four `zip 6.0.0` advisories remain as a narrow, commented `deny.toml` exception with an owner and review date, pending an upstream `eggup-archive` release with `zip >= 9.0.0` |
+| 5 | active | `plans/implementation/delivery/005-python-binding-concurrency-correctness.md` | — | Authorized 2026-12-03 by accepted ADR-0007 |
+| 6 | blocked | `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | — | M005 closure (ADR-0007 accepted 2026-12-03) |

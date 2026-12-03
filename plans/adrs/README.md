@@ -8,6 +8,10 @@ Current `plans/adrs/` records:
 
 - `ADR-0001-planning-conventions.md` (accepted) — codegg-style planning hierarchy.
 - `ADR-0003-relay-idle-timeout-semantics.md` (accepted) — additive API and connection-wide no-progress semantics for eggress-relay.
+- `ADR-0004-parity-target-and-default-shipping.md` (accepted) — parity is the required target and parity features ship by default.
+- `ADR-0005-macos-pf-original-destination.md` (superseded on its premise by ADR-0006; its implementation decision stands).
+- `ADR-0006-macos-pf-natlook-layout.md` (accepted) — corrects the `pfioc_natlook` layout premise.
+- `ADR-0007-python-free-threaded-support-boundary.md` (accepted) — free-threaded artifact boundary and the thread-safety attestation.
 
 Use an ADR when a question cannot be answered safely inside one implementation plan without establishing a reusable architectural contract.
 
