@@ -3,7 +3,8 @@
 Two layers: the compiled `_eggress` extension (PyO3, crate
 `crates/eggress-python`) and the canonical pure-Python package `python/eggress`
 that wraps it. maturin builds the wheel with `python-source = "../../python"`
-and module name `eggress._eggress` (abi3-py39).
+and module name `eggress._eggress` (abi3-py39 for GIL builds; a free-threaded
+interpreter ignores abi3 and gets a version-specific `cp314-cp314t` build).
 
 ## Layout / module map
 
@@ -115,7 +116,10 @@ Server(listen=[...], remote=[...])
 1. **maturin build**: `crates/eggress-python/pyproject.toml:43-45`
    declares `module-name = "eggress._eggress"`, `python-source = "../../python"`,
    `abi3-py39`. The `python/eggress/` tree is bundled into the wheel alongside
-   the compiled `_eggress.so`.
+   the compiled `_eggress.so`. When maturin is driven by a free-threaded
+   interpreter it warns that abi3 does not yet cover CPython 3.14t and emits a
+   version-specific `cp314-cp314t` wheel instead, which is the second wheel
+   family in `publish-python.yml`.
 
 2. **GIL release**: Every blocking Rust call runs under `py.detach(|| ...)` —
    the GIL is released during network I/O, config parsing, and service startup.

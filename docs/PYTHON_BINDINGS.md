@@ -20,7 +20,9 @@ distributed as a platform-specific wheel.
 pip install eggress
 ```
 
-Prebuilt wheels are available for Linux x86_64/aarch64/armv7l (GNU + musl), macOS x86_64/arm64, and Windows x86_64/ARM64. The wheel uses the Python stable ABI (`abi3-py39`), so one wheel per platform supports all declared Python versions (3.9–3.15; 3.15 is RC-qualified until final 3.15 is tested).
+Prebuilt wheels are available for Linux x86_64/aarch64/armv7l (GNU + musl), macOS x86_64/arm64, and Windows x86_64/ARM64. Those wheels use the Python stable ABI (`abi3-py39`), so one wheel per platform supports all declared GIL-enabled Python versions (3.9–3.15; 3.15 is RC-qualified until final 3.15 is tested).
+
+Free-threaded CPython cannot install that family: `abi3` does not apply to a GIL-disabled interpreter, and a free-threaded interpreter resolves `abi3t` tags, not `abi3`. A version-specific `cp314-cp314t` wheel is published for Linux x86_64 GNU and installs only there. Other free-threaded targets and 3.13t fall back to the source distribution, which builds a version-specific extension against the host interpreter. The module keeps the GIL disabled: `sys._is_gil_enabled()` stays `False` before import, after import, and across service start/status/shutdown.
 
 ### Local development
 

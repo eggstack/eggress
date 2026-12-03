@@ -40,8 +40,16 @@ permissions:
 # Tier B (i686/ppc64le/s390x/riscv64 GNU+musl) is deferred until Tier A is
 # green: each target still needs a PyPA-image build proof, a dependency-graph
 # build without feature reduction, and an executable smoke before it can join
-# the required set. Free-threaded CPython (`abi3t`/version-specific `t`
-# wheels) is explicitly separate and is not built here.
+# the required set.
+#
+# Free-threaded CPython is a second, additive family: version-specific
+# `cp314-cp314t` wheels for the targets whose build proof exists (currently
+# Linux x86_64 GNU, built in the PyPA manylinux_2_28 image because
+# maturin-action has no interpreter input and its images do not ship 3.14t).
+# `abi3t` is not built: it exists from CPython 3.15 and is adopted only once a
+# 3.15 lane exists. The `cp39-abi3` family stays the only family for GIL
+# builds, and every wheel selector below filters on its tag so a free-threaded
+# wheel can never be installed into a GIL interpreter.
 #
 # maturin is deliberately versioned: `maturin-version` below and the pip
 # `maturin==` pin in `build-sdist` must move together within the
@@ -187,6 +195,51 @@ jobs:
           name: wheel-${{ matrix.family }}
           path: dist/*.whl
 
+  build-free-threaded-wheel:
+    # The free-threaded family builds in the canonical PyPA image, which ships
+    # /opt/python/cp314-cp314t, and passes that interpreter to maturin
+    # explicitly: without --interpreter maturin silently falls back to a PATH
+    # interpreter and emits a cp39-abi3 wheel. The emitted filename is part of
+    # the gate, because scripts/validate_release_artifacts.py encodes exactly
+    # the tag this job produces.
+    name: Build free-threaded wheel (linux-x86_64-gnu)
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal
+
+      - name: Build wheel for CPython 3.14t
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$HOME/.cargo/env"
+          PYTHON=/opt/python/cp314-cp314t/bin/python3.14t
+          "$PYTHON" -m pip install --quiet "maturin==1.14.1"
+          "$PYTHON" -m maturin build --release --locked --manylinux 2_28 \
+            --interpreter "$PYTHON" --out dist \
+            -m crates/eggress-python/Cargo.toml
+
+      - name: Record emitted wheel tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist/
+          echo "::notice::free-threaded wheel: $(basename dist/*.whl)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-linux-x86_64-gnu-freethreaded
+          path: dist/*.whl
+
   build-sdist:
     name: Build source distribution
     needs: validate
@@ -224,7 +277,7 @@ jobs:
 
   collect-artifacts:
     name: Collect and validate artifacts
-    needs: [build-wheels, build-sdist]
+    needs: [build-wheels, build-free-threaded-wheel, build-sdist]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -297,8 +350,12 @@ jobs:
             case "${PLATFORM}" in
               linux)
                 # GNU wheels only here; musllinux has its own smoke job.
-                # ("musllinux" contains no "manylinux" substring.)
-                if echo "${NAME}" | grep -q "manylinux" && echo "${NAME}" | grep -q "${ARCH}"; then
+                # ("musllinux" contains no "manylinux" substring.) The tag
+                # filter keeps the free-threaded wheel out of this lane, which
+                # runs a GIL interpreter.
+                if echo "${NAME}" | grep -q "cp39-abi3" && \
+                   echo "${NAME}" | grep -q "manylinux" && \
+                   echo "${NAME}" | grep -q "${ARCH}"; then
                   WHEEL="${whl}"
                   break
                 fi
@@ -501,9 +558,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          WHEEL=$(ls dist/*manylinux*x86_64*.whl | head -1)
+          # cp39-abi3 only: a free-threaded wheel sorts first but is not
+          # installable on these GIL interpreters.
+          WHEEL=$(ls dist/*cp39-abi3*manylinux*x86_64*.whl | head -1)
           if [[ -z "${WHEEL}" ]]; then
-            echo "::error::No manylinux x86_64 wheel found"
+            echo "::error::No manylinux x86_64 GIL wheel found"
             exit 1
           fi
           echo "Found wheel: $(basename ${WHEEL})"
@@ -563,9 +622,97 @@ jobs:
           .venv-sdist/bin/python scripts/release_artifact_smoke.py
           echo "Sdist clean-install smoke passed"
 
+  free-threaded-smoke:
+    # Proves the free-threaded wheel is installable and that the module keeps
+    # the GIL disabled, and that the GIL family does not resolve on this
+    # interpreter (a negative tag-boundary check for the additive family).
+    name: "Free-threaded smoke (Python 3.14t)"
+    needs: collect-artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist/
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14t"
+
+      - name: Install the free-threaded wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip "packaging>=24"
+          WHEEL=$(ls dist/*cp314-cp314t*.whl)
+          echo "Installing $(basename "${WHEEL}")"
+          python -m pip install --no-deps "${WHEEL}"
+          python -m pip install --no-deps ./python-pproxy-compat
+
+      - name: Assert the GIL stays disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import sys
+
+          assert hasattr(sys, "_is_gil_enabled"), "interpreter is not free-threaded"
+          assert sys._is_gil_enabled() is False, "GIL enabled at startup"
+
+          import eggress
+
+          assert sys._is_gil_enabled() is False, "import eggress re-enabled the GIL"
+
+          from eggress import EggressService
+
+          toml = """
+          version = 1
+
+          [[listeners]]
+          name = "free-threaded-smoke"
+          bind = "127.0.0.1:0"
+          protocols = ["socks5"]
+          """
+          handle = EggressService.from_toml(toml).start()
+          assert handle.status()["readiness"] is True
+          handle.metrics_text()
+          handle.shutdown()
+          assert sys._is_gil_enabled() is False, "lifecycle re-enabled the GIL"
+          print("GIL disabled before import, after import, and after the lifecycle")
+          PY
+
+      - name: Assert the abi3 wheel does not resolve here
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+
+          from packaging.tags import sys_tags
+          from packaging.utils import parse_wheel_filename
+
+          resolved = {str(tag) for tag in sys_tags()}
+          assert not any("-abi3-" in tag for tag in resolved), (
+              "abi3 tags must not resolve on a free-threaded interpreter"
+          )
+          abi3 = sorted(Path("dist").glob("*cp39-abi3*manylinux*x86_64*.whl"))[0]
+          _, _, _, tags = parse_wheel_filename(abi3.name)
+          assert all(str(tag) not in resolved for tag in tags), (
+              f"{abi3.name} must not be installable on this interpreter"
+          )
+          print(f"{abi3.name} is correctly not installable here")
+          PY
+
+      - name: Run the artifact smoke
+        shell: bash
+        run: python scripts/release_artifact_smoke.py
+
   publish-pypi:
     name: Publish to PyPI
-    needs: [smoke-test, musl-smoke, armv7-smoke, compat-smoke, sdist-smoke]
+    needs: [smoke-test, musl-smoke, armv7-smoke, compat-smoke, sdist-smoke, free-threaded-smoke]
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
       || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_target == 'pypi')

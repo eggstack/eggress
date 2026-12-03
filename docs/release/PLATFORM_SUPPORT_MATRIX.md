@@ -101,17 +101,16 @@ manifest.
 
 ## Python wheel availability
 
-The CI matrix builds wheels for the following target triples:
+The release matrix builds one `cp39-abi3` wheel per target for Linux
+x86_64/aarch64/armv7l (GNU + musl), macOS x86_64/arm64, and Windows
+x86_64/ARM64; each one covers every GIL-enabled CPython from 3.9 to 3.15.
 
-- `cp39-manylinux_x86_64`, `cp310-manylinux_x86_64`, `cp311-manylinux_x86_64`,
-  `cp312-manylinux_x86_64`, `cp313-manylinux_x86_64`, `cp314-manylinux_x86_64`
-- ~~`cp39-manylinux_aarch64`, `cp310-manylinux_aarch64`, `cp311-manylinux_aarch64`,
-  `cp312-manylinux_aarch64`, `cp313-manylinux_aarch64`, `cp314-manylinux_aarch64`~~
-  **Not built** — Linux aarch64 wheels require cross-compilation via Docker/manylinux
-  and are not included in the CI matrix.
-- `cp39-macosx_x86_64`, …, `cp314-macosx_x86_64`
-- `cp39-macosx_arm64`, …, `cp314-macosx_arm64`
-- `cp39-win_amd64`, …, `cp314-win_amd64`
+Free-threaded CPython takes a separate, version-specific family:
+`cp314-cp314t` for Linux x86_64 GNU only. It is built in the PyPA
+manylinux_2_28 image because `abi3` does not apply when the GIL is disabled.
+No free-threaded macOS, Windows, musl, ARM, or 3.13t wheel is built; those
+interpreters fall back to the sdist. See
+`scripts/validate_release_artifacts.py` for the exact expected set.
 
 Source distribution (`sdist`) is built for any platform but requires a Rust
 toolchain at install time.

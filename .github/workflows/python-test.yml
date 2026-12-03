@@ -54,3 +54,40 @@ jobs:
           .venv/bin/python -m pip install --no-deps ./python-pproxy-compat
       - name: Run Python smoke suite
         run: .venv/bin/python -m pytest python/tests tests/compat -q
+
+  free-threaded:
+    # Delivery M006: the GIL-disabled path runs the same suite on every change
+    # to the binding surface. The interpreter comes from actions/setup-python
+    # (supported form: `3.14t`), and the wheel is built against it explicitly
+    # so maturin cannot fall back to a GIL interpreter and emit abi3.
+    name: Python 3.14t smoke (GIL disabled)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14t'
+      - name: Create free-threaded test environment
+        run: |
+          python -m venv .venv-ft
+          .venv-ft/bin/python -m pip install --upgrade pip
+          .venv-ft/bin/python -m pip install "maturin>=1.0,<2.0" pytest "pytest-asyncio>=0.23,<1" "cryptography>=42,<47" "packaging>=24"
+      - name: Build native wheel for the free-threaded interpreter
+        run: >-
+          ../../.venv-ft/bin/maturin build --release
+          --interpreter "${{ github.workspace }}/.venv-ft/bin/python"
+          --out ../../target/wheels-ft
+        working-directory: crates/eggress-python
+      - name: Install packages
+        run: |
+          .venv-ft/bin/python -m pip install target/wheels-ft/eggress-*.whl
+          .venv-ft/bin/python -m pip install --no-deps ./python-pproxy-compat
+      - name: Assert the interpreter reports the GIL disabled
+        run: |
+          .venv-ft/bin/python -c "import sys; assert sys._is_gil_enabled() is False, 'GIL enabled at startup'; print('gil disabled at startup')"
+          .venv-ft/bin/python -c "import sys, eggress; assert sys._is_gil_enabled() is False, 'import re-enabled the GIL'; print('gil disabled after import')"
+      - name: Run Python suite with the GIL disabled
+        run: .venv-ft/bin/python -m pytest python/tests tests/compat -q

@@ -9,7 +9,7 @@ any Python-facing packaging/release concern.
 
 | Path | What it is |
 |---|---|
-| `crates/eggress-python` | PyO3 crate; builds the `_eggress` native extension via maturin (`module-name = "eggress._eggress"`, abi3-py39) |
+| `crates/eggress-python` | PyO3 crate; builds the `_eggress` native extension via maturin (`module-name = "eggress._eggress"`, abi3-py39; a 3.14t build emits a version-specific cp314-cp314t wheel instead) |
 | `python/eggress/` | Canonical pure-Python package shipped in the `eggress` wheel |
 | `python/pproxy/` | Source for the top-level `pproxy` namespace |
 | `python-pproxy-compat/` | Separate setuptools distribution owning the top-level `pproxy` import; depends on `eggress==<version>` |

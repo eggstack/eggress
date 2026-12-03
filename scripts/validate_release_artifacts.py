@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Validate the canonical eggress PyPI artifact set (wheels + sdist).
 
-The expected set is the Tier A matrix: ten ordinary-CPython ``cp39-abi3``
-wheel families plus one sdist. This table is the canonical target
-definition; adding or removing an approved target means changing this set
-together with the ``build-wheels`` matrix in
-``.github/workflows/publish-python.yml``.
+The expected set has two wheel families plus one sdist:
 
-Wheel filenames are parsed with the ``packaging`` library (standards-aware),
-not manual ``name.split("-")`` parsing. The validator is fail-closed: any
+- the Tier A matrix: ten ordinary-CPython `cp39-abi3` wheel families;
+- the free-threaded family: version-specific `cp314-cp314t` wheels for the
+  targets whose build proof exists (currently Linux x86_64 GNU only).
+
+The `cp39-abi3` family remains the only family for GIL builds and is never
+narrowed or replaced. Free-threaded wheels are additive and are enumerated per
+target, so adding a target means adding it here together with the build job in
+`.github/workflows/publish-python.yml`. `cp313t` is deliberately absent: it
+has no build proof, and the upstream free-threading guidance targets 3.14+.
+
+Wheel filenames are parsed with the `packaging` library (standards-aware),
+not manual `name.split("-")` parsing. The validator is fail-closed: any
 missing, duplicate, mislabeled, or unexpected family fails the release, as
 does any version mismatch or debug artifact.
 """
@@ -32,8 +38,8 @@ except ImportError:
 
 DIST_DIR = Path("dist")
 
-# Canonical Tier A wheel families. Each must appear exactly once; no other
-# family may appear in a production publish.
+# Ordinary-CPython stable-ABI wheel families. Each must appear exactly once; no
+# other family may appear in a production publish.
 EXPECTED_FAMILIES = frozenset(
     {
         "linux-x86_64-gnu",
@@ -46,6 +52,14 @@ EXPECTED_FAMILIES = frozenset(
         "macos-arm64",
         "windows-x86_64",
         "windows-arm64",
+    }
+)
+
+# Free-threaded families. Version-specific tags only: `abi3t` exists from
+# CPython 3.15 and is not adopted until a 3.15 build lane exists.
+EXPECTED_FREE_THREADED_FAMILIES = frozenset(
+    {
+        "linux-x86_64-gnu",
     }
 )
 
@@ -63,9 +77,17 @@ PLATFORM_FAMILY_MAP = (
     ("win_arm64", "windows-arm64"),
 )
 
+DEFAULT_TAGS = ("cp39", "abi3")
+FREE_THREADED_TAGS = ("cp314", "cp314t")
+
+# group name -> (interpreter/abi pair, expected families)
+WHEEL_GROUPS = {
+    "default": (DEFAULT_TAGS, EXPECTED_FAMILIES),
+    "free-threaded": (FREE_THREADED_TAGS, EXPECTED_FREE_THREADED_FAMILIES),
+}
+
 EXPECTED_DIST_NAME = "eggress"
-EXPECTED_PYTHON_TAG = "cp39"
-EXPECTED_ABI_TAG = "abi3"
+EXPECTED_WHEEL_COUNT = sum(len(families) for _, families in WHEEL_GROUPS.values())
 
 
 def family_for_platform_tag(platform_tag: str) -> str | None:
@@ -75,19 +97,27 @@ def family_for_platform_tag(platform_tag: str) -> str | None:
     return None
 
 
+def group_for_tags(interpreter: str, abi: str) -> str | None:
+    for group, (tags, _families) in WHEEL_GROUPS.items():
+        if (interpreter, abi) == tags:
+            return group
+    return None
+
+
 def validate(dist_dir: Path = DIST_DIR) -> dict[str, str]:
     wheels = sorted(dist_dir.glob("*.whl"))
     sdists = sorted(dist_dir.glob("*.tar.gz"))
-    if len(wheels) != len(EXPECTED_FAMILIES):
+    if len(wheels) != EXPECTED_WHEEL_COUNT:
         raise SystemExit(
-            f"::error::expected {len(EXPECTED_FAMILIES)} wheels "
-            f"(Tier A matrix), found {len(wheels)}"
+            f"::error::expected {EXPECTED_WHEEL_COUNT} wheels "
+            f"(Tier A matrix plus the free-threaded family), found {len(wheels)}"
         )
     if len(sdists) != 1:
         raise SystemExit(f"::error::expected exactly one sdist, found {len(sdists)}")
 
     version: str | None = None
     targets: dict[str, str] = {}
+    covered: dict[str, set[str]] = {group: set() for group in WHEEL_GROUPS}
     for wheel in wheels:
         try:
             name, ver, _build, tags = parse_wheel_filename(wheel.name)
@@ -104,8 +134,12 @@ def validate(dist_dir: Path = DIST_DIR) -> dict[str, str]:
                 f"::error::wheel must carry one interpreter/abi pair: {wheel.name}"
             )
         tag = next(iter(tags))
-        if tag.interpreter != EXPECTED_PYTHON_TAG or tag.abi != EXPECTED_ABI_TAG:
-            raise SystemExit(f"::error::wheel is not cp39-abi3: {wheel.name}")
+        group = group_for_tags(tag.interpreter, tag.abi)
+        if group is None:
+            raise SystemExit(
+                f"::error::wheel has an unapproved interpreter/abi tag "
+                f"{tag.interpreter}-{tag.abi}: {wheel.name}"
+            )
         # Maturin emits compressed platform tags (for example both
         # `manylinux_2_17_aarch64` and its `manylinux2014_aarch64` alias) for
         # installer compatibility. Every platform tag must map to the same
@@ -122,17 +156,24 @@ def validate(dist_dir: Path = DIST_DIR) -> dict[str, str]:
                 f"::error::wheel spans multiple platform families: {wheel.name}"
             )
         family = families.pop()
-        if family in targets:
-            raise SystemExit(f"::error::duplicate wheel target {family}: {wheel.name}")
-        targets[family] = wheel.name
+        if family not in WHEEL_GROUPS[group][1]:
+            raise SystemExit(
+                f"::error::unapproved {group} wheel target {family}: {wheel.name}"
+            )
+        key = family if group == "default" else f"{family}@{tag.abi}"
+        if key in targets:
+            raise SystemExit(f"::error::duplicate wheel target {key}: {wheel.name}")
+        targets[key] = wheel.name
+        covered[group].add(family)
 
-    if set(targets) != set(EXPECTED_FAMILIES):
-        missing = set(EXPECTED_FAMILIES) - set(targets)
-        extra = set(targets) - set(EXPECTED_FAMILIES)
-        raise SystemExit(
-            f"::error::wheel target set mismatch: missing={sorted(missing)} "
-            f"extra={sorted(extra)}"
-        )
+    for group, (_tags, expected) in WHEEL_GROUPS.items():
+        if covered[group] != set(expected):
+            missing = set(expected) - covered[group]
+            extra = covered[group] - set(expected)
+            raise SystemExit(
+                f"::error::{group} wheel target set mismatch: "
+                f"missing={sorted(missing)} extra={sorted(extra)}"
+            )
     if version is None or sdists[0].name != f"eggress-{version}.tar.gz":
         raise SystemExit(
             f"::error::sdist version does not match wheels: {sdists[0].name}"
@@ -150,6 +191,8 @@ def main() -> int:
     print("approved artifact set:")
     for family in sorted(EXPECTED_FAMILIES):
         print(f"  {family}: {result[family]}")
+    for family in sorted(EXPECTED_FREE_THREADED_FAMILIES):
+        print(f"  {family} (free-threaded): {result[f'{family}@{FREE_THREADED_TAGS[1]}']}")
     print(f"  sdist: {result['sdist']}")
     return 0
 

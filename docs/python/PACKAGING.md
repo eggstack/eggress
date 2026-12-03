@@ -13,7 +13,11 @@ Wheels are built for five targets using maturin:
 | `x86_64-pc-windows-msvc` | Windows | x86_64 |
 
 Each target produces a platform-specific abi3 (`cp39-abi3`) wheel resolved by
-pip for the host platform.
+pip for the host platform. A GIL-disabled interpreter resolves none of them, so
+one additional version-specific `cp314-cp314t` wheel is built for Linux x86_64
+GNU inside the PyPA manylinux_2_28 image (`/opt/python/cp314-cp314t`). That
+family is additive: `cp39-abi3` stays the only family for GIL builds, and
+`abi3t` is not built until a CPython 3.15 lane exists.
 
 ## Source distribution
 
