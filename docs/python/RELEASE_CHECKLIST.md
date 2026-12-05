@@ -1,8 +1,27 @@
-# Release Checklist
+# Python Release Checklist
 
-Pre-release checklist for the `eggress` Python package.
+Pre-tag, local-only checks for the `eggress` Python package. This file does not
+describe how to publish: publication happens only through the tag-triggered
+`.github/workflows/publish-python.yml`. The authoritative procedure is
+[`RELEASE_PROCESS.md`](../release/RELEASE_PROCESS.md).
 
-## 1. Manifest validation
+## 1. Version lockstep
+
+The workspace `Cargo.toml` is authoritative — not `pyproject.toml`. Every place
+moves together:
+
+- `Cargo.toml`: `[workspace.package]` `version` and every internal `=x.y.z` pin
+  under `[workspace.dependencies]`
+- `crates/eggress-python/pyproject.toml`
+- `python-pproxy-compat/pyproject.toml`, including its `eggress==x.y.z` pin
+- `python/pyproject.toml` and the `python/eggress/__init__.py` fallback, kept
+  aligned although the preflight does not gate on them
+
+```bash
+scripts/release-preflight.sh --check-versions-only
+```
+
+## 2. Manifest validation
 
 ```bash
 cargo test -p eggress-testkit manifest
@@ -11,7 +30,7 @@ cargo test -p eggress-testkit manifest
 Verifies `docs/parity/pproxy_capability_manifest.toml` is internally consistent and all
 evidence levels match the status claims (`python3 scripts/validate_pproxy_parity_manifest.py --strict docs/parity/pproxy_capability_manifest.toml`).
 
-## 2. Python tests pass
+## 3. Python tests pass
 
 ```bash
 python -m pytest python/tests -q
@@ -19,7 +38,7 @@ python -m pytest python/tests -q
 
 All non-gated tests must pass.
 
-## 3. Wheel smoke test
+## 4. Wheel smoke test
 
 ```bash
 ./scripts/test_wheel.sh
@@ -28,9 +47,7 @@ All non-gated tests must pass.
 Builds a wheel, installs it in a clean venv, runs pytest, and verifies the
 native module loads.
 
-### Certified top-level `pproxy` subset
-
-## 4. Source distribution smoke test
+## 5. Source distribution smoke test
 
 ```bash
 cd crates/eggress-python
@@ -45,7 +62,7 @@ tar tzf dist/eggress-*.tar.gz | head -20
 
 Check that `crates/`, `python/`, and `pyproject.toml` are included.
 
-## 5. pproxy oracle gated tests (if applicable)
+## 6. pproxy oracle gated tests (if applicable)
 
 Oracle tests auto-skip if pproxy is not installed; the legacy env var
 `EGRESS_REQUIRE_PPROXY_ORACLE=1` is accepted but no longer required.
@@ -57,7 +74,7 @@ python -m pytest python/tests/test_pproxy_oracle.py -v
 Run only if the pproxy oracle test harness is relevant to the release. These
 tests verify Python API behavior against a frozen pproxy 2.7.9 snapshot.
 
-## 6. Corrective closure checks (Phase 29-32)
+## 7. Corrective closure checks (Phase 29-32)
 
 The Phase 29-32 corrective closure added the following checks. Run them as
 part of every release to prevent doc/test drift from regressing:
@@ -83,93 +100,40 @@ These checks catch:
 - Source-tree shadowing during wheel install
 - Documentation example breakage (every code block in `docs/PYTHON_BINDINGS.md`)
 
-## 7. README metadata renders correctly
+## 8. Metadata checks
 
-Verify the package README renders correctly on PyPI:
+- The classifiers in `crates/eggress-python/pyproject.toml` name every supported
+  Python version, the development status, and the free-threading status.
+- `readme` in `crates/eggress-python/pyproject.toml` points at a file that exists
+  and renders on PyPI.
 
 ```bash
-# Check the long description source
 python -c "
 import tomllib
 with open('crates/eggress-python/pyproject.toml', 'rb') as f:
     cfg = tomllib.load(f)
 print('readme:', cfg['project']['readme'])
+print('classifiers:', len(cfg['project']['classifiers']))
 "
 ```
 
-Confirm the `readme` path exists and is valid. If using a PyPI-rendered
-README, verify markdown syntax manually.
+## 9. Release notes
 
-## 8. Version bump in pyproject.toml
+Add the version's section to `CHANGELOG.md` before tagging: new features, bug
+fixes, behaviour changes, and any artifact-set change (for example a new wheel
+family). A release that changes defaults or ships a new artifact family is not
+ready without notes.
 
-Update the version in `crates/eggress-python/pyproject.toml`:
+## 10. What not to do
 
-```toml
-[project]
-version = "X.Y.Z"
-```
-
-The version is the single source of truth for the Python package. The native
-module reads `CARGO_PKG_VERSION` at build time.
-
-## 9. Changelog entry
-
-When `CHANGELOG.md` exists, add an entry for the release version covering:
-
-- New features
-- Bug fixes
-- Breaking changes
-- Deprecations
-
-## 10. TestPyPI dry run
-
-```bash
-cd crates/eggress-python
-maturin build --release --out ../../dist
-maturin upload --repository testpypi ../../dist/*
-```
-
-Test install from TestPyPI:
-
-```bash
-python3 -m venv .venv-testpypi
-source .venv-testpypi/bin/activate
-pip install --index-url https://test.pypi.org/simple --extra-index-url https://pypi.org/simple eggress==X.Y.Z
-python -c "import eggress; print(eggress.__version__)"
-python -m pytest python/tests -v
-deactivate
-rm -rf .venv-testpypi
-```
-
-## 11. Production PyPI manual approval
-
-Requires explicit human approval. No automated publish.
-
-```bash
-maturin upload dist/*
-```
-
-## 12. Tag and GitHub release
-
-```bash
-git tag vX.Y.Z
-git push origin vX.Y.Z
-```
-
-Create a GitHub release with:
-
-- Release notes summarizing changes
-- Wheel artifacts attached (from `dist/`)
-- Link to PyPI package page
-
-## Post-release verification
-
-```bash
-python3 -m venv .venv-prod-test
-source .venv-prod-test/bin/activate
-pip install eggress==X.Y.Z
-python -c "import eggress; print(eggress.__version__)"
-python -m pytest python/tests -v
-deactivate
-rm -rf .venv-prod-test
-```
+- **Do not upload manually.** `maturin upload` and `twine upload` bypass the
+  protected `pypi` environment and the OIDC trusted publisher. Publication is
+  automated and fires on a `v*` tag.
+- **There is no TestPyPI path.** The only `publish_target` option on
+  `workflow_dispatch` is `pypi`, so a manual dispatch is a real production
+  publication, not a rehearsal. Rehearse with the local gates above.
+- **Do not attach wheels to a GitHub Release.** PyPI owns the Python wheels;
+  `release-binaries.yml` owns the GitHub Release and attaches only the CLI
+  archives, checksums, and installers.
+- **Do not push a tag to test a workflow.** Tags are immutable release actions
+  for both publish workflows.

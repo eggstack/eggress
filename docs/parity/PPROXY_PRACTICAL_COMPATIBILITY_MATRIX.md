@@ -3,9 +3,10 @@
 This maintained matrix tracks Eggress against the frozen `pproxy==2.7.9`
 tag at commit `09d4752f17ed6787e1a073c93980eec019887ee3`. The required target
 is **at least full functional parity**: every capability below works the way
-pproxy's does, and the default `eggress`/`pproxy` build — the same feature set
-as the canonical release archives — compiles in ssh, quic/h3, pproxy-legacy
-(SSR framing), legacy-crypto and pproxy-daemon. Status vocabulary is defined
+pproxy's does, and the default `eggress`/`pproxy` build — the feature set the
+1.0.13 archives will carry, while the published `v1.0.12` archives predate it —
+compiles in ssh, quic/h3, pproxy-legacy (SSR framing), legacy-crypto and
+pproxy-daemon. Status vocabulary is defined
 in [`README.md`](README.md), and the machine-readable inventory is the
 canonical source for detailed evidence.
 

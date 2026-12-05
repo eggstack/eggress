@@ -458,8 +458,10 @@ Full checklists: `docs/CAPABILITIES.md`, `docs/OPERATIONS.md`,
 
 `eggress-cli` default `full` = `common`+`extended`+`operations`+`reverse`+
 `pproxy-compat`+`ssh`+`quic`+`pproxy-legacy`+`legacy-crypto`+`pproxy-daemon` —
-the parity build, matching the release archives. `eggress-embed` default `full`
-is the same set without `pproxy-daemon` (the facade has no daemon feature).
+the parity build; the 1.0.13 archives will carry it, while the published
+`v1.0.12` archives predate it — see `docs/INSTALLATION.md`.
+`eggress-embed` default `full` is the same set without `pproxy-daemon` (the
+facade has no daemon feature).
 `slim` is the reduced opt-out set: `common`+`extended`+`operations`+`reverse`+
 `pproxy-compat` for the CLI, plus `pproxy-legacy` for the embed facade, which
 has no separate SSR gate.

@@ -78,8 +78,17 @@ compatibility-claim changes (manifest plus matrix unchanged).
 
 `v1.0.12` was tagged and published 2026-10-08 (PyPI `eggress 1.0.12`,
 crates.io, GitHub Release with the five prebuilt CLI archives +
-installers). The workspace is at 1.0.12; the next version bump follows
-the lockstep procedure in `docs/release/RELEASE_PROCESS.md`.
+installers). The workspace has since moved on; see 1.0.13 below.
+
+### 1.0.13 — prepared, not yet published
+
+Rollup of everything since `v1.0.12`: the parity-by-default feature set
+(`ssh`, `quic`, `pproxy-legacy`, legacy crypto, and the CLI daemon), the
+macOS `pf` layout correction plus the pproxy UDP framing and SSR OTA-tagged
+address fixes, the additive relay idle timeout, the Python lifecycle
+concurrency fixes, and the free-threaded `cp314-cp314t` wheel with its
+GIL-disabled CI lane. The workspace version is `1.0.13`; no tag has been
+pushed and nothing is published. Release notes: `CHANGELOG.md`.
 
 ### Closed maintenance — security remediation (2026-11-16 audit)
 
@@ -469,7 +478,7 @@ two milestones. `Delivery M005` is **closed** ([status record](../plans/closure/
 `Delivery M006` is **conditionally closed** ([status record](../plans/closure/delivery/006-status.md)):
 the free-threaded wheel family, the exact-artifact validator, and the GIL-disabled
 hosted lane are done, while the release-path dry run cannot execute without a tag
-or a dispatch. Neither milestone authorizes a version bump, tag, or publication, and the published `v1.0.12` artifacts are unchanged:
+or a dispatch. Neither milestone authorizes a version bump, tag, or publication. A separate maintainer decision has since bumped the workspace to `1.0.13` without a tag — that version is prepared in-tree and unpublished, and the published `v1.0.12` artifacts are unchanged:
 
 - [`ADR-0007`](../plans/adrs/ADR-0007-python-free-threaded-support-boundary.md) —
   accepted: amends the delivery non-goal and fixes the artifact boundary.

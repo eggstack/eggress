@@ -28,7 +28,10 @@ pip install "eggress[cipher-api]"
   Python 3.15 is RC-qualified (newest available release candidate at the
   planning baseline); final-release wording lands once final 3.15 is tested.
   One `cp39-abi3` wheel per platform covers all of them — there is no
-  per-minor wheel matrix. Prebuilt wheels are published for Linux
+  per-minor wheel matrix. A free-threaded interpreter needs a separate
+  version-specific `cp314-cp314t` wheel (Linux x86_64 GNU, first shipped in
+  1.0.13); every other free-threaded platform installs from the sdist.
+  Prebuilt wheels are published for Linux
   x86_64/aarch64/armv7l (GNU `manylinux` + `musllinux_1_2`), macOS
   x86_64/arm64, and Windows x86_64/ARM64
   (see `.github/workflows/publish-python.yml` for the exact matrix).
@@ -129,11 +132,9 @@ pproxy 2.7.9 exposes. Reduced builds are a source/Cargo choice below
 default changed: they carry the earlier feature set, which is what `slim`
 selects today. Those archives do **not** include `ssh`, `quic`, legacy crypto,
 `pproxy-legacy` or `pproxy-daemon`, so downloading `v1.0.12` does not give you
-the parity build. Parity archives require a later release; until one is
-published, build from source (`cargo install eggress-cli --locked`) to get the
-parity default. A version string cannot distinguish the two — `1.0.12` is the
-version of both the published reduced archive and a parity build from this tree
-— so the next release must bump the version rather than reuse `v1.0.12`.
+the parity build. Parity archives arrive with `1.0.13`, which is prepared in
+this tree but not yet tagged or published; until it is, build from source
+(`cargo install eggress-cli --locked`) to get the parity default.
 
 ## Windows standalone install
 

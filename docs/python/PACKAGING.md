@@ -2,15 +2,20 @@
 
 ## Wheel build matrix
 
-Wheels are built for five targets using maturin:
+Wheels are built for ten targets using maturin, plus one free-threaded wheel:
 
-| Target | Platform | Architecture |
-|--------|----------|-------------|
-| `x86_64-unknown-linux-gnu` | Linux | x86_64 |
-| `aarch64-unknown-linux-gnu` | Linux | aarch64 |
-| `x86_64-apple-darwin` | macOS | x86_64 |
-| `aarch64-apple-darwin` | macOS | arm64 |
-| `x86_64-pc-windows-msvc` | Windows | x86_64 |
+| Platform | Architecture | libc | Wheel platform tag |
+|----------|-------------|------|--------------------|
+| Linux | x86_64 | GNU | `manylinux_2_17_x86_64` |
+| Linux | aarch64 | GNU | `manylinux_2_17_aarch64` |
+| Linux | armv7l | GNU | `manylinux_2_28_armv7l` |
+| Linux | x86_64 | musl | `musllinux_1_2_x86_64` |
+| Linux | aarch64 | musl | `musllinux_1_2_aarch64` |
+| Linux | armv7l | musl | `musllinux_1_2_armv7l` |
+| macOS | x86_64 | — | `macosx_10_12_x86_64` |
+| macOS | arm64 | — | `macosx_11_0_arm64` |
+| Windows | x86_64 | — | `win_amd64` |
+| Windows | ARM64 | — | `win_arm64` |
 
 Each target produces a platform-specific abi3 (`cp39-abi3`) wheel resolved by
 pip for the host platform. A GIL-disabled interpreter resolves none of them, so

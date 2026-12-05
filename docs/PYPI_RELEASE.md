@@ -10,6 +10,11 @@ Build, test, and publish the `eggress` Python package locally. Python
 publication is separate from crates.io and must not be coupled to the Rust
 release workflow.
 
+A complete release is eleven wheels plus an sdist, while one `maturin build`
+invocation produces exactly one wheel. Never `twine upload dist/*` from a
+manual build and treat the result as a release: the authoritative artifact set
+is produced and validated by the workflow.
+
 ## Packages
 
 | Package | Source | Purpose |
@@ -30,8 +35,13 @@ release workflow.
 rm -rf dist
 mkdir -p dist
 
-# Build the core wheel
+# Build the GIL wheel (cp39-abi3)
 (cd crates/eggress-python && maturin build --release --out ../../dist)
+
+# Build the free-threaded wheel (cp314-cp314t). Without --interpreter, maturin
+# silently emits another cp39-abi3 wheel from a 3.14t interpreter.
+(cd crates/eggress-python && maturin build --release --out ../../dist \
+  --interpreter /path/to/python3.14t)
 
 # Build source distribution
 (cd crates/eggress-python && maturin sdist --out ../../dist)

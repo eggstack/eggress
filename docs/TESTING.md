@@ -84,7 +84,7 @@ Use a focused Python module while iterating, for example:
 .venv/bin/python -m pytest tests/compat/test_pproxy_api_contract.py -q
 ```
 
-Routine hosted Python CI uses one Ubuntu/Python 3.12 smoke environment. Additional Python versions and operating systems are release or compatibility checks, not per-change gates.
+Routine hosted Python CI runs two path-scoped Ubuntu lanes: a Python 3.12 smoke and a Python `3.14t` lane that builds against the free-threaded interpreter and runs the suite with the GIL disabled. Additional Python versions and operating systems are release or compatibility checks, not per-change gates.
 
 ## Dependency and security checks
 

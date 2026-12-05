@@ -1,7 +1,6 @@
-# Platform Support Matrix (Phase 36)
+# Platform Support Matrix
 
-This matrix records per-platform feature availability for the parity release
-candidate. Every claim here must be backed by either a passing differential
+This matrix records per-platform feature availability for the 1.x parity line. Every claim here must be backed by either a passing differential
 test, a unit test, or an explicit `intentional_non_parity` rationale in the
 manifest.
 

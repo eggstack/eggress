@@ -1,0 +1,76 @@
+# Changelog
+
+All notable changes to this project are recorded here. The workspace version in
+`Cargo.toml` is authoritative; every artifact channel uses the same
+`vX.Y.Z` tag.
+
+## [1.0.13] — unreleased
+
+Prepared in-tree; not yet tagged or published. `v1.0.12` remains the current
+published release.
+
+### Changed
+
+- **Parity-by-default builds.** `eggress-cli` and `eggress-embed` default
+  features are now the `full` parity set: `ssh`, `quic`, `pproxy-legacy`
+  (SSR framing), `legacy-crypto`, and, for the CLI, `pproxy-daemon`. The
+  published `v1.0.12` archives predate this and carry the reduced set that
+  `slim` selects today.
+- **Python package classifier.** `Development Status` moves from `3 - Alpha`
+  to `5 - Production/Stable`; the free-threading classifier stays at
+  `2 - Beta` because only the Linux x86_64 wheel is proven.
+
+### Added
+
+- **Free-threaded CPython wheel.** A version-specific
+  `cp314-cp314t` wheel for Linux x86_64 GNU, built in the PyPA manylinux_2_28
+  image with an explicit interpreter. Other free-threaded targets install from
+  the source distribution. The release workflow now builds eleven wheels plus
+  the sdist, and a negative check asserts the `cp39-abi3` wheel does not
+  resolve on a 3.14t interpreter.
+- **GIL-disabled CI lane.** `python-test.yml` runs the full `python/tests` and
+  `tests/compat` suites on CPython 3.14t with `sys._is_gil_enabled()` asserted
+  `False`.
+- **Optional relay idle timeout.** An additive connection-wide no-progress
+  timeout in `eggress-relay`, opt-in and off by default; existing
+  `relay()`/`relay_with_options()` behaviour is unchanged.
+
+### Fixed
+
+- **Python lifecycle races.** Overlapping `shutdown()`/`status()`/second
+  `start()` calls no longer raise `RuntimeError: Already borrowed`;
+  `close()` interrupts a pending `read()` instead of waiting for the peer; a
+  blocked reader no longer stalls other Python threads.
+- **macOS `pf` original-destination recovery.** `DIOCNATLOOK` now uses the
+  84-byte `struct pfioc_natlook` layout with the correct
+  `sport`/`dport`/`af`/`proto`/`direction` offsets; ADR-0006 supersedes
+  ADR-0005's premise. The capability remains `platform_limited` because no
+  macOS runner executes it end to end.
+- **pproxy SOCKS5 UDP reply framing.** `standalone_pproxy_udp` and its SOCKS5
+  UDP upstream path reply with the bare payload, matching 2.7.9; RFC 1928
+  framing remains the behaviour of `socks5_udp_associate`.
+- **SSR OTA-tagged address types** in SSR framing.
+
+### Security
+
+- Removed the distrusted-root/webpki TLS exposure and cleared the TLS, QUIC,
+  and Tokio advisories in the default graph.
+- Optional SSH moved to `russh 0.65.2`.
+- Restored pproxy SOCKS4 full-credential semantics and enforced the UDP
+  private-egress policy after DNS resolution.
+- Canonicalized CIDR matching and added admin `Host`/`Origin` validation.
+- Hardened the updater and added the dependency advisory gate; corrected the
+  compatibility auth-reuse contract and redacted compat diagnostics.
+
+### Dependencies
+
+- `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620).
+- `eggup` 0.2.2 with `zip` 9, `url` 2.5.9, `wnaf` 0.14.1.
+
+### Notes
+
+- No tag, publication, or version-tag change accompanies this entry. Both
+  publish workflows fire on a `v*` tag; pushing one is a release action.
+- `cargo audit` reports two allowed warnings at this commit: `chrono`
+  unmaintained (tracked RUSTSEC-2026-0543) and `pin-project-lite` 0.2.17
+  yanked.

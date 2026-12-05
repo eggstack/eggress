@@ -4,7 +4,7 @@ Egress releases are operator-driven. GitHub Actions does not publish crates, pus
 
 Two tag-triggered release workflows run on every `v*` tag push:
 
-- `.github/workflows/publish-python.yml` builds the `eggress` wheel and sdist and publishes to PyPI through the protected `pypi` GitHub environment.
+- `.github/workflows/publish-python.yml` builds the `eggress` wheels — ten `cp39-abi3` families plus one free-threaded `cp314-cp314t` wheel — and the sdist, then publishes to PyPI through the protected `pypi` GitHub environment.
 - `.github/workflows/release-binaries.yml` builds the five canonical `eggress-cli` target archives, smoke-tests both executables, and creates/updates the GitHub Release with archives, SHA-256 sidecars, and installers.
 
 Pushing a version tag is therefore a deliberate release action, not bookkeeping. The binary workflow is a narrow, explicitly approved exception to the older "no automated GitHub Release/artifacts" rule (see below).
@@ -167,9 +167,9 @@ A `v*` tag push is a release action: it triggers both
 The Python workflow:
 
 1. Hard-fails unless the tag equals the workspace version (`v<version>` where `<version>` is `[workspace.package]` `version` in the root `Cargo.toml`).
-2. Builds ten `cp39-abi3` wheels (Linux x86_64/aarch64/armv7l GNU + musllinux x86_64/aarch64/armv7l, macOS x86_64/arm64, Windows x86_64/ARM64) plus one sdist, validated matrix-driven by `scripts/validate_release_artifacts.py`.
+2. Builds ten `cp39-abi3` wheels (Linux x86_64/aarch64/armv7l GNU + musllinux x86_64/aarch64/armv7l, macOS x86_64/arm64, Windows x86_64/ARM64), one version-specific free-threaded `cp314-cp314t` wheel (Linux x86_64 GNU), and one sdist, validated matrix-driven by `scripts/validate_release_artifacts.py`.
 3. Smoke-tests each artifact in a clean environment (`scripts/release_artifact_smoke.py`, which imports both `eggress` and the top-level `pproxy` namespace from the opt-in compat package): native per-platform smokes, musllinux execution smokes, QEMU ARMv7 execution smoke, exhaustive ordinary-CPython 3.9–3.15 compat smoke on Linux x86_64 (3.15 RC-qualified until final 3.15 is tested), and an sdist clean-install smoke.
-4. Publishes to PyPI through the protected `pypi` GitHub environment via OIDC trusted publishers. TestPyPI is available only through manual workflow dispatch with `publish_target=testpypi`.
+4. Publishes to PyPI through the protected `pypi` GitHub environment via OIDC trusted publishers. There is no TestPyPI path: the only `publish_target` option is `pypi`, so a manual dispatch is a real publication rather than a rehearsal.
 
 The binary workflow (approved automation for canonical CLI artifacts only):
 
@@ -193,7 +193,7 @@ curl -s https://pypi.org/pypi/eggress/<version>/json | python -m json.tool | hea
 gh release view v<version> --json assets --jq '.assets[].name'
 ```
 
-Do not push a production tag solely to test the workflows; use manual dispatch against TestPyPI (Python) or an existing tag input with fixture validation (binaries) where safe.
+Do not push a production tag solely to test the workflows. Neither dispatch is a rehearsal: the Python dispatch publishes to PyPI, and the binary dispatch validates an existing tag and can create or update that tag's GitHub Release. Rehearse with the local gates above.
 
 The release procedure must verify both outcomes: the Python workflow succeeded and PyPI exposes the tagged version, and the binary workflow succeeded and the GitHub Release exposes the tagged assets.
 

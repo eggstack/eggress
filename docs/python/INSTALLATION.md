@@ -35,17 +35,18 @@ pip install ../../dist/eggress-*.whl
 
 ## Supported platforms
 
-| Platform | Architecture | Wheel |
-|----------|-------------|-------|
-| Linux | x86_64 | Yes |
-| Linux | aarch64 | Yes |
-| macOS | x86_64 | Yes |
-| macOS | arm64 | Yes |
-| Windows | x86_64 | Yes |
+Prebuilt wheels are published for Linux x86_64/aarch64/armv7l (GNU + musllinux),
+macOS x86_64/arm64, and Windows x86_64/ARM64. Exact tags: [PACKAGING.md](PACKAGING.md).
 
 ## Python version
 
-Requires Python >= 3.9.
+Requires Python >= 3.9. Every GIL-enabled version from 3.9 to 3.15 resolves one
+`cp39-abi3` wheel per platform.
+
+Free-threaded CPython 3.14 additionally gets a version-specific
+`cp314-cp314t` wheel for Linux x86_64 GNU, first shipped in 1.0.13; earlier
+releases and every other free-threaded platform install from the source
+distribution.
 
 ## Import examples
 
