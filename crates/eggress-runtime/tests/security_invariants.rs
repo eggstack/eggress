@@ -33,22 +33,19 @@ fn redacted_uri_never_includes_credentials() {
         }],
     };
     let redacted = eggress_uri::RedactedUri::new(&spec);
-    let display = format!("{}", redacted);
+    let display = format!("{redacted}");
 
     assert!(
         !display.contains("admin"),
-        "redacted URI must not contain username, got: {}",
-        display
+        "redacted URI must not contain username, got: {display}"
     );
     assert!(
         !display.contains("supersecret123"),
-        "redacted URI must not contain password, got: {}",
-        display
+        "redacted URI must not contain password, got: {display}"
     );
     assert!(
         display.contains("****:****@"),
-        "redacted URI should contain masked credentials, got: {}",
-        display
+        "redacted URI should contain masked credentials, got: {display}"
     );
 }
 
@@ -214,8 +211,7 @@ fn http_connect_credentials_with_control_chars_rejected() {
         // The redacted display must never contain the raw username
         assert!(
             !display.contains(user),
-            "redacted URI must not contain raw username with control chars, got: {}",
-            display
+            "redacted URI must not contain raw username with control chars, got: {display}"
         );
     }
 
@@ -243,8 +239,7 @@ fn http_connect_credentials_with_control_chars_rejected() {
         let display = format!("{}", eggress_uri::RedactedUri::new(&spec));
         assert!(
             !display.contains(pass),
-            "redacted URI must not contain raw password with control chars, got: {}",
-            display
+            "redacted URI must not contain raw password with control chars, got: {display}"
         );
     }
 }
@@ -277,12 +272,11 @@ fn udp_dangerous_targets_rejected() {
                 if let std::net::IpAddr::V4(v4) = ip {
                     assert!(
                         v4.is_multicast() || v4.is_broadcast() || v4.is_unspecified(),
-                        "expected dangerous IPv4 address: {}",
-                        target_str
+                        "expected dangerous IPv4 address: {target_str}"
                     );
                 }
             }
-            _ => panic!("expected IP address for: {}", target_str),
+            _ => panic!("expected IP address for: {target_str}"),
         }
     }
 
@@ -295,12 +289,11 @@ fn udp_dangerous_targets_rejected() {
                 if let std::net::IpAddr::V4(v4) = ip {
                     assert!(
                         !v4.is_multicast() && !v4.is_broadcast() && !v4.is_unspecified(),
-                        "valid target should not be dangerous: {}",
-                        target_str
+                        "valid target should not be dangerous: {target_str}"
                     );
                 }
             }
-            _ => panic!("expected IP address for: {}", target_str),
+            _ => panic!("expected IP address for: {target_str}"),
         }
     }
 }
@@ -489,8 +482,7 @@ upstream_group = "main"
     let err_msg = format!("{}", result.unwrap_err());
     assert!(
         err_msg.contains("no UDP-capable upstreams"),
-        "Error should mention UDP capability: {}",
-        err_msg
+        "Error should mention UDP capability: {err_msg}"
     );
 }
 

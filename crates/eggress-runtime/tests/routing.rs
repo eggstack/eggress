@@ -49,7 +49,7 @@ fn listener_name_rule_matches_configured_listener() {
         eggress_routing::RouteDecision::Direct { rule } => {
             assert_eq!(rule.0.as_ref(), "listen-http");
         }
-        other => panic!("expected Direct, got {:?}", other),
+        other => panic!("expected Direct, got {other:?}"),
     }
 }
 
@@ -71,7 +71,7 @@ fn listener_name_rule_no_match_different_listener() {
         eggress_routing::RouteDecision::Reject { rule, .. } => {
             assert_eq!(rule.0.as_ref(), "default");
         }
-        other => panic!("expected Reject, got {:?}", other),
+        other => panic!("expected Reject, got {other:?}"),
     }
 }
 
@@ -94,7 +94,7 @@ fn source_cidr_rule_matches_real_peer_address() {
         eggress_routing::RouteDecision::Direct { rule } => {
             assert_eq!(rule.0.as_ref(), "internal-net");
         }
-        other => panic!("expected Direct, got {:?}", other),
+        other => panic!("expected Direct, got {other:?}"),
     }
 }
 
@@ -117,7 +117,7 @@ fn source_cidr_rule_no_match_external_address() {
         eggress_routing::RouteDecision::Reject { rule, .. } => {
             assert_eq!(rule.0.as_ref(), "default");
         }
-        other => panic!("expected Reject, got {:?}", other),
+        other => panic!("expected Reject, got {other:?}"),
     }
 }
 
@@ -225,10 +225,7 @@ fn direct_fallback_reason_preserved() {
                 eggress_routing::SelectionReason::DirectFallback
             );
         }
-        other => panic!(
-            "expected Direct with DirectFallback reason, got {:?}",
-            other
-        ),
+        other => panic!("expected Direct with DirectFallback reason, got {other:?}"),
     }
 }
 
@@ -257,6 +254,6 @@ fn rule_order_first_match_wins() {
         eggress_routing::RouteDecision::Direct { rule } => {
             assert_eq!(rule.0.as_ref(), "first");
         }
-        other => panic!("expected Direct from first rule, got {:?}", other),
+        other => panic!("expected Direct from first rule, got {other:?}"),
     }
 }

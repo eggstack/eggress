@@ -86,7 +86,7 @@ impl PyUriInfo {
 
     fn __repr__(&self) -> String {
         match &self.error {
-            Some(e) => format!("UriInfo(error='{}')", e),
+            Some(e) => format!("UriInfo(error='{e}')"),
             None => format!(
                 "UriInfo(scheme='{}', host='{}', port={}, tls={})",
                 self.scheme, self.host, self.port, self.tls
@@ -373,16 +373,16 @@ pub(crate) fn parse_toml_config(py: Python<'_>, toml_str: &str) -> PyResult<Py<P
             if let Some(ug) = r.get("upstream_group").and_then(|v| v.as_str()) {
                 rdict.set_item("upstream_group", ug)?;
             }
-            if r.get("direct").and_then(|v| v.as_bool()) == Some(true) {
+            if r.get("direct").and_then(toml::Value::as_bool) == Some(true) {
                 rdict.set_item("action", "direct")?;
             } else if let Some(reject) = r.get("reject").and_then(|v| v.as_str()) {
-                rdict.set_item("action", format!("reject({})", reject))?;
+                rdict.set_item("action", format!("reject({reject})"))?;
             } else if r.get("upstream_group").is_some() {
                 rdict.set_item("action", "upstream")?;
             }
             if r.get("match").is_some() {
                 rdict.set_item("has_match", true)?;
-            } else if r.get("any").and_then(|v| v.as_bool()) == Some(true) {
+            } else if r.get("any").and_then(toml::Value::as_bool) == Some(true) {
                 rdict.set_item("match_all", true)?;
             }
             rules_list.append(rdict)?;
@@ -916,7 +916,7 @@ pub(crate) fn translate_pproxy_uri(
     if !local_tail.is_empty() {
         let raw = local_tail
             .iter()
-            .map(|hop| hop.redacted_display())
+            .map(eggress_pproxy_compat::PproxyUri::redacted_display)
             .collect::<Vec<_>>()
             .join("__");
         remote_chains.push(eggress_pproxy_compat::PproxyChain {

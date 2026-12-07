@@ -288,8 +288,7 @@ default_target_port = 80
         metrics_snap.control_connections_accepted_total >= 1
             || metrics_snap.control_connections_rejected_total >= 1
             || metrics_snap.control_reconnects_total >= 1,
-        "expected some reverse metric activity: {:?}",
-        metrics_snap,
+        "expected some reverse metric activity: {metrics_snap:?}",
     );
 
     // Shutdown
@@ -326,8 +325,7 @@ external_bind = "127.0.0.1:0"
             result,
             eggress_runtime::supervisor::ReloadResult::Applied { .. }
         ),
-        "reload should succeed, got: {:?}",
-        result
+        "reload should succeed, got: {result:?}"
     );
 }
 
@@ -454,11 +452,10 @@ auth_password_env = "EGRESS_TEST_MISSING_VAR_98765"
     match result {
         Ok(_) => panic!("auth_password_env with unset var should fail at compile time"),
         Err(e) => {
-            let msg = format!("{}", e);
+            let msg = format!("{e}");
             assert!(
                 msg.contains("environment variable") && msg.contains("not set"),
-                "error should mention env var not set: {}",
-                msg
+                "error should mention env var not set: {msg}"
             );
         }
     }

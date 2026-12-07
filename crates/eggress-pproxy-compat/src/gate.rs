@@ -73,7 +73,7 @@ mod tests {
     use crate::args::PproxyArgs;
 
     fn parse(args: &[&str]) -> PproxyArgs {
-        let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let raw: Vec<String> = args.iter().map(std::string::ToString::to_string).collect();
         PproxyArgs::parse(&raw).expect("parser failed")
     }
 
@@ -82,7 +82,7 @@ mod tests {
         let args = parse(&["-l", "http://:8080", "-r", "socks5://proxy:1080"]);
         let output = crate::translate::translate_pproxy_args(&args).unwrap();
         let gate = evaluate(&args, &output);
-        assert!(gate.allows_start(), "unexpected blockers: {:?}", gate);
+        assert!(gate.allows_start(), "unexpected blockers: {gate:?}");
         assert!(gate.warnings.is_empty());
     }
 
@@ -120,7 +120,7 @@ mod tests {
         let args = parse(&["-l", "http://:8080", "--sys"]);
         let output = crate::translate::translate_pproxy_args(&args).unwrap();
         let gate = evaluate(&args, &output);
-        assert!(gate.allows_start(), "unexpected blockers: {:?}", gate);
+        assert!(gate.allows_start(), "unexpected blockers: {gate:?}");
     }
 
     #[test]
@@ -128,7 +128,7 @@ mod tests {
         let args = parse(&["-l", "http://:8080", "--auth", "3600"]);
         let output = crate::translate::translate_pproxy_args(&args).unwrap();
         let gate = evaluate(&args, &output);
-        assert!(gate.allows_start(), "unexpected blockers: {:?}", gate);
+        assert!(gate.allows_start(), "unexpected blockers: {gate:?}");
     }
 
     #[test]
@@ -150,7 +150,7 @@ mod tests {
         let args = parse(&["-l", "http://:8080", "-d"]);
         let output = crate::translate::translate_pproxy_args(&args).unwrap();
         let gate = evaluate(&args, &output);
-        assert!(gate.allows_start(), "unexpected blockers: {:?}", gate);
+        assert!(gate.allows_start(), "unexpected blockers: {gate:?}");
     }
 
     #[test]

@@ -1129,7 +1129,10 @@ mod tests {
             };
 
             if let Err(errors) = eggress_config::validate::validate_config(&config) {
-                let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+                let messages: Vec<String> = errors
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect();
                 panic!(
                     "scenario {} produced TOML that failed validation: {}\nTOML was:\n{toml}",
                     scenario.id,

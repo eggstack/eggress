@@ -153,19 +153,17 @@ pub(crate) fn build_intermediates(
             output = output.with_warning(
                 "scheduler",
                 format!(
-                    "pproxy scheduler '{}' is not recognized; using first-available",
-                    scheduler_value
+                    "pproxy scheduler '{scheduler_value}' is not recognized; using first-available"
                 ),
             );
         }
     }
     if let Some(interval) = args.alive.as_deref() {
-        health_interval = Some(format!("{}s", interval));
+        health_interval = Some(format!("{interval}s"));
         output = output.with_warning(
             "alive-check",
             format!(
-                "pproxy -a {} (alive check interval) maps to eggress health probes; configure 'health.interval' on each [[upstreams]] entry (e.g., interval = \"{}s\")",
-                interval, interval
+                "pproxy -a {interval} (alive check interval) maps to eggress health probes; configure 'health.interval' on each [[upstreams]] entry (e.g., interval = \"{interval}s\")"
             ),
         );
     }
@@ -188,7 +186,7 @@ pub(crate) fn build_intermediates(
             let pattern = inline_pproxy_pattern(block_value);
             if let Err(error) = crate::regex_compat::compile_block_pattern(&pattern) {
                 return Err(CompatError::ConfigValidation {
-                    message: format!("block regex is invalid: {}", error),
+                    message: format!("block regex is invalid: {error}"),
                 });
             }
             block_rules.push(pattern);
@@ -257,7 +255,7 @@ pub(crate) fn build_intermediates(
         // Reverse-mode listeners (bind/listen/backward/rebind) → reverse_servers
         if local.is_reverse_listener() {
             let bind = local.bind_display();
-            let server_id = format!("pproxy-reverse-server-{}", idx);
+            let server_id = format!("pproxy-reverse-server-{idx}");
             reverse_servers.push(ReverseServerToml {
                 id: server_id,
                 control_bind: bind.clone(),
@@ -271,8 +269,7 @@ pub(crate) fn build_intermediates(
                 output = output.with_warning(
                     "credential-in-toml",
                     format!(
-                        "Reverse server 'pproxy-reverse-server-{}' has plaintext credentials in generated TOML",
-                        idx
+                        "Reverse server 'pproxy-reverse-server-{idx}' has plaintext credentials in generated TOML"
                     ),
                 );
             }
@@ -364,7 +361,7 @@ pub(crate) fn build_intermediates(
                 other => {
                     output = output.with_unsupported(
                         "scheme",
-                        format!("unknown scheme '{}' in listener URI", other),
+                        format!("unknown scheme '{other}' in listener URI"),
                     );
                     reject_listener = true;
                 }
@@ -409,7 +406,7 @@ pub(crate) fn build_intermediates(
             continue;
         }
 
-        let listener_name = format!("pproxy-local-{}", idx);
+        let listener_name = format!("pproxy-local-{idx}");
         let bind = local.bind_display();
         let is_h2_listener = protocols.len() == 1 && protocols[0] == "h2";
         let is_h3_listener = protocols.len() == 1 && protocols[0] == "h3";
@@ -495,8 +492,7 @@ pub(crate) fn build_intermediates(
                     output = output.with_warning(
                         "credential-in-toml",
                         format!(
-                            "Listener '{}' has plaintext credentials in generated TOML",
-                            listener_name
+                            "Listener '{listener_name}' has plaintext credentials in generated TOML"
                         ),
                     );
                 }
@@ -518,8 +514,7 @@ pub(crate) fn build_intermediates(
                 output = output.with_unsupported(
                     "trojan-tls-config",
                     format!(
-                        "Trojan listener '{}': TLS is required; provide --ssl CERT,KEY with the pproxy compatibility command",
-                        listener_name
+                        "Trojan listener '{listener_name}': TLS is required; provide --ssl CERT,KEY with the pproxy compatibility command"
                     ),
                 );
             }
@@ -530,8 +525,7 @@ pub(crate) fn build_intermediates(
                 output = output.with_warning(
                     "credential-in-toml",
                     format!(
-                        "Listener '{}' has plaintext credentials in generated TOML",
-                        listener_name
+                        "Listener '{listener_name}' has plaintext credentials in generated TOML"
                     ),
                 );
             } else {
@@ -553,8 +547,7 @@ pub(crate) fn build_intermediates(
                 output = output.with_warning(
                     "credential-in-toml",
                     format!(
-                        "Listener '{}' has plaintext credentials in generated TOML",
-                        listener_name
+                        "Listener '{listener_name}' has plaintext credentials in generated TOML"
                     ),
                 );
             }
@@ -585,10 +578,7 @@ pub(crate) fn build_intermediates(
         if remote_chains.is_empty() && udp_remotes.is_empty() {
             output = output.with_warning(
                 "direct-mode",
-                format!(
-                    "Listener '{}' has no upstream; traffic will be direct",
-                    listener_name
-                ),
+                format!("Listener '{listener_name}' has no upstream; traffic will be direct"),
             );
         }
     }
@@ -710,7 +700,7 @@ pub(crate) fn build_intermediates(
                 );
             }
             let server_addr = remote.endpoint_display();
-            let client_id = format!("pproxy-reverse-client-{}", idx);
+            let client_id = format!("pproxy-reverse-client-{idx}");
             reverse_clients.push(ReverseClientToml {
                 id: client_id,
                 server_addr,
@@ -733,8 +723,7 @@ pub(crate) fn build_intermediates(
                 output = output.with_warning(
                         "credential-in-toml",
                         format!(
-                            "Reverse client 'pproxy-reverse-client-{}' has plaintext credentials in generated TOML",
-                            idx
+                            "Reverse client 'pproxy-reverse-client-{idx}' has plaintext credentials in generated TOML"
                         ),
                     );
             }
@@ -806,7 +795,7 @@ pub(crate) fn build_intermediates(
                 other => {
                     output = output.with_unsupported(
                         "scheme",
-                        format!("unknown scheme '{}' in upstream URI", other),
+                        format!("unknown scheme '{other}' in upstream URI"),
                     );
                     hop_unsupported = true;
                 }
@@ -818,7 +807,7 @@ pub(crate) fn build_intermediates(
 
         // Build the upstream URI for the chain
         let config_uri = build_chain_config_uri(chain);
-        let upstream_id = format!("pproxy-upstream-{}", idx);
+        let upstream_id = format!("pproxy-upstream-{idx}");
 
         upstreams.push(UpstreamToml {
             id: upstream_id.clone(),
@@ -924,13 +913,13 @@ pub(crate) fn build_intermediates(
                 other => {
                     output = output.with_unsupported(
                         "scheme",
-                        format!("unknown scheme '{}' in UDP upstream URI", other),
+                        format!("unknown scheme '{other}' in UDP upstream URI"),
                     );
                 }
             }
             continue;
         }
-        let upstream_id = format!("pproxy-udp-upstream-{}", idx);
+        let upstream_id = format!("pproxy-udp-upstream-{idx}");
         let config_uri = build_chain_config_uri(&remote_chain);
 
         upstreams.push(UpstreamToml {
@@ -1131,7 +1120,7 @@ pub(crate) fn build_intermediates(
         let mut all_rules = Vec::new();
         for (idx, pattern) in block_rules.iter().enumerate() {
             all_rules.push(RuleToml {
-                id: format!("pproxy-block-{}-pattern={}", idx, pattern),
+                id: format!("pproxy-block-{idx}-pattern={pattern}"),
                 any: false,
                 upstream_group: String::new(),
                 direct: None,
@@ -1173,12 +1162,12 @@ pub(crate) fn parse_udp_listen_addr(addr: &str) -> String {
     if addr.is_empty() || addr == ":" {
         "0.0.0.0:0".to_string()
     } else if addr.starts_with(':') {
-        format!("0.0.0.0{}", addr)
+        format!("0.0.0.0{addr}")
     } else if addr.contains(':') {
         addr.to_string()
     } else {
         // Just a port number
-        format!("0.0.0.0:{}", addr)
+        format!("0.0.0.0:{addr}")
     }
 }
 
@@ -1190,7 +1179,7 @@ pub(crate) fn percent_encode(s: &str) -> String {
                 result.push(b as char);
             }
             _ => {
-                result.push_str(&format!("%{:02X}", b));
+                result.push_str(&format!("%{b:02X}"));
             }
         }
     }
@@ -1326,8 +1315,5 @@ pub(crate) fn build_config_uri(remote: &PproxyUri) -> String {
         .as_deref()
         .map(|v| format!("@{v}"))
         .unwrap_or_default();
-    format!(
-        "{}://{}{}{}{}{}{}",
-        scheme, cred_str, endpoint, plugin_str, rule_str, bind, auth_str
-    )
+    format!("{scheme}://{cred_str}{endpoint}{plugin_str}{rule_str}{bind}{auth_str}")
 }

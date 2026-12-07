@@ -67,7 +67,7 @@ async fn start_udp_echo() -> std::net::SocketAddr {
 #[cfg(unix)]
 fn count_fds() -> usize {
     std::fs::read_dir("/proc/self/fd")
-        .map(|dir| dir.count())
+        .map(std::iter::Iterator::count)
         .unwrap_or(0)
 }
 

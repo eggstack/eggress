@@ -20,7 +20,7 @@ pub async fn run_shadowsocks_server(
         let password = Zeroizing::new(password.to_string());
         tokio::spawn(async move {
             if let Err(e) = handle_client(stream, password, method).await {
-                eprintln!("client error: {}", e);
+                eprintln!("client error: {e}");
             }
         });
     }

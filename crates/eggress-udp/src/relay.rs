@@ -1979,8 +1979,7 @@ mod tests {
                 cap,
                 crate::udp_capability::UdpRelayCapability::SupportedShadowsocks { .. }
             ),
-            "expected SupportedShadowsocks, got {:?}",
-            cap
+            "expected SupportedShadowsocks, got {cap:?}"
         );
 
         // Create upstream with the proper chain

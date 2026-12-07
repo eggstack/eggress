@@ -75,7 +75,7 @@ pub(crate) fn validate_rules(
         .unwrap_or_default();
 
     for (i, rule) in rules.iter().enumerate() {
-        let path = format!("rules[{}]", i);
+        let path = format!("rules[{i}]");
 
         let matcher_count = [
             rule.host_exact.is_some(),
@@ -101,7 +101,7 @@ pub(crate) fn validate_rules(
                 if regex::Regex::new(host_regex).is_err() {
                     errors.push(ConfigError::validation(
                         &path,
-                        &format!("invalid host regex: {}", host_regex),
+                        &format!("invalid host regex: {host_regex}"),
                     ));
                 }
             }
@@ -110,7 +110,7 @@ pub(crate) fn validate_rules(
                 if regex::Regex::new(port_regex).is_err() {
                     errors.push(ConfigError::validation(
                         &path,
-                        &format!("invalid destination port regex: {}", port_regex),
+                        &format!("invalid destination port regex: {port_regex}"),
                     ));
                 }
             }
@@ -144,10 +144,7 @@ pub(crate) fn validate_rules(
             if !group_ids.contains(upstream_group.as_str()) {
                 errors.push(ConfigError::validation(
                     &path,
-                    &format!(
-                        "action references unknown upstream group: {}",
-                        upstream_group
-                    ),
+                    &format!("action references unknown upstream group: {upstream_group}"),
                 ));
             }
         }
@@ -156,7 +153,7 @@ pub(crate) fn validate_rules(
             if !VALID_REJECT_REASONS.contains(&reject.as_str()) {
                 errors.push(ConfigError::validation(
                     &path,
-                    &format!("unknown reject reason: {}", reject),
+                    &format!("unknown reject reason: {reject}"),
                 ));
             }
         }
@@ -172,10 +169,7 @@ pub(crate) fn validate_match_expr(
     if depth >= MAX_MATCH_EXPR_DEPTH {
         errors.push(ConfigError::validation(
             path,
-            &format!(
-                "expression exceeds maximum depth ({})",
-                MAX_MATCH_EXPR_DEPTH
-            ),
+            &format!("expression exceeds maximum depth ({MAX_MATCH_EXPR_DEPTH})"),
         ));
         return;
     }
@@ -186,88 +180,83 @@ pub(crate) fn validate_match_expr(
             let has_not = composite.not.is_some();
             if !has_all && !has_any && !has_not {
                 errors.push(ConfigError::validation(
-                    &format!("{}.match", path),
+                    &format!("{path}.match"),
                     "composite must have exactly one of: all, any_of, not",
                 ));
             }
             if let Some(ref all) = composite.all {
                 if all.is_empty() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.match.all", path),
+                        &format!("{path}.match.all"),
                         "must not be empty",
                     ));
                 }
                 for (j, item) in all.iter().enumerate() {
-                    validate_match_expr(
-                        item,
-                        &format!("{}.match.all[{}]", path, j),
-                        errors,
-                        depth + 1,
-                    );
+                    validate_match_expr(item, &format!("{path}.match.all[{j}]"), errors, depth + 1);
                 }
             }
             if let Some(ref any_of) = composite.any_of {
                 if any_of.is_empty() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.match.any_of", path),
+                        &format!("{path}.match.any_of"),
                         "must not be empty",
                     ));
                 }
                 for (j, item) in any_of.iter().enumerate() {
                     validate_match_expr(
                         item,
-                        &format!("{}.match.any_of[{}]", path, j),
+                        &format!("{path}.match.any_of[{j}]"),
                         errors,
                         depth + 1,
                     );
                 }
             }
             if let Some(ref not) = composite.not {
-                validate_match_expr(not, &format!("{}.match.not", path), errors, depth + 1);
+                validate_match_expr(not, &format!("{path}.match.not"), errors, depth + 1);
             }
         }
         crate::model::MatchExprConfig::Leaf(leaf) => {
             if let Some(ref regex_str) = leaf.host_regex {
                 if regex::Regex::new(regex_str).is_err() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.host_regex", path),
-                        &format!("invalid regex: {}", regex_str),
+                        &format!("{path}.host_regex"),
+                        &format!("invalid regex: {regex_str}"),
                     ));
                 }
             }
             if let Some(ref regex_str) = leaf.destination_port_regex {
                 if regex::Regex::new(regex_str).is_err() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.destination_port_regex", path),
-                        &format!("invalid regex: {}", regex_str),
+                        &format!("{path}.destination_port_regex"),
+                        &format!("invalid regex: {regex_str}"),
                     ));
                 }
             }
             if let Some(ref cidr) = leaf.destination_cidr {
                 if cidr.parse::<ipnet::IpNet>().is_err() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.destination_cidr", path),
-                        &format!("invalid CIDR: {}", cidr),
+                        &format!("{path}.destination_cidr"),
+                        &format!("invalid CIDR: {cidr}"),
                     ));
                 }
             }
             if let Some(ref cidr) = leaf.source_cidr {
                 if cidr.parse::<ipnet::IpNet>().is_err() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.source_cidr", path),
-                        &format!("invalid CIDR: {}", cidr),
+                        &format!("{path}.source_cidr"),
+                        &format!("invalid CIDR: {cidr}"),
                     ));
                 }
             }
             if let Some(ref range) = leaf.destination_port_range {
                 if range.len() != 2 {
                     errors.push(ConfigError::validation(
-                        &format!("{}.destination_port_range", path),
+                        &format!("{path}.destination_port_range"),
                         "must have exactly 2 elements [start, end]",
                     ));
                 } else if range[0] > range[1] {
                     errors.push(ConfigError::validation(
-                        &format!("{}.destination_port_range", path),
+                        &format!("{path}.destination_port_range"),
                         &format!("start ({}) must be <= end ({})", range[0], range[1]),
                     ));
                 }
@@ -275,7 +264,7 @@ pub(crate) fn validate_match_expr(
             if let Some(ref ports) = leaf.destination_port_set {
                 if ports.is_empty() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.destination_port_set", path),
+                        &format!("{path}.destination_port_set"),
                         "must not be empty",
                     ));
                 }
@@ -283,8 +272,8 @@ pub(crate) fn validate_match_expr(
             if let Some(ref proto) = leaf.protocol {
                 if !VALID_PROTOCOLS.contains(&proto.as_str()) && proto != "httponly" {
                     errors.push(ConfigError::validation(
-                        &format!("{}.protocol", path),
-                        &format!("unknown protocol: {}", proto),
+                        &format!("{path}.protocol"),
+                        &format!("unknown protocol: {proto}"),
                     ));
                 }
             }

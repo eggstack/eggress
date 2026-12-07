@@ -47,7 +47,7 @@ impl FromStr for TestStatus {
             "skipped_missing_gate" => Ok(Self::SkippedMissingGate),
             "skipped_missing_tool" => Ok(Self::SkippedMissingTool),
             "not_run" => Ok(Self::NotRun),
-            other => Err(format!("unknown test status: \"{}\"", other)),
+            other => Err(format!("unknown test status: \"{other}\"")),
         }
     }
 }
@@ -151,7 +151,7 @@ impl ParityReport {
         if !self.feature_gates.is_empty() {
             md.push_str("\n## Feature Gates\n\n");
             for gate in &self.feature_gates {
-                md.push_str(&format!("- `{}`\n", gate));
+                md.push_str(&format!("- `{gate}`\n"));
             }
         }
 

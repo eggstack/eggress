@@ -195,8 +195,7 @@ pub async fn trojan_accept(
         }
         other => {
             return Err(TrojanError::Protocol(format!(
-                "unsupported ATYP: {:#04x}",
-                other
+                "unsupported ATYP: {other:#04x}"
             )));
         }
     };
@@ -742,7 +741,7 @@ mod tests {
         let result = trojan_accept(stream, password).await;
         match result {
             Err(TrojanError::Protocol(msg)) => {
-                assert!(msg.contains("unsupported ATYP"), "unexpected: {}", msg);
+                assert!(msg.contains("unsupported ATYP"), "unexpected: {msg}");
             }
             other => panic!("expected Protocol error, got {:?}", other.err()),
         }
@@ -765,7 +764,7 @@ mod tests {
         let result = trojan_accept(stream, password).await;
         match result {
             Err(TrojanError::Protocol(msg)) => {
-                assert!(msg.contains("unsupported command"), "unexpected: {}", msg);
+                assert!(msg.contains("unsupported command"), "unexpected: {msg}");
             }
             other => panic!("expected Protocol error, got {:?}", other.err()),
         }
@@ -946,8 +945,7 @@ mod tests {
             Err(TrojanError::Protocol(msg)) => {
                 assert!(
                     msg.contains("missing trailing CRLF") || msg.contains("unsupported"),
-                    "unexpected protocol error: {}",
-                    msg
+                    "unexpected protocol error: {msg}"
                 );
             }
             Ok(_) => {
@@ -981,8 +979,7 @@ mod tests {
             Err(TrojanError::Protocol(msg)) => {
                 assert!(
                     msg.contains("UTF-8") || msg.contains("invalid domain"),
-                    "expected UTF-8 or domain error, got: {}",
-                    msg
+                    "expected UTF-8 or domain error, got: {msg}"
                 );
             }
             other => panic!(
@@ -1091,8 +1088,7 @@ mod tests {
             Err(TrojanError::Protocol(msg)) => {
                 assert!(
                     msg.contains("empty domain"),
-                    "expected empty domain error, got: {}",
-                    msg
+                    "expected empty domain error, got: {msg}"
                 );
             }
             other => panic!(

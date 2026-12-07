@@ -431,12 +431,12 @@ impl EggressHandle {
             .state
             .listener_addrs
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let admin = self
             .state
             .admin_local_addr
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let snap = self.state.snapshot.load();
         let listeners: Vec<ListenerAddress> = snap
             .listeners
@@ -460,7 +460,7 @@ impl EggressHandle {
             .state
             .listener_addrs
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         let listeners: Vec<ListenerStatus> = snap
             .listeners

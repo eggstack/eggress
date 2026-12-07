@@ -341,7 +341,7 @@ where
             }
             *accepted_user_for_callback
                 .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some(user);
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(user);
             Ok(response)
         },
     )
@@ -350,7 +350,7 @@ where
 
     let user = accepted_user
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     Ok((
         WebSocketStreamAdapter::new(ws_stream, max_message_size).into_boxed(),
@@ -470,7 +470,7 @@ mod tests {
             bs.shutdown().await.unwrap();
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, mut stream) = ws_stream.split();
@@ -503,7 +503,7 @@ mod tests {
             assert!(result.is_err());
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, _stream) = ws_stream.split();
@@ -528,7 +528,7 @@ mod tests {
             assert!(result.is_err());
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, _stream) = ws_stream.split();
@@ -552,7 +552,7 @@ mod tests {
             assert_eq!(&buf, b"after-ping");
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, mut stream) = ws_stream.split();
@@ -595,7 +595,7 @@ mod tests {
             assert_eq!(&buf, b"data");
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, _stream) = ws_stream.split();
@@ -634,7 +634,7 @@ mod tests {
             assert_eq!(&buf3, b"done");
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, _stream) = ws_stream.split();
@@ -669,7 +669,7 @@ mod tests {
             assert_eq!(&buf, b"config");
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, _stream) = ws_stream.split();
@@ -699,7 +699,7 @@ mod tests {
             bs.shutdown().await.unwrap();
         });
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{}", server_addr))
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
             .await
             .unwrap();
         let (mut sink, mut stream) = ws_stream.split();
@@ -773,7 +773,7 @@ mod tests {
 
         let client = WebSocketTunnelClient::with_default_config();
         let mut bs = client
-            .connect(&format!("ws://{}", server_addr))
+            .connect(&format!("ws://{server_addr}"))
             .await
             .unwrap();
         bs.write_all(b"hello").await.unwrap();
@@ -803,7 +803,7 @@ mod tests {
 
         let client = WebSocketTunnelClient::with_default_config();
         let mut bs = client
-            .connect_over_stream(&format!("ws://{}", server_addr), tcp_stream)
+            .connect_over_stream(&format!("ws://{server_addr}"), tcp_stream)
             .await
             .unwrap();
         bs.write_all(b"hello stream").await.unwrap();

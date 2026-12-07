@@ -232,7 +232,7 @@ mod tests {
         assert!(result.is_err());
         match result.unwrap_err() {
             DispatchError::NoMatch => {}
-            e => panic!("expected NoMatch, got {:?}", e),
+            e => panic!("expected NoMatch, got {e:?}"),
         }
         jh.await.unwrap();
     }

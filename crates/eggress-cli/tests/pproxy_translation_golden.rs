@@ -36,7 +36,7 @@ fn extract_warnings(stderr: &str) -> Vec<String> {
         .filter_map(|line| {
             line.trim()
                 .strip_prefix("warning: ")
-                .map(|rest| rest.to_string())
+                .map(std::string::ToString::to_string)
         })
         .collect()
 }
@@ -89,9 +89,7 @@ fn run_golden_test(fixture_name: &str) {
     assert_eq!(
         actual_warnings.len(),
         expected_warnings.len(),
-        "[{id}] warning count mismatch: got {:?}, expected {:?}\nstderr: {stderr}",
-        actual_warnings,
-        expected_warnings
+        "[{id}] warning count mismatch: got {actual_warnings:?}, expected {expected_warnings:?}\nstderr: {stderr}"
     );
     for (i, (actual, expected)) in actual_warnings
         .iter()

@@ -205,7 +205,7 @@ pub fn validate_uri_corpus(path: &Path) -> Result<usize, CorpusValidationError> 
         // When has_credentials is true, expected_redacted_display must contain ****
         let has_creds = case
             .get("has_credentials")
-            .and_then(|v| v.as_bool())
+            .and_then(toml::Value::as_bool)
             .unwrap_or(false);
         if has_creds {
             let display = case
@@ -260,10 +260,10 @@ pub fn validate_cli_cases(workspace_root: &Path) -> Result<usize, CorpusValidati
             path: path_str.clone(),
             error: e,
         })?
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "toml"))
         .collect();
-    entries.sort_by_key(|e| e.path());
+    entries.sort_by_key(std::fs::DirEntry::path);
 
     if entries.is_empty() {
         return Err(CorpusValidationError::Empty { path: path_str });
@@ -304,7 +304,7 @@ pub fn validate_cli_cases(workspace_root: &Path) -> Result<usize, CorpusValidati
         // Verify expected_exit_code is an integer
         if value
             .get("expected_exit_code")
-            .and_then(|v| v.as_integer())
+            .and_then(toml::Value::as_integer)
             .is_none()
         {
             return Err(CorpusValidationError::MissingField {

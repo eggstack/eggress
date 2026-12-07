@@ -69,7 +69,7 @@ impl MetricsRegistry {
         *self
             .bridged_shadowsocks_metrics
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some((metrics, snapshot));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((metrics, snapshot));
     }
 
     /// Promote bridged [`ShadowsocksMetrics`] counters into exposition mirrors.
@@ -77,7 +77,7 @@ impl MetricsRegistry {
         if let Some((metrics, prev)) = self
             .bridged_shadowsocks_metrics
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
         {
             self.ss_tcp_sessions_active.set(

@@ -19,18 +19,18 @@ pub(crate) fn compile_reverse_servers(
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let path = format!("reverse_servers[{}]", i);
+            let path = format!("reverse_servers[{i}]");
 
             let control_bind: std::net::SocketAddr = s.control_bind.parse().map_err(|_| {
                 ConfigError::validation(
-                    &format!("{}.control_bind", path),
+                    &format!("{path}.control_bind"),
                     &format!("invalid socket address: {}", s.control_bind),
                 )
             })?;
 
             let external_bind: std::net::SocketAddr = s.external_bind.parse().map_err(|_| {
                 ConfigError::validation(
-                    &format!("{}.external_bind", path),
+                    &format!("{path}.external_bind"),
                     &format!("invalid socket address: {}", s.external_bind),
                 )
             })?;
@@ -56,13 +56,13 @@ pub(crate) fn compile_reverse_servers(
                 .map(|h| validate_duration(h).map(|d| d.as_millis() as u64))
                 .transpose()
                 .map_err(|e| {
-                    ConfigError::validation(&format!("{}.heartbeat_interval", path), &e.to_string())
+                    ConfigError::validation(&format!("{path}.heartbeat_interval"), &e.to_string())
                 })?
                 .unwrap_or(300_000);
 
             if s.pproxy_compat && s.tls.is_some() {
                 return Err(ConfigError::validation(
-                    &format!("{}.tls", path),
+                    &format!("{path}.tls"),
                     "reverse TLS is not supported with pproxy_compat (wire must remain byte-compatible plaintext)",
                 ));
             }
@@ -98,20 +98,20 @@ pub(crate) fn compile_reverse_server_tls(
     };
     if tls.require_client_cert && tls.client_ca.is_none() {
         return Err(ConfigError::validation(
-            &format!("{}.tls", path),
+            &format!("{path}.tls"),
             "reverse server mTLS requires client_ca when require_client_cert is set",
         ));
     }
     let cert_pem = std::fs::read(&tls.cert).map_err(|e| {
         ConfigError::validation(
-            &format!("{}.tls.cert", path),
-            &format!("failed to read cert file: {}", e),
+            &format!("{path}.tls.cert"),
+            &format!("failed to read cert file: {e}"),
         )
     })?;
     let key_pem = std::fs::read(&tls.key).map_err(|e| {
         ConfigError::validation(
-            &format!("{}.tls.key", path),
-            &format!("failed to read key file: {}", e),
+            &format!("{path}.tls.key"),
+            &format!("failed to read key file: {e}"),
         )
     })?;
     let client_ca_pem = tls
@@ -120,8 +120,8 @@ pub(crate) fn compile_reverse_server_tls(
         .map(|p| {
             std::fs::read(p).map_err(|e| {
                 ConfigError::validation(
-                    &format!("{}.tls.client_ca", path),
-                    &format!("failed to read client CA file: {}", e),
+                    &format!("{path}.tls.client_ca"),
+                    &format!("failed to read client CA file: {e}"),
                 )
             })
         })
@@ -139,10 +139,7 @@ pub(crate) fn compile_reverse_server_tls(
             builder = builder.map(|b| b.with_require_client_cert(true));
         }
         builder.map_err(|e| {
-            ConfigError::validation(
-                &format!("{}.tls", path),
-                &format!("invalid TLS config: {}", e),
-            )
+            ConfigError::validation(&format!("{path}.tls"), &format!("invalid TLS config: {e}"))
         })?;
     }
     Ok(Some(CompiledReverseServerTls {
@@ -165,11 +162,11 @@ pub(crate) fn compile_reverse_clients(
         .iter()
         .enumerate()
         .map(|(i, c)| {
-            let path = format!("reverse_clients[{}]", i);
+            let path = format!("reverse_clients[{i}]");
 
             let server_addr: std::net::SocketAddr = c.server_addr.parse().map_err(|_| {
                 ConfigError::validation(
-                    &format!("{}.server_addr", path),
+                    &format!("{path}.server_addr"),
                     &format!("invalid socket address: {}", c.server_addr),
                 )
             })?;
@@ -180,7 +177,7 @@ pub(crate) fn compile_reverse_clients(
                 .transpose()
                 .map_err(|error| {
                     ConfigError::validation(
-                        &format!("{}.server_uri", path),
+                        &format!("{path}.server_uri"),
                         &format!("invalid backward chain: {error}"),
                     )
                 })?;
@@ -197,7 +194,7 @@ pub(crate) fn compile_reverse_clients(
                 .map(|d| validate_duration(d).map(|dur| dur.as_millis() as u64))
                 .transpose()
                 .map_err(|e| {
-                    ConfigError::validation(&format!("{}.reconnect_initial", path), &e.to_string())
+                    ConfigError::validation(&format!("{path}.reconnect_initial"), &e.to_string())
                 })?
                 .unwrap_or(1_000);
 
@@ -207,7 +204,7 @@ pub(crate) fn compile_reverse_clients(
                 .map(|d| validate_duration(d).map(|dur| dur.as_millis() as u64))
                 .transpose()
                 .map_err(|e| {
-                    ConfigError::validation(&format!("{}.reconnect_max", path), &e.to_string())
+                    ConfigError::validation(&format!("{path}.reconnect_max"), &e.to_string())
                 })?
                 .unwrap_or(30_000);
 
@@ -217,7 +214,7 @@ pub(crate) fn compile_reverse_clients(
                 .map(|d| validate_duration(d).map(|dur| dur.as_millis() as u64))
                 .transpose()
                 .map_err(|e| {
-                    ConfigError::validation(&format!("{}.heartbeat_interval", path), &e.to_string())
+                    ConfigError::validation(&format!("{path}.heartbeat_interval"), &e.to_string())
                 })?
                 .unwrap_or(60_000);
 
@@ -232,7 +229,7 @@ pub(crate) fn compile_reverse_clients(
 
             if c.pproxy_compat && c.tls.is_some() {
                 return Err(ConfigError::validation(
-                    &format!("{}.tls", path),
+                    &format!("{path}.tls"),
                     "reverse TLS is not supported with pproxy_compat (wire must remain byte-compatible plaintext)",
                 ));
             }
@@ -272,7 +269,7 @@ pub(crate) fn compile_reverse_client_tls(
     };
     if tls.server_name.is_empty() {
         return Err(ConfigError::validation(
-            &format!("{}.tls.server_name", path),
+            &format!("{path}.tls.server_name"),
             "reverse client TLS requires a server_name for SNI/verification",
         ));
     }
@@ -280,14 +277,14 @@ pub(crate) fn compile_reverse_client_tls(
     {
         let _ = rustls::pki_types::ServerName::try_from(tls.server_name.clone()).map_err(|_| {
             ConfigError::validation(
-                &format!("{}.tls.server_name", path),
+                &format!("{path}.tls.server_name"),
                 &format!("invalid server_name '{}'", tls.server_name),
             )
         })?;
     }
     if tls.client_cert.is_some() != tls.client_key.is_some() {
         return Err(ConfigError::validation(
-            &format!("{}.tls", path),
+            &format!("{path}.tls"),
             "reverse client mTLS requires both client_cert and client_key",
         ));
     }
@@ -297,8 +294,8 @@ pub(crate) fn compile_reverse_client_tls(
         .map(|p| {
             std::fs::read(p).map_err(|e| {
                 ConfigError::validation(
-                    &format!("{}.tls.ca", path),
-                    &format!("failed to read CA file: {}", e),
+                    &format!("{path}.tls.ca"),
+                    &format!("failed to read CA file: {e}"),
                 )
             })
         })
@@ -309,8 +306,8 @@ pub(crate) fn compile_reverse_client_tls(
         .map(|p| {
             std::fs::read(p).map_err(|e| {
                 ConfigError::validation(
-                    &format!("{}.tls.client_cert", path),
-                    &format!("failed to read client cert file: {}", e),
+                    &format!("{path}.tls.client_cert"),
+                    &format!("failed to read client cert file: {e}"),
                 )
             })
         })
@@ -321,8 +318,8 @@ pub(crate) fn compile_reverse_client_tls(
         .map(|p| {
             std::fs::read(p).map_err(|e| {
                 ConfigError::validation(
-                    &format!("{}.tls.client_key", path),
-                    &format!("failed to read client key file: {}", e),
+                    &format!("{path}.tls.client_key"),
+                    &format!("failed to read client key file: {e}"),
                 )
             })
         })
@@ -332,15 +329,12 @@ pub(crate) fn compile_reverse_client_tls(
         let mut builder = eggress_transport_tls::TlsClientConfigBuilder::new();
         builder = match ca_pem.as_deref() {
             Some(ca) => builder.with_custom_ca_pem(ca).map_err(|e| {
-                ConfigError::validation(
-                    &format!("{}.tls.ca", path),
-                    &format!("invalid CA PEM: {}", e),
-                )
+                ConfigError::validation(&format!("{path}.tls.ca"), &format!("invalid CA PEM: {e}"))
             })?,
             None => builder.with_system_roots().map_err(|e| {
                 ConfigError::validation(
-                    &format!("{}.tls", path),
-                    &format!("TLS system roots unavailable: {}", e),
+                    &format!("{path}.tls"),
+                    &format!("TLS system roots unavailable: {e}"),
                 )
             })?,
         };
@@ -348,10 +342,7 @@ pub(crate) fn compile_reverse_client_tls(
             builder = builder.with_client_cert_pem(cert, key);
         }
         builder.build().map_err(|e| {
-            ConfigError::validation(
-                &format!("{}.tls", path),
-                &format!("invalid TLS config: {}", e),
-            )
+            ConfigError::validation(&format!("{path}.tls"), &format!("invalid TLS config: {e}"))
         })?;
     }
     Ok(Some(CompiledReverseClientTls {

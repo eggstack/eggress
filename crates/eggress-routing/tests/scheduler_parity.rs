@@ -316,10 +316,7 @@ fn direct_fallback_only_when_configured() {
         } => {
             assert_eq!(selection_reason, SelectionReason::DirectFallback);
         }
-        other => panic!(
-            "expected Direct with DirectFallback reason, got {:?}",
-            other
-        ),
+        other => panic!("expected Direct with DirectFallback reason, got {other:?}"),
     }
 }
 

@@ -239,7 +239,7 @@ mod tests {
     fn temp_socket_path(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join("eggress_unix_test");
         std::fs::create_dir_all(&dir).ok();
-        dir.join(format!("{}.sock", name))
+        dir.join(format!("{name}.sock"))
     }
 
     #[tokio::test]

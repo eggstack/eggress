@@ -154,7 +154,7 @@ fn build_connect_request(
         return Err(HttpError::HeaderTooLarge);
     }
     let auth_value = auth.map(|(user, pass)| {
-        let credentials = format!("{}:{}", user, pass);
+        let credentials = format!("{user}:{pass}");
         let encoded = base64::engine::general_purpose::STANDARD.encode(credentials);
         format!("Basic {encoded}")
     });
@@ -180,19 +180,18 @@ fn parse_status_from_bytes(
         return Err(HttpError::HeaderTooLarge);
     }
     let line = std::str::from_utf8(status_line)
-        .map_err(|e| HttpError::MalformedResponse(format!("invalid UTF-8: {}", e)))?;
+        .map_err(|e| HttpError::MalformedResponse(format!("invalid UTF-8: {e}")))?;
     // Reuse the same token rules as the public helper without requiring
     // the full head to be UTF-8.
     let parts: Vec<&str> = line.split_whitespace().collect();
     if parts.len() < 2 {
         return Err(HttpError::MalformedResponse(format!(
-            "invalid status line: {}",
-            line
+            "invalid status line: {line}"
         )));
     }
     parts[1]
         .parse::<u16>()
-        .map_err(|e| HttpError::MalformedResponse(format!("invalid status code: {}", e)))
+        .map_err(|e| HttpError::MalformedResponse(format!("invalid status code: {e}")))
 }
 
 /// Send an HTTP CONNECT request to an upstream proxy and return the
@@ -379,14 +378,13 @@ pub fn parse_status_code(response: &str, limits: &HttpConnectLimits) -> Result<u
     let parts: Vec<&str> = first_line.split_whitespace().collect();
     if parts.len() < 2 {
         return Err(HttpError::MalformedResponse(format!(
-            "invalid status line: {}",
-            first_line
+            "invalid status line: {first_line}"
         )));
     }
 
     parts[1]
         .parse::<u16>()
-        .map_err(|e| HttpError::MalformedResponse(format!("invalid status code: {}", e)))
+        .map_err(|e| HttpError::MalformedResponse(format!("invalid status code: {e}")))
 }
 
 #[cfg(test)]
@@ -846,7 +844,7 @@ mod tests {
         assert!(result.is_ok());
         let expected = base64::engine::general_purpose::STANDARD.encode("user:pass");
         let text = String::from_utf8(req).unwrap();
-        assert!(text.contains(&format!("Proxy-Authorization: Basic {}", expected)));
+        assert!(text.contains(&format!("Proxy-Authorization: Basic {expected}")));
     }
 
     #[tokio::test]
@@ -869,7 +867,7 @@ mod tests {
         assert!(result.is_ok());
         let expected = base64::engine::general_purpose::STANDARD.encode("user:name:pass");
         let text = String::from_utf8(req).unwrap();
-        assert!(text.contains(&format!("Proxy-Authorization: Basic {}", expected)));
+        assert!(text.contains(&format!("Proxy-Authorization: Basic {expected}")));
         assert!(text.starts_with("CONNECT example.com:80 HTTP/1.1\r\n"));
         assert!(text.contains("\r\nHost: example.com:80\r\n"));
     }
@@ -922,7 +920,7 @@ mod tests {
         assert!(empty_result.is_ok());
         let expected_empty = base64::engine::general_purpose::STANDARD.encode(":");
         let empty_text = String::from_utf8(empty_req).unwrap();
-        assert!(empty_text.contains(&format!("Proxy-Authorization: Basic {}", expected_empty)));
+        assert!(empty_text.contains(&format!("Proxy-Authorization: Basic {expected_empty}")));
 
         let target = TargetAddr {
             host: TargetHost::Domain("example.com".into()),
@@ -939,7 +937,7 @@ mod tests {
         let expected_unicode =
             base64::engine::general_purpose::STANDARD.encode("usér:pâss".as_bytes());
         let unicode_text = String::from_utf8(unicode_req).unwrap();
-        assert!(unicode_text.contains(&format!("Proxy-Authorization: Basic {}", expected_unicode)));
+        assert!(unicode_text.contains(&format!("Proxy-Authorization: Basic {expected_unicode}")));
     }
 
     #[tokio::test]
@@ -1039,8 +1037,8 @@ mod tests {
             Err(e) => e,
             Ok(_) => panic!("expected 407 error"),
         };
-        let display = format!("{}", err);
-        let debug = format!("{:?}", err);
+        let display = format!("{err}");
+        let debug = format!("{err:?}");
         assert!(!display.contains("secretuser"));
         assert!(!display.contains("secretpass123"));
         assert!(!debug.contains("secretuser"));
@@ -1183,7 +1181,7 @@ mod tests {
     fn headers_response(count: usize) -> Vec<u8> {
         let mut resp = b"HTTP/1.1 200 OK\r\n".to_vec();
         for i in 0..count {
-            resp.extend_from_slice(format!("X-Pad-{:03}: a\r\n", i).as_bytes());
+            resp.extend_from_slice(format!("X-Pad-{i:03}: a\r\n").as_bytes());
         }
         resp.extend_from_slice(b"\r\n");
         resp

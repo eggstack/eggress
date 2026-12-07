@@ -187,10 +187,6 @@ key = "{key}"
 password = "{password}"
 {fallback_line}
 "#,
-        cert = cert,
-        key = key,
-        password = password,
-        fallback_line = fallback_line,
     )
 }
 
@@ -281,7 +277,7 @@ async fn trojan_fallback_on_auth_failure() {
         &toml_path(cert_file.path()),
         &toml_path(key_file.path()),
         password,
-        &format!("fallback = \"{}\"", fallback_echo),
+        &format!("fallback = \"{fallback_echo}\""),
     );
 
     let f = write_config(&config);

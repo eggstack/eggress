@@ -316,7 +316,7 @@ pub fn print_upstream_test_result(result: &UpstreamTestResult) {
     };
     let latency = result
         .latency_ms
-        .map(|ms| format!("{}ms", ms))
+        .map(|ms| format!("{ms}ms"))
         .unwrap_or_else(|| "n/a".to_string());
     let error = result
         .error
@@ -401,7 +401,7 @@ pub fn build_test_chain_executor() -> ChainExecutor {
 }
 
 pub async fn test_upstream_tcp(host: &str, port: u16, timeout: Duration) -> UpstreamTestResult {
-    let addr = format!("{}:{}", host, port);
+    let addr = format!("{host}:{port}");
     let start = Instant::now();
 
     let result = tokio::time::timeout(timeout, tokio::net::TcpStream::connect(&addr)).await;

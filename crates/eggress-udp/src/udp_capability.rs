@@ -65,7 +65,7 @@ pub fn udp_capability(chain: &ProxyChainSpec) -> UdpRelayCapability {
                         protocol: "Shadowsocks".to_string(),
                     },
                     other => UdpRelayCapability::UnsupportedProtocol {
-                        protocol: format!("{:?}", other),
+                        protocol: format!("{other:?}"),
                     },
                 }
             } else {
@@ -296,7 +296,7 @@ mod tests {
         let c = chain(vec![hop(vec![ProtocolSpec::Socks5])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -304,7 +304,7 @@ mod tests {
         let c = chain(vec![hop_with_creds(vec![ProtocolSpec::Socks5])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -312,7 +312,7 @@ mod tests {
         let c = chain(vec![hop(vec![ProtocolSpec::Http])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -320,7 +320,7 @@ mod tests {
         let c = chain(vec![hop(vec![ProtocolSpec::Socks4])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -328,7 +328,7 @@ mod tests {
         let c = chain(vec![hop(vec![ProtocolSpec::Http, ProtocolSpec::Socks5])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -339,7 +339,7 @@ mod tests {
         ]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -347,7 +347,7 @@ mod tests {
         let c = chain(vec![]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -355,7 +355,7 @@ mod tests {
         let c = chain(vec![hop_with_creds(vec![ProtocolSpec::Shadowsocks])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 
     #[test]
@@ -363,6 +363,6 @@ mod tests {
         let c = chain(vec![hop(vec![ProtocolSpec::Shadowsocks])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
-        assert_eq!(format!("{:?}", original), format!("{:?}", new));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }
 }

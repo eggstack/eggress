@@ -57,16 +57,10 @@ pub fn differential_gate_enabled() -> bool {
 /// or if the pproxy package is not installed.
 pub fn require_differential_gate() {
     if !differential_gate_enabled() {
-        panic!(
-            "differential tests require {}=1 and pproxy=={}",
-            GATE_VAR, PINNED_PPROXY_VERSION
-        );
+        panic!("differential tests require {GATE_VAR}=1 and pproxy=={PINNED_PPROXY_VERSION}");
     }
     if !pproxy_available() {
-        panic!(
-            "pproxy not available; install with: pip install pproxy=={}",
-            PINNED_PPROXY_VERSION
-        );
+        panic!("pproxy not available; install with: pip install pproxy=={PINNED_PPROXY_VERSION}");
     }
 }
 
@@ -81,7 +75,7 @@ fn validate_oracle_python(path: &str) -> Result<String, String> {
             "from importlib.metadata import version; print(version('pproxy'))",
         ])
         .output()
-        .map_err(|e| format!("failed to execute {}: {}", path, e))?;
+        .map_err(|e| format!("failed to execute {path}: {e}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -91,8 +85,7 @@ fn validate_oracle_python(path: &str) -> Result<String, String> {
     let actual = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if actual != PINNED_PPROXY_VERSION {
         return Err(format!(
-            "expected pproxy=={}, got {} at {}",
-            PINNED_PPROXY_VERSION, actual, path
+            "expected pproxy=={PINNED_PPROXY_VERSION}, got {actual} at {path}"
         ));
     }
 
@@ -111,9 +104,9 @@ pub fn find_oracle_python(require_explicit: bool) -> String {
     if let Ok(path) = std::env::var(ORACLE_PYTHON_VAR) {
         return validate_oracle_python(&path).unwrap_or_else(|e| {
             if require_explicit {
-                panic!("certification oracle interpreter: {}", e);
+                panic!("certification oracle interpreter: {e}");
             }
-            eprintln!("WARNING: {}", e);
+            eprintln!("WARNING: {e}");
             find_python_binary()
         });
     }
@@ -121,17 +114,16 @@ pub fn find_oracle_python(require_explicit: bool) -> String {
     if let Ok(path) = std::env::var(LEGACY_PYTHON_VAR) {
         return validate_oracle_python(&path).unwrap_or_else(|e| {
             if require_explicit {
-                panic!("certification oracle interpreter: {}", e);
+                panic!("certification oracle interpreter: {e}");
             }
-            eprintln!("WARNING: {}", e);
+            eprintln!("WARNING: {e}");
             find_python_binary()
         });
     }
 
     if require_explicit {
         panic!(
-            "certification requires {} to point to pproxy=={}",
-            ORACLE_PYTHON_VAR, PINNED_PPROXY_VERSION
+            "certification requires {ORACLE_PYTHON_VAR} to point to pproxy=={PINNED_PPROXY_VERSION}"
         );
     }
 
@@ -180,8 +172,7 @@ pub fn find_python_binary() -> String {
         }
     }
     panic!(
-        "no Python binary with pproxy found; install pproxy: pip install pproxy=={}",
-        PINNED_PPROXY_VERSION
+        "no Python binary with pproxy found; install pproxy: pip install pproxy=={PINNED_PPROXY_VERSION}"
     );
 }
 
@@ -253,7 +244,7 @@ impl Drop for ProcessGuard {
 /// Returns a [`ProcessGuard`] that kills the process on drop.
 pub async fn start_pproxy_server(protocol: &str, port: u16) -> ProcessGuard {
     let python = find_oracle_python(false);
-    let listen = format!("{}://127.0.0.1:{}", protocol, port);
+    let listen = format!("{protocol}://127.0.0.1:{port}");
     let child = std::process::Command::new(&python)
         .args(["-m", "pproxy", "-l", &listen, "-r", "direct"])
         .stdout(std::process::Stdio::null())
@@ -271,10 +262,7 @@ pub async fn start_pproxy_server_with_auth(
     password: &str,
 ) -> ProcessGuard {
     let python = find_oracle_python(false);
-    let listen = format!(
-        "{}://127.0.0.1:{}#{}:{}",
-        protocol, port, username, password
-    );
+    let listen = format!("{protocol}://127.0.0.1:{port}#{username}:{password}");
     let child = std::process::Command::new(&python)
         .args(["-m", "pproxy", "-l", &listen, "-r", "direct"])
         .stdout(std::process::Stdio::null())
@@ -303,7 +291,7 @@ pub async fn start_pproxy_with_args(args: &[&str]) -> ProcessGuard {
 pub async fn wait_for_port(port: u16, timeout: Duration) -> bool {
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
-        if tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port))
+        if tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
             .await
             .is_ok()
         {
@@ -566,7 +554,9 @@ mod tests {
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn lock_env() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn with_env_reset<F: FnOnce()>(f: F) {
@@ -595,7 +585,7 @@ mod tests {
         let result = validate_oracle_python("/nonexistent/python3.99");
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(err.contains("failed to execute"), "error: {}", err);
+        assert!(err.contains("failed to execute"), "error: {err}");
     }
 
     #[test]

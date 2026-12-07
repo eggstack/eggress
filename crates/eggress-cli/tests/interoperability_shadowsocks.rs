@@ -155,7 +155,7 @@ async fn reserve_udp_port() -> u16 {
 async fn wait_for_port(port: u16, timeout: Duration) -> bool {
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
-        if tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port))
+        if tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
             .await
             .is_ok()
         {
@@ -1136,7 +1136,7 @@ upstream_group = "route-group"
     echo_jh.abort();
 
     assert!(
-        result.is_err() || result.as_ref().is_ok_and(|payload| payload.is_empty()),
+        result.is_err() || result.as_ref().is_ok_and(std::vec::Vec::is_empty),
         "wrong password should cause connection failure, but got: {result:?}"
     );
 }

@@ -77,13 +77,12 @@ pub fn decode_address(data: &[u8]) -> Result<(TargetAddr, usize), ShadowsocksErr
                 return Err(ShadowsocksError::InvalidAddress("truncated domain".into()));
             }
             let domain = String::from_utf8(data[2..2 + len].to_vec())
-                .map_err(|e| ShadowsocksError::InvalidAddress(format!("invalid UTF-8: {}", e)))?;
+                .map_err(|e| ShadowsocksError::InvalidAddress(format!("invalid UTF-8: {e}")))?;
             (TargetHost::Domain(domain), 2 + len)
         }
         _ => {
             return Err(ShadowsocksError::InvalidAddress(format!(
-                "unknown ATYP: {:#04x}",
-                atyp
+                "unknown ATYP: {atyp:#04x}"
             )));
         }
     };

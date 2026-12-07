@@ -215,7 +215,7 @@ mod tests {
             let addr = tunnel_addr;
             handles.push(tokio::spawn(async move {
                 let mut client = TcpStream::connect(addr).await.unwrap();
-                let msg = format!("msg{}", i);
+                let msg = format!("msg{i}");
                 client.write_all(msg.as_bytes()).await.unwrap();
                 client.shutdown().await.unwrap();
                 let mut response = Vec::new();

@@ -229,7 +229,7 @@ mod tests {
     fn test_parse_legacy_method_gives_legacy_error() {
         match CipherMethod::parse_method("aes-128-ctr") {
             Err(ShadowsocksError::LegacyMethodUnsupported(m)) => assert_eq!(m, "aes-128-ctr"),
-            other => panic!("expected LegacyMethodUnsupported, got {:?}", other),
+            other => panic!("expected LegacyMethodUnsupported, got {other:?}"),
         }
     }
 

@@ -74,7 +74,7 @@ pub fn validate_config_composition(config: &ConfigFile) -> Vec<ConfigWarning> {
         .map(|listeners| {
             listeners
                 .iter()
-                .flat_map(|l| l.protocols.iter().map(|p| p.as_str()))
+                .flat_map(|l| l.protocols.iter().map(std::string::String::as_str))
                 .collect()
         })
         .unwrap_or_default();

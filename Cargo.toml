@@ -182,4 +182,24 @@ inherits = "release-small"
 panic = "abort"
 
 [workspace.lints.clippy]
+# Every default `clippy` lint is a warning, so the `-D warnings` gate turns the
+# whole default set into an error. The entries below add the house-style lints
+# that are not in the default set; each one is here because its fix is
+# mechanical and the compiler proves it behaviour-preserving.
 all = { level = "warn", priority = -1 }
+
+# Inline format captures: `format!("{}", x)` becomes `format!("{x}")`.
+uninlined_format_args = "warn"
+# `|x| x.method()` becomes `Type::method` when the closure adds nothing.
+redundant_closure_for_method_calls = "warn"
+# A `&T` parameter is preferred where ownership is not taken. Zero hits today;
+# it is here to keep it that way.
+ptr_arg = "warn"
+
+# Deliberately not enforced. These are documentation policies rather than
+# mechanical rules: requiring an `# Errors` section on every fallible public
+# function and `#[must_use]` on every candidate would add roughly 1,600
+# annotations that restate the signature, so the choice stays with the author.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"

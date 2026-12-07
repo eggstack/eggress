@@ -83,7 +83,7 @@ where
 {
     validate_auth_field(username)?;
     validate_auth_field(password)?;
-    let auth = format!("{}:{}\n", username, password);
+    let auth = format!("{username}:{password}\n");
     stream.write_all(auth.as_bytes()).await?;
     stream.flush().await?;
     Ok(())
@@ -209,7 +209,7 @@ pub fn redact_auth(auth: &str) -> String {
     if !auth.contains(':') {
         return "****".to_string();
     }
-    format!("{}:****", user)
+    format!("{user}:****")
 }
 
 /// Parse a `user:pass` auth string.

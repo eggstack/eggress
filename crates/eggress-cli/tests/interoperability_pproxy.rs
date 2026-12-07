@@ -144,7 +144,7 @@ fn skip_if_unavailable() {
 }
 
 async fn start_pproxy_server(protocol: &str, port: u16) -> std::process::Child {
-    let listen = format!("{}://127.0.0.1:{}", protocol, port);
+    let listen = format!("{protocol}://127.0.0.1:{port}");
     std::process::Command::new(pproxy_python())
         .args(["-m", "pproxy", "-l", &listen, "-r", "direct"])
         .stdout(std::process::Stdio::null())
@@ -319,7 +319,7 @@ async fn test_pproxy_h3_listener_eggress_client() {
 async fn wait_for_port(port: u16, timeout: Duration) -> bool {
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
-        if tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port))
+        if tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
             .await
             .is_ok()
         {
@@ -752,7 +752,7 @@ async fn test_eggress_server_pproxy_socks5_client() {
     // Use curl through pproxy to test eggress as SOCKS5 server
     // pproxy as upstream, curl as client
     let output = tokio::task::spawn_blocking(move || {
-        let proxy_url = format!("socks5://{}", eggress_addr);
+        let proxy_url = format!("socks5://{eggress_addr}");
         let target = format!("socks5h://{}:{}", echo_addr.ip(), echo_addr.port());
         std::process::Command::new("curl")
             .args([
@@ -848,7 +848,7 @@ async fn test_eggress_server_pproxy_http_client() {
         std::process::Command::new("curl")
             .args([
                 "--proxy",
-                &format!("http://{}", eggress_addr),
+                &format!("http://{eggress_addr}"),
                 "--max-time",
                 "10",
                 &url,

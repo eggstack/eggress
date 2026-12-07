@@ -20,7 +20,7 @@ pub(crate) fn compile_reject_reason(s: &str) -> Result<RejectReason, ConfigError
         "internal-error" => Ok(RejectReason::InternalError),
         _ => Err(ConfigError::validation(
             "reject",
-            &format!("unknown reject reason: {}", s),
+            &format!("unknown reject reason: {s}"),
         )),
     }
 }
@@ -66,7 +66,7 @@ pub(crate) fn compile_protocol(s: &str) -> Result<ProtocolId, ConfigError> {
         "echo" => Ok(ProtocolId::Echo),
         _ => Err(ConfigError::validation(
             "protocols",
-            &format!("unknown protocol: {}", s),
+            &format!("unknown protocol: {s}"),
         )),
     }
 }
@@ -78,7 +78,7 @@ pub(crate) fn compile_transport(s: &str) -> Result<eggress_routing::TransportKin
         "reverse_tcp" => Ok(eggress_routing::TransportKind::ReverseTcp),
         _ => Err(ConfigError::validation(
             "transport",
-            &format!("unknown transport: {}", s),
+            &format!("unknown transport: {s}"),
         )),
     }
 }
@@ -124,10 +124,7 @@ pub(crate) fn compile_matcher(
             && !rule.any.unwrap_or(false)
         {
             let re = regex::Regex::new(regex_str).map_err(|e| {
-                ConfigError::validation(
-                    "host_regex",
-                    &format!("invalid regex '{}': {}", regex_str, e),
-                )
+                ConfigError::validation("host_regex", &format!("invalid regex '{regex_str}': {e}"))
             })?;
             return Ok(eggress_routing::MatchExpr::HostRegex(re));
         }
@@ -136,7 +133,7 @@ pub(crate) fn compile_matcher(
         let re = regex::Regex::new(regex_str).map_err(|e| {
             ConfigError::validation(
                 "destination_port_regex",
-                &format!("invalid regex '{}': {}", regex_str, e),
+                &format!("invalid regex '{regex_str}': {e}"),
             )
         })?;
         if rule.host_exact.is_none()
@@ -190,16 +187,13 @@ pub(crate) fn compile_match_config_limited(
     if *node_count > MAX_NODE_COUNT {
         return Err(ConfigError::validation(
             "match",
-            &format!("expression exceeds maximum node count ({})", MAX_NODE_COUNT),
+            &format!("expression exceeds maximum node count ({MAX_NODE_COUNT})"),
         ));
     }
     if depth >= MAX_EXPRESSION_DEPTH {
         return Err(ConfigError::validation(
             "match",
-            &format!(
-                "expression exceeds maximum depth ({})",
-                MAX_EXPRESSION_DEPTH
-            ),
+            &format!("expression exceeds maximum depth ({MAX_EXPRESSION_DEPTH})"),
         ));
     }
 
@@ -255,10 +249,7 @@ pub(crate) fn compile_leaf_matcher(
     }
     if let Some(ref regex_str) = leaf.host_regex {
         let re = regex::Regex::new(regex_str).map_err(|e| {
-            ConfigError::validation(
-                "host_regex",
-                &format!("invalid regex '{}': {}", regex_str, e),
-            )
+            ConfigError::validation("host_regex", &format!("invalid regex '{regex_str}': {e}"))
         })?;
         matchers.push(eggress_routing::MatchExpr::HostRegex(re));
     }
@@ -266,7 +257,7 @@ pub(crate) fn compile_leaf_matcher(
         let re = regex::Regex::new(regex_str).map_err(|e| {
             ConfigError::validation(
                 "destination_port_regex",
-                &format!("invalid regex '{}': {}", regex_str, e),
+                &format!("invalid regex '{regex_str}': {e}"),
             )
         })?;
         matchers.push(eggress_routing::MatchExpr::DestinationPortRegex(re));
@@ -299,16 +290,13 @@ pub(crate) fn compile_leaf_matcher(
     }
     if let Some(ref cidr) = leaf.destination_cidr {
         let net: ipnet::IpNet = cidr.parse().map_err(|e: ipnet::AddrParseError| {
-            ConfigError::validation(
-                "destination_cidr",
-                &format!("invalid CIDR '{}': {}", cidr, e),
-            )
+            ConfigError::validation("destination_cidr", &format!("invalid CIDR '{cidr}': {e}"))
         })?;
         matchers.push(eggress_routing::MatchExpr::DestinationCidr(net));
     }
     if let Some(ref cidr) = leaf.source_cidr {
         let net: ipnet::IpNet = cidr.parse().map_err(|e: ipnet::AddrParseError| {
-            ConfigError::validation("source_cidr", &format!("invalid CIDR '{}': {}", cidr, e))
+            ConfigError::validation("source_cidr", &format!("invalid CIDR '{cidr}': {e}"))
         })?;
         matchers.push(eggress_routing::MatchExpr::SourceCidr(net));
     }
@@ -371,7 +359,7 @@ pub(crate) fn compile_action(
         if !group_ids.contains(group.as_str()) {
             return Err(ConfigError::validation(
                 &rule.id,
-                &format!("unknown upstream group: {}", group),
+                &format!("unknown upstream group: {group}"),
             ));
         }
         return Ok(eggress_routing::RouteActionSpec::UpstreamGroup(
@@ -434,13 +422,13 @@ pub(crate) fn compile_rules(
         let content = crate::file::load_rules_file(rules_file_path).map_err(|e| {
             ConfigError::validation(
                 "rules_file",
-                &format!("failed to read '{}': {}", rules_file_path, e),
+                &format!("failed to read '{rules_file_path}': {e}"),
             )
         })?;
         let compat_rules = eggress_routing::CompatRegexRule::parse_file(&content).map_err(|e| {
             ConfigError::validation(
                 "rules_file",
-                &format!("failed to parse '{}': {}", rules_file_path, e),
+                &format!("failed to parse '{rules_file_path}': {e}"),
             )
         })?;
         for (idx, compat) in compat_rules.into_iter().enumerate() {

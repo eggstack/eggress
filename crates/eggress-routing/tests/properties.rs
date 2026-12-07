@@ -67,7 +67,7 @@ proptest! {
             action: RouteActionSpec::Reject(RejectReason::Blocked),
         }];
         let router = Router::new(rules, RouteActionSpec::Direct);
-        let domain = format!("{}.blocked.com", host);
+        let domain = format!("{host}.blocked.com");
         let target = target_domain(&domain, port);
         let req = make_request(&target, None, "l", ProtocolId::Http, &ANON);
         let decision = router.decide(&req);
@@ -77,7 +77,7 @@ proptest! {
     #[test]
     fn direct_fallback_only_when_configured(host in "[a-z]{1,32}", port in 1u16..65535u16) {
         let router = Router::new(vec![], RouteActionSpec::Direct);
-        let target = target_domain(&format!("{}.example.com", host), port);
+        let target = target_domain(&format!("{host}.example.com"), port);
         let req = make_request(&target, None, "l", ProtocolId::Http, &ANON);
         let decision = router.decide(&req);
         prop_assert!(is_direct(&decision), "expected Direct from default, got {:?}", decision);
@@ -86,7 +86,7 @@ proptest! {
     #[test]
     fn reject_default_when_configured(host in "[a-z]{1,32}", port in 1u16..65535u16) {
         let router = Router::new(vec![], RouteActionSpec::Reject(RejectReason::AccessDenied));
-        let target = target_domain(&format!("{}.example.com", host), port);
+        let target = target_domain(&format!("{host}.example.com"), port);
         let req = make_request(&target, None, "l", ProtocolId::Http, &ANON);
         let decision = router.decide(&req);
         prop_assert!(is_reject(&decision), "expected Reject from default, got {:?}", decision);
@@ -107,7 +107,7 @@ proptest! {
             },
         ];
         let router = Router::new(rules, RouteActionSpec::Direct);
-        let target = target_domain(&format!("{}.example.com", host), port);
+        let target = target_domain(&format!("{host}.example.com"), port);
         let req = make_request(&target, None, "l", ProtocolId::Http, &ANON);
         let decision = router.decide(&req);
         prop_assert!(
@@ -125,7 +125,7 @@ proptest! {
             action: RouteActionSpec::Reject(RejectReason::Blocked),
         }];
         let router = Router::new(rules, RouteActionSpec::Direct);
-        let target = target_domain(&format!("{}.other.com", host), port);
+        let target = target_domain(&format!("{host}.other.com"), port);
         let req = make_request(&target, None, "l", ProtocolId::Http, &ANON);
         let decision = router.decide(&req);
         prop_assert!(
@@ -143,7 +143,7 @@ proptest! {
             action: RouteActionSpec::Direct,
         }];
         let router = Router::new(rules, RouteActionSpec::Reject(RejectReason::Blocked));
-        let target = target_domain(&format!("{}.EXAMPLE.COM", host), port);
+        let target = target_domain(&format!("{host}.EXAMPLE.COM"), port);
         let req = make_request(&target, None, "l", ProtocolId::Http, &ANON);
         let decision = router.decide(&req);
         prop_assert!(is_direct(&decision), "expected Direct match, got {:?}", decision);

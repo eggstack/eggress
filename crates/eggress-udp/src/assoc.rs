@@ -77,7 +77,7 @@ impl UdpAssociation {
             .meta
             .last_activity
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *last = Instant::now();
     }
 
@@ -86,7 +86,7 @@ impl UdpAssociation {
             .meta
             .last_activity
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn pin_client_addr(&self, addr: SocketAddr) -> Result<(), UdpError> {
@@ -94,7 +94,7 @@ impl UdpAssociation {
             .meta
             .client_udp_addr
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(existing) = *stored {
             if existing != addr {
                 return Err(UdpError::ClientAddressMismatch);
@@ -110,7 +110,7 @@ impl UdpAssociation {
             .meta
             .client_udp_addr
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

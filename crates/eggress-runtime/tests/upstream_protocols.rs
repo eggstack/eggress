@@ -108,7 +108,7 @@ async fn start_socks5_tcp_proxy() -> std::net::SocketAddr {
                         }
                         let port = stream.read_u16().await.unwrap_or(0);
                         let domain = String::from_utf8_lossy(&domain);
-                        format!("{}:{}", domain, port)
+                        format!("{domain}:{port}")
                     }
                     0x04 => {
                         let mut addr = [0u8; 16];
@@ -1036,7 +1036,7 @@ async fn handle_h2_connect(
                         if let Err(e) =
                             h2_connect_relay_unchecked(recv_stream, send_stream, target).await
                         {
-                            eprintln!("h2 connect relay error: {}", e);
+                            eprintln!("h2 connect relay error: {e}");
                         }
                     });
                 } else {
@@ -1078,7 +1078,7 @@ async fn start_h2_connect_proxy_counted() -> (
                 };
                 accept_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 if let Err(e) = handle_h2_connect(conn).await {
-                    eprintln!("h2 connect proxy error: {}", e);
+                    eprintln!("h2 connect proxy error: {e}");
                 }
             });
         }
@@ -1205,9 +1205,9 @@ async fn start_h2_connect_proxy_with_auth(
     required_auth: Option<(&str, &str)>,
 ) -> std::net::SocketAddr {
     let owned_auth = required_auth.map(|(u, p)| {
-        let cred = format!("{}:{}", u, p);
+        let cred = format!("{u}:{p}");
         let encoded = base64_encode(cred.as_bytes());
-        format!("Basic {}", encoded)
+        format!("Basic {encoded}")
     });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1224,7 +1224,7 @@ async fn start_h2_connect_proxy_with_auth(
                     Err(_) => return,
                 };
                 if let Err(e) = h2_connect_with_auth(conn, required.as_deref()).await {
-                    eprintln!("h2 auth proxy error: {}", e);
+                    eprintln!("h2 auth proxy error: {e}");
                 }
             });
         }
@@ -1530,7 +1530,7 @@ upstream_group = "tcp-upstream"
             stream.read_exact(&mut reply).await.unwrap();
             assert_eq!(reply[1], 0x00, "SOCKS5 CONNECT should succeed");
 
-            let payload = format!("concurrent-{}", i);
+            let payload = format!("concurrent-{i}");
             stream.write_all(payload.as_bytes()).await.unwrap();
 
             let mut buf = [0u8; 4096];
@@ -1573,7 +1573,7 @@ async fn start_h2_connect_proxy_forwarding(
                     Err(_) => return,
                 };
                 if let Err(e) = h2_connect_relay_to_http(conn, http_up).await {
-                    eprintln!("h2 chain relay error: {}", e);
+                    eprintln!("h2 chain relay error: {e}");
                 }
             });
         }
@@ -1609,10 +1609,8 @@ async fn h2_connect_relay_to_http(
                         Ok(s) => s,
                         Err(_) => return,
                     };
-                    let connect_req = format!(
-                        "CONNECT {} HTTP/1.1\r\nHost: {}\r\n\r\n",
-                        target_str, target_str
-                    );
+                    let connect_req =
+                        format!("CONNECT {target_str} HTTP/1.1\r\nHost: {target_str}\r\n\r\n");
                     let mut http_stream = http_stream;
                     if http_stream.write_all(connect_req.as_bytes()).await.is_err() {
                         return;
@@ -1817,7 +1815,7 @@ upstream_group = "tcp-upstream"
         .expect("connect");
 
     let target = format!("{}:{}", echo_addr.ip(), echo_addr.port());
-    let connect_req = format!("CONNECT {} HTTP/1.1\r\nHost: {}\r\n\r\n", target, target);
+    let connect_req = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n");
     stream.write_all(connect_req.as_bytes()).await.unwrap();
 
     let mut response = Vec::new();
@@ -1837,8 +1835,7 @@ upstream_group = "tcp-upstream"
     let resp_str = String::from_utf8_lossy(&response);
     assert!(
         resp_str.contains("200"),
-        "HTTP CONNECT should succeed through H2 upstream: {}",
-        resp_str
+        "HTTP CONNECT should succeed through H2 upstream: {resp_str}"
     );
 
     stream.write_all(b"chain-http-h2-test").await.unwrap();
@@ -2083,9 +2080,9 @@ upstream_group = "tcp-upstream"
 
         let mut reply = [0u8; 10];
         stream.read_exact(&mut reply).await.unwrap();
-        assert_eq!(reply[1], 0x00, "CONNECT {} should succeed", i);
+        assert_eq!(reply[1], 0x00, "CONNECT {i} should succeed");
 
-        let payload = format!("reuse-test-{}", i);
+        let payload = format!("reuse-test-{i}");
         stream.write_all(payload.as_bytes()).await.unwrap();
 
         let mut buf = [0u8; 4096];
@@ -2367,9 +2364,9 @@ upstream_group = "tcp-upstream"
 
             let mut reply = [0u8; 10];
             stream.read_exact(&mut reply).await.unwrap();
-            assert_eq!(reply[1], 0x00, "SOCKS5 CONNECT {} should succeed", i);
+            assert_eq!(reply[1], 0x00, "SOCKS5 CONNECT {i} should succeed");
 
-            let payload = format!("limit-{}", i);
+            let payload = format!("limit-{i}");
             stream.write_all(payload.as_bytes()).await.unwrap();
 
             let mut buf = [0u8; 4096];
@@ -3311,7 +3308,7 @@ uri = "http://127.0.0.1:{http_proxy_port}__ws://127.0.0.1:{ws_port}"
         tokio_tungstenite::tungstenite::Message::Binary(data) => {
             assert_eq!(data.as_ref(), test_data);
         }
-        other => panic!("expected Binary, got {:?}", other),
+        other => panic!("expected Binary, got {other:?}"),
     }
 
     token.cancel();

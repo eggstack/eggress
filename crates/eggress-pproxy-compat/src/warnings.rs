@@ -94,20 +94,26 @@ impl TranslationOutput {
 
     /// Legacy warning view: all `Warning`-severity issues, in order.
     pub fn warnings(&self) -> Vec<CompatWarning> {
-        self.issues.iter().filter_map(|i| i.to_warning()).collect()
+        self.issues
+            .iter()
+            .filter_map(super::issues::CompatIssue::to_warning)
+            .collect()
     }
 
     /// Legacy unsupported view: all `Unsupported`-severity issues, in order.
     pub fn unsupported(&self) -> Vec<UnsupportedFeature> {
         self.issues
             .iter()
-            .filter_map(|i| i.to_unsupported())
+            .filter_map(super::issues::CompatIssue::to_unsupported)
             .collect()
     }
 
     /// Structured diagnostics view for JSON/human rendering.
     pub fn diagnostics(&self) -> Vec<StructuredDiagnostic> {
-        self.issues.iter().map(|i| i.to_diagnostic()).collect()
+        self.issues
+            .iter()
+            .map(super::issues::CompatIssue::to_diagnostic)
+            .collect()
     }
 
     /// Whether any blocking (`Unsupported`) issue is present.

@@ -105,7 +105,7 @@ impl MetricsRegistry {
                 let mut prev_opened = self
                     .h2_prev_connections_opened
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta_opened = cur_opened.saturating_sub(*prev_opened);
                 if delta_opened > 0 {
                     self.h2_connections_total.inc_by(delta_opened);
@@ -120,7 +120,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_streams_opened
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur_streams_opened.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_streams_total
@@ -136,7 +136,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_streams_closed
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur_streams_closed.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_streams_total
@@ -156,7 +156,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_goaway
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_goaway_total.inc_by(delta);
@@ -169,7 +169,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_handshake_failures
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_handshake_failures_total.inc_by(delta);
@@ -180,7 +180,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_auth_failures
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_auth_failures_total.inc_by(delta);
@@ -193,7 +193,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_flow_control_stalls
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_flow_control_stalls_total.inc_by(delta);
@@ -204,7 +204,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_pool_exhausted
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_pool_exhausted_total.inc_by(delta);
@@ -215,7 +215,7 @@ impl MetricsRegistry {
                 let mut prev = self
                     .h2_prev_bytes_relayed
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let delta = cur.saturating_sub(*prev);
                 if delta > 0 {
                     self.h2_bytes_relayed_total.inc_by(delta);

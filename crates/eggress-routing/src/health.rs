@@ -105,7 +105,10 @@ impl HealthCell {
     }
 
     pub fn snapshot(&self) -> HealthSnapshot {
-        self.inner.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.inner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     pub fn state(&self) -> HealthState {
@@ -113,7 +116,10 @@ impl HealthCell {
     }
 
     pub fn observe_success(&self, latency: Duration, config: &HealthConfig) {
-        let mut snap = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        let mut snap = self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = SystemTime::now();
         snap.consecutive_successes = snap.consecutive_successes.saturating_add(1);
         snap.consecutive_failures = 0;
@@ -157,7 +163,10 @@ impl HealthCell {
     }
 
     pub fn observe_failure(&self, error: Option<String>, config: &HealthConfig) {
-        let mut snap = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        let mut snap = self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = SystemTime::now();
         snap.consecutive_failures = snap.consecutive_failures.saturating_add(1);
         snap.consecutive_successes = 0;

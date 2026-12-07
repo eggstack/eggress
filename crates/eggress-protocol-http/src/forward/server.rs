@@ -430,7 +430,7 @@ pub fn build_origin_request(request: &ForwardRequest) -> String {
     );
 
     for (name, value) in &filtered {
-        req.push_str(&format!("{}: {}\r\n", name, value));
+        req.push_str(&format!("{name}: {value}\r\n"));
     }
 
     // Ensure Connection: close; forwarding never reuses the connection
@@ -518,15 +518,14 @@ async fn read_response_head<R: AsyncRead + Unpin>(
     let parts: Vec<&str> = status_line.split_whitespace().collect();
     if parts.len() < 2 {
         return Err(HttpError::MalformedResponse(format!(
-            "invalid status line: {}",
-            status_line
+            "invalid status line: {status_line}"
         )));
     }
 
     let version = parts[0].to_string();
     let status: u16 = parts[1]
         .parse()
-        .map_err(|e| HttpError::MalformedResponse(format!("invalid status code: {}", e)))?;
+        .map_err(|e| HttpError::MalformedResponse(format!("invalid status code: {e}")))?;
     let reason = parts.get(2).unwrap_or(&"").to_string();
 
     // Parse response headers
@@ -610,7 +609,7 @@ fn format_response_head(
                 "response header contains a line break".into(),
             ));
         }
-        head.push_str(&format!("{}: {}\r\n", name, value));
+        head.push_str(&format!("{name}: {value}\r\n"));
     }
 
     if force_close
@@ -700,7 +699,7 @@ pub async fn forward_response(
                 let size_str = size_str.trim_end_matches("\r\n");
                 let size_str = size_str.split(';').next().unwrap_or("").trim();
                 let chunk_size = u64::from_str_radix(size_str, 16).map_err(|e| {
-                    HttpError::MalformedResponse(format!("invalid chunk size: {}", e))
+                    HttpError::MalformedResponse(format!("invalid chunk size: {e}"))
                 })?;
                 if chunk_size > MAX_RESPONSE_CHUNK_SIZE {
                     return Err(HttpError::MalformedResponse(
@@ -946,8 +945,7 @@ fn parse_absolute_uri(uri: &str) -> Result<(TargetAddr, String), HttpError> {
         (stripped, 443)
     } else {
         return Err(HttpError::MalformedRequest(format!(
-            "absolute URI required, got: {}",
-            uri
+            "absolute URI required, got: {uri}"
         )));
     };
 
@@ -980,7 +978,7 @@ fn parse_authority_with_default(
         let ip_str = &authority[1..bracket_end];
         let ip: std::net::IpAddr = ip_str
             .parse()
-            .map_err(|e| HttpError::TargetParseError(format!("invalid IPv6 address: {}", e)))?;
+            .map_err(|e| HttpError::TargetParseError(format!("invalid IPv6 address: {e}")))?;
 
         // Check for port after bracket
         let port = if authority
@@ -993,7 +991,7 @@ fn parse_authority_with_default(
             })?;
             port_str
                 .parse()
-                .map_err(|e| HttpError::TargetParseError(format!("invalid port: {}", e)))?
+                .map_err(|e| HttpError::TargetParseError(format!("invalid port: {e}")))?
         } else {
             default_port
         };
@@ -1012,7 +1010,7 @@ fn parse_authority_with_default(
         let port_str = &authority[colon_pos + 1..];
         let port: u16 = port_str
             .parse()
-            .map_err(|e| HttpError::TargetParseError(format!("invalid port: {}", e)))?;
+            .map_err(|e| HttpError::TargetParseError(format!("invalid port: {e}")))?;
         (host_str, port)
     } else {
         (authority, default_port)
@@ -1445,11 +1443,10 @@ mod tests {
         .await;
         assert!(result.is_err());
         let err = result.unwrap_err();
-        let msg = format!("{}", err);
+        let msg = format!("{err}");
         assert!(
             msg.contains("unexpected EOF"),
-            "error should mention EOF: {}",
-            msg
+            "error should mention EOF: {msg}"
         );
     }
 
@@ -1476,7 +1473,7 @@ mod tests {
     async fn test_copy_chunked_body_decoded_limit_exceeded() {
         // A single valid chunk of 100 bytes but max_decoded_body is 10
         let chunk_data = "x".repeat(100);
-        let input = format!("64\r\n{}\r\n0\r\n\r\n", chunk_data);
+        let input = format!("64\r\n{chunk_data}\r\n0\r\n\r\n");
         let mut reader = input.as_bytes();
         let mut writer = Vec::new();
         let limits = BodyCopyLimits {
@@ -1490,8 +1487,7 @@ mod tests {
         let msg = format!("{}", result.unwrap_err());
         assert!(
             msg.contains("decoded body too large"),
-            "error should mention decoded body limit: {}",
-            msg
+            "error should mention decoded body limit: {msg}"
         );
     }
 
@@ -1506,8 +1502,7 @@ mod tests {
         let result = determine_request_body_kind(&headers);
         assert!(
             matches!(result, Err(HttpError::TransferEncodingWithContentLength)),
-            "TE+CL must be rejected to prevent ambiguous framing: {:?}",
-            result
+            "TE+CL must be rejected to prevent ambiguous framing: {result:?}"
         );
     }
 
@@ -1520,8 +1515,7 @@ mod tests {
         let result = determine_request_body_kind(&headers);
         assert!(
             matches!(result, Err(HttpError::ConflictingContentLength)),
-            "conflicting CL values must be rejected: {:?}",
-            result
+            "conflicting CL values must be rejected: {result:?}"
         );
     }
 
@@ -1579,8 +1573,7 @@ mod tests {
                 result,
                 Err(HttpError::UnsupportedTransferEncoding(_)) | Err(HttpError::ChunkedNotFinal)
             ),
-            "chunked not final with unsupported coding must be rejected: {:?}",
-            result
+            "chunked not final with unsupported coding must be rejected: {result:?}"
         );
     }
 
@@ -1590,8 +1583,7 @@ mod tests {
         let result = determine_request_body_kind(&headers);
         assert!(
             matches!(result, Err(HttpError::UnsupportedTransferEncoding(_))),
-            "unsupported TE must be rejected: {:?}",
-            result
+            "unsupported TE must be rejected: {result:?}"
         );
     }
 

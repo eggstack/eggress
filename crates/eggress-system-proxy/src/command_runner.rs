@@ -51,7 +51,10 @@ impl MockCommandRunner {
 
     /// Get all recorded calls.
     pub fn calls(&self) -> Vec<(String, Vec<String>)> {
-        self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -63,10 +66,10 @@ impl Default for MockCommandRunner {
 
 impl CommandRunner for MockCommandRunner {
     fn run(&self, program: &str, args: &[&str]) -> Result<Output, std::io::Error> {
-        let args_vec: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let args_vec: Vec<String> = args.iter().map(std::string::ToString::to_string).collect();
         self.calls
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((program.to_string(), args_vec.clone()));
 
         for (resp_prog, resp_args, resp_result) in &self.responses {

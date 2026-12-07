@@ -344,8 +344,8 @@ mod tests {
             let (decoded_target, decoded_payload) =
                 decode_udp_packet(*method, password, &packet).unwrap();
 
-            assert_eq!(decoded_target, target, "method {} failed", method);
-            assert_eq!(decoded_payload, payload, "method {} failed", method);
+            assert_eq!(decoded_target, target, "method {method} failed");
+            assert_eq!(decoded_payload, payload, "method {method} failed");
         }
     }
 
@@ -600,17 +600,11 @@ mod tests {
             assert_eq!(
                 packet.len(),
                 salt_size + expected_ciphertext_len,
-                "method {} packet length mismatch",
-                method
+                "method {method} packet length mismatch"
             );
 
             // Salt at offset 0 matches input
-            assert_eq!(
-                &packet[..salt_size],
-                &salt,
-                "method {} salt mismatch",
-                method
-            );
+            assert_eq!(&packet[..salt_size], &salt, "method {method} salt mismatch");
         }
     }
 

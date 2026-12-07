@@ -12,12 +12,11 @@ pub fn diagnostic_transparent_proxy_unsupported(uri: &PproxyUri) -> String {
         format!("{}:{}", uri.host, uri.port)
     };
     format!(
-        "Transparent proxy (redir) listener on {} requires platform-specific capabilities. \
+        "Transparent proxy (redir) listener on {bind} requires platform-specific capabilities. \
          On Linux, ensure sysctl net.ipv4.ip_forward=1 and iptables REDIRECT rules are configured. \
          On macOS, transparent proxy requires pf(4) and is not directly supported. \
          On Windows, requires WinDivert or similar driver. \
-         Generated TOML assumes the platform supports transparent proxy.",
-        bind
+         Generated TOML assumes the platform supports transparent proxy."
     )
 }
 
@@ -28,19 +27,17 @@ pub fn diagnostic_unix_socket_path_invalid(path: &str) -> String {
     }
     if !path.starts_with('/') {
         return format!(
-            "Unix socket path '{}' is not absolute. Use an absolute path (e.g. /tmp/proxy.sock).",
-            path
+            "Unix socket path '{path}' is not absolute. Use an absolute path (e.g. /tmp/proxy.sock)."
         );
     }
     if path.len() > 104 {
         // typical sun_path limit on most platforms
         return format!(
-            "Unix socket path '{}' exceeds typical maximum length of 104 bytes. \
-             Shorten the path or use a symlink.",
-            path
+            "Unix socket path '{path}' exceeds typical maximum length of 104 bytes. \
+             Shorten the path or use a symlink."
         );
     }
-    format!("Unix socket path '{}' is valid.", path)
+    format!("Unix socket path '{path}' is valid.")
 }
 
 /// Diagnostic for platform-specific unsupported features.
@@ -66,7 +63,7 @@ pub fn diagnostic_platform_unsupported(feature: &str) -> String {
                 .to_string()
         }
         other => {
-            format!("Feature '{}' has platform-specific considerations.", other)
+            format!("Feature '{other}' has platform-specific considerations.")
         }
     }
 }

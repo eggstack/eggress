@@ -25,7 +25,10 @@ fn parse_and_validate(toml_str: &str) -> Result<model::ConfigFile, ConfigError> 
         }
     }
     validate::validate_config(&config).map_err(|errors| {
-        let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+        let messages: Vec<String> = errors
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
         ConfigError::validation("config", &messages.join("; "))
     })?;
     Ok(config)

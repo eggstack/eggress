@@ -75,10 +75,7 @@ pub fn compare_exit_codes(expected: Option<i32>, actual: Option<i32>) -> CaseRes
         CaseResult::Pass
     } else {
         CaseResult::Fail {
-            details: format!(
-                "exit code mismatch: expected {:?}, got {:?}",
-                expected, actual
-            ),
+            details: format!("exit code mismatch: expected {expected:?}, got {actual:?}"),
         }
     }
 }

@@ -120,10 +120,10 @@ impl fmt::Display for StructuredDiagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "[{}] {}", self.code, self.message)?;
         if let Some(ref tier) = self.tier {
-            write!(f, " (tier: {})", tier)?;
+            write!(f, " (tier: {tier})")?;
         }
         if let Some(ref suggestion) = self.suggestion {
-            write!(f, " — suggestion: {}", suggestion)?;
+            write!(f, " — suggestion: {suggestion}")?;
         }
         Ok(())
     }
@@ -136,7 +136,7 @@ impl From<CompatError> for StructuredDiagnostic {
                 code: DiagnosticCode::UnsupportedProtocol,
                 feature_id: None,
                 tier: Some("unsupported".to_string()),
-                message: format!("unsupported protocol: {}", proto),
+                message: format!("unsupported protocol: {proto}"),
                 suggestion: Some("use http, socks4, socks5, trojan, or ss".to_string()),
             },
             CompatError::UnsupportedFeature { feature, detail } => {
@@ -174,7 +174,7 @@ impl From<CompatError> for StructuredDiagnostic {
                 code: DiagnosticCode::MissingTarget,
                 feature_id: None,
                 tier: None,
-                message: format!("missing required argument: {}", flag),
+                message: format!("missing required argument: {flag}"),
                 suggestion: None,
             },
         }
@@ -926,11 +926,7 @@ mod tests {
         ];
         for code in &codes {
             let display = code.to_string();
-            assert!(
-                !display.contains("@"),
-                "code display contains @: {}",
-                display
-            );
+            assert!(!display.contains("@"), "code display contains @: {display}");
         }
     }
 }

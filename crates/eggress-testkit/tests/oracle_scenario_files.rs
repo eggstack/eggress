@@ -11,7 +11,7 @@ fn all_scenario_files_are_valid() {
 
     let entries: Vec<_> = std::fs::read_dir(&scenarios_dir)
         .unwrap()
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "toml"))
         .collect();
 
@@ -63,7 +63,7 @@ fn load_all_scenario_ids(dir: &Path) -> Vec<String> {
     let mut ids = Vec::new();
     let entries: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "toml"))
         .collect();
     for entry in &entries {

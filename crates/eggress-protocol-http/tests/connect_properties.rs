@@ -30,7 +30,7 @@ proptest! {
 
     #[test]
     fn validate_credentials_rejects_tab(prefix in "[\\x20-\\x7e]{0,64}", suffix in "[\\x20-\\x7e]{0,64}") {
-        let value = format!("{}\t{}", prefix, suffix);
+        let value = format!("{prefix}\t{suffix}");
         prop_assert!(
             matches!(validate_credentials(&value), Err(HttpError::InvalidCredentials)),
             "should reject tab in {:?}",

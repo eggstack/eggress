@@ -159,7 +159,7 @@ fn skip_if_unavailable() {
 
 async fn start_pproxy_server(protocol: &str, port: u16) -> std::process::Child {
     let python = find_oracle_python(false);
-    let listen = format!("{}://127.0.0.1:{}", protocol, port);
+    let listen = format!("{protocol}://127.0.0.1:{port}");
     std::process::Command::new(&python)
         .args(["-m", "pproxy", "-l", &listen, "-r", "direct"])
         .stdout(std::process::Stdio::null())
@@ -175,10 +175,7 @@ async fn start_pproxy_server_with_auth(
     password: &str,
 ) -> Option<std::process::Child> {
     let python = find_oracle_python(false);
-    let listen = format!(
-        "{}://{}:{}@127.0.0.1:{}",
-        protocol, username, password, port
-    );
+    let listen = format!("{protocol}://{username}:{password}@127.0.0.1:{port}");
     match std::process::Command::new(&python)
         .args(["-m", "pproxy", "-l", &listen, "-r", "direct"])
         .stdout(std::process::Stdio::null())
@@ -212,7 +209,7 @@ async fn start_pproxy_server_with_auth(
 async fn wait_for_port(port: u16, timeout: Duration) -> bool {
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
-        if tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port))
+        if tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
             .await
             .is_ok()
         {
@@ -721,8 +718,8 @@ async fn differential_socks5_udp_associate() {
     // --- pproxy UDP relay ---
     let pproxy_tcp_port = eggress_testkit::get_free_port().await;
     let pproxy_udp_port = eggress_testkit::get_free_port().await;
-    let listen_tcp = format!("socks5://127.0.0.1:{}", pproxy_tcp_port);
-    let listen_udp = format!("socks5://127.0.0.1:{}", pproxy_udp_port);
+    let listen_tcp = format!("socks5://127.0.0.1:{pproxy_tcp_port}");
+    let listen_udp = format!("socks5://127.0.0.1:{pproxy_udp_port}");
     let mut pproxy_child = std::process::Command::new(oracle_python_path().as_str())
         .args([
             "-m",
@@ -1590,8 +1587,8 @@ async fn probe_pproxy_chained_failure_behavior() {
     drop(held);
 
     // Start pproxy with SOCKS5 on first port, chaining to a dead second hop
-    let listen = format!("socks5://127.0.0.1:{}", pproxy_first_port);
-    let upstream = format!("socks5://127.0.0.1:{}", dead_port);
+    let listen = format!("socks5://127.0.0.1:{pproxy_first_port}");
+    let upstream = format!("socks5://127.0.0.1:{dead_port}");
     let mut pproxy_child = std::process::Command::new(oracle_python_path().as_str())
         .args(["-m", "pproxy", "-l", &listen, "-r", &upstream])
         .stdout(std::process::Stdio::null())
@@ -1666,8 +1663,8 @@ async fn probe_pproxy_udp_relay_lifetime() {
     // Start pproxy with SOCKS5 (TCP + UDP)
     let pproxy_tcp_port = eggress_testkit::get_free_port().await;
     let pproxy_udp_port = eggress_testkit::get_free_port().await;
-    let listen_tcp = format!("socks5://127.0.0.1:{}", pproxy_tcp_port);
-    let listen_udp = format!("socks5://127.0.0.1:{}", pproxy_udp_port);
+    let listen_tcp = format!("socks5://127.0.0.1:{pproxy_tcp_port}");
+    let listen_udp = format!("socks5://127.0.0.1:{pproxy_udp_port}");
     let mut pproxy_child = std::process::Command::new(oracle_python_path().as_str())
         .args([
             "-m",
@@ -1742,7 +1739,7 @@ async fn probe_pproxy_udp_through_socks5_upstream() {
 
     // Start pproxy as the upstream SOCKS5 server (direct mode)
     let upstream_port = eggress_testkit::get_free_port().await;
-    let upstream_listen = format!("socks5://127.0.0.1:{}", upstream_port);
+    let upstream_listen = format!("socks5://127.0.0.1:{upstream_port}");
     let mut upstream_child = std::process::Command::new(oracle_python_path().as_str())
         .args(["-m", "pproxy", "-l", &upstream_listen, "-r", "direct"])
         .stdout(std::process::Stdio::null())
@@ -1757,9 +1754,9 @@ async fn probe_pproxy_udp_through_socks5_upstream() {
     // Start pproxy as the client-facing proxy chaining through the upstream
     let client_tcp_port = eggress_testkit::get_free_port().await;
     let client_udp_port = eggress_testkit::get_free_port().await;
-    let client_listen_tcp = format!("socks5://127.0.0.1:{}", client_tcp_port);
-    let client_listen_udp = format!("socks5://127.0.0.1:{}", client_udp_port);
-    let upstream_ref = format!("socks5://127.0.0.1:{}", upstream_port);
+    let client_listen_tcp = format!("socks5://127.0.0.1:{client_tcp_port}");
+    let client_listen_udp = format!("socks5://127.0.0.1:{client_udp_port}");
+    let upstream_ref = format!("socks5://127.0.0.1:{upstream_port}");
     let mut client_child = std::process::Command::new(oracle_python_path().as_str())
         .args([
             "-m",
@@ -1820,8 +1817,8 @@ async fn probe_pproxy_udp_unsupported_route() {
     // Start pproxy with direct mode
     let pproxy_tcp_port = eggress_testkit::get_free_port().await;
     let pproxy_udp_port = eggress_testkit::get_free_port().await;
-    let listen_tcp = format!("socks5://127.0.0.1:{}", pproxy_tcp_port);
-    let listen_udp = format!("socks5://127.0.0.1:{}", pproxy_udp_port);
+    let listen_tcp = format!("socks5://127.0.0.1:{pproxy_tcp_port}");
+    let listen_udp = format!("socks5://127.0.0.1:{pproxy_udp_port}");
     let mut pproxy_child = std::process::Command::new(oracle_python_path().as_str())
         .args([
             "-m",
@@ -1940,7 +1937,7 @@ async fn probe_pproxy_round_robin_behavior() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_port),
+            &format!("socks5://127.0.0.1:{pproxy_port}"),
             "-r",
             &remote1,
             "-r",
@@ -1991,8 +1988,8 @@ async fn probe_pproxy_round_robin_behavior() {
     echo2_jh.abort();
 
     eprintln!("=== probe_pproxy_round_robin_behavior ===");
-    eprintln!("remote1: {}", remote1);
-    eprintln!("remote2: {}", remote2);
+    eprintln!("remote1: {remote1}");
+    eprintln!("remote2: {remote2}");
     for (i, (r1, r2)) in results.iter().enumerate() {
         match r1 {
             Ok(p) => eprintln!("  connection {i} to echo1: {} bytes", p.len()),
@@ -2033,8 +2030,8 @@ async fn probe_pproxy_all_refused_behavior() {
     drop(held);
 
     let pproxy_port = eggress_testkit::get_free_port().await;
-    let listen = format!("socks5://127.0.0.1:{}", pproxy_port);
-    let upstream = format!("socks5://127.0.0.1:{}", dead_port);
+    let listen = format!("socks5://127.0.0.1:{pproxy_port}");
+    let upstream = format!("socks5://127.0.0.1:{dead_port}");
     let mut pproxy_child = std::process::Command::new(oracle_python_path().as_str())
         .args(["-m", "pproxy", "-l", &listen, "-r", &upstream])
         .stdout(std::process::Stdio::null())
@@ -2116,8 +2113,8 @@ async fn probe_pproxy_chain_two_hops() {
 
     // Start pproxy A (first hop, chaining to B)
     let pproxy_a_port = eggress_testkit::get_free_port().await;
-    let listen_a = format!("socks5://127.0.0.1:{}", pproxy_a_port);
-    let upstream_b = format!("socks5://127.0.0.1:{}", pproxy_b_port);
+    let listen_a = format!("socks5://127.0.0.1:{pproxy_a_port}");
+    let upstream_b = format!("socks5://127.0.0.1:{pproxy_b_port}");
     let mut pproxy_a_child = std::process::Command::new(oracle_python_path().as_str())
         .args(["-m", "pproxy", "-l", &listen_a, "-r", &upstream_b])
         .stdout(std::process::Stdio::null())
@@ -2400,8 +2397,8 @@ async fn differential_unsupported_route_behavior() {
 
     // --- pproxy: SOCKS5 with refused upstream ---
     let pproxy_port = eggress_testkit::get_free_port().await;
-    let listen = format!("socks5://127.0.0.1:{}", pproxy_port);
-    let upstream = format!("socks5://127.0.0.1:{}", dead_port);
+    let listen = format!("socks5://127.0.0.1:{pproxy_port}");
+    let upstream = format!("socks5://127.0.0.1:{dead_port}");
     let mut pproxy_child = std::process::Command::new(oracle_python_path().as_str())
         .args(["-m", "pproxy", "-l", &listen, "-r", &upstream])
         .stdout(std::process::Stdio::null())
@@ -2445,8 +2442,7 @@ fallback = "reject"
 [[rules]]
 id = "route-all"
 upstream_group = "route-group"
-"#,
-        dead_port = dead_port
+"#
     );
     let (eggress_addr, cancel, eggress_jh) = start_eggress_from_toml_running(&eggress_config).await;
 
@@ -3087,7 +3083,7 @@ async fn differential_socks4a_connect_domain() {
         stream.read_to_end(&mut buf).await.expect("read failed");
         Ok(buf) as Result<Vec<u8>, String>
     } else {
-        Err(format!("SOCKS4a connect failed: reply={:?}", reply))
+        Err(format!("SOCKS4a connect failed: reply={reply:?}"))
     };
 
     let _ = pproxy_child.kill();
@@ -3615,7 +3611,9 @@ async fn differential_http_forward_persistent_connection() {
 
     assert_coarse_failure_equivalence("pproxy", &pproxy_result, "eggress", &eggress_result);
     if let (Ok(p_bodies), Ok(e_bodies)) = (&pproxy_result, &eggress_result) {
-        if p_bodies.iter().all(|b| b.is_empty()) && !e_bodies.iter().all(|b| b.is_empty()) {
+        if p_bodies.iter().all(std::string::String::is_empty)
+            && !e_bodies.iter().all(std::string::String::is_empty)
+        {
             eprintln!(
                 "pproxy returned empty bodies (expected FIN propagation behavioral difference)"
             );
@@ -3773,8 +3771,7 @@ async fn send_two_requests_on_one_connection(
         .map_err(|e| format!("connect to proxy failed: {e}"))?;
 
     let req1 = format!(
-        "GET http://127.0.0.1:{}/first HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
-        origin_port, origin_port,
+        "GET http://127.0.0.1:{origin_port}/first HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\n\r\n",
     );
     stream
         .write_all(req1.as_bytes())
@@ -3786,8 +3783,7 @@ async fn send_two_requests_on_one_connection(
         .map_err(|e| format!("read response 1 failed: {e}"))?;
 
     let req2 = format!(
-        "GET http://127.0.0.1:{}/second HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
-        origin_port, origin_port,
+        "GET http://127.0.0.1:{origin_port}/second HTTP/1.1\r\nHost: 127.0.0.1:{origin_port}\r\nConnection: close\r\n\r\n",
     );
     stream
         .write_all(req2.as_bytes())
@@ -4523,7 +4519,7 @@ async fn differential_socks4_user_id_propagation() {
         stream.read_to_end(&mut buf).await.expect("read failed");
         Ok(buf) as Result<Vec<u8>, String>
     } else {
-        Err(format!("SOCKS4 connect failed: reply={:?}", reply))
+        Err(format!("SOCKS4 connect failed: reply={reply:?}"))
     };
     let _ = pproxy_child.kill();
     let _ = pproxy_child.wait();
@@ -4616,7 +4612,7 @@ async fn differential_socks4_domain_fails() {
     let pproxy_result: Result<Vec<u8>, String> = if reply[1] == 0x5A {
         Ok(reply.to_vec())
     } else {
-        Err(format!("SOCKS4 connect failed: reply={:?}", reply))
+        Err(format!("SOCKS4 connect failed: reply={reply:?}"))
     };
 
     let _ = pproxy_child.kill();
@@ -5092,9 +5088,9 @@ async fn differential_standalone_udp_direct_echo() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_tcp_port),
+            &format!("socks5://127.0.0.1:{pproxy_tcp_port}"),
             "-ul",
-            &format!("socks5://127.0.0.1:{}", pproxy_udp_port),
+            &format!("socks5://127.0.0.1:{pproxy_udp_port}"),
             "-r",
             "direct",
         ])
@@ -5134,7 +5130,10 @@ async fn differential_standalone_udp_direct_echo() {
     // pproxy's `-ul` uses its own UDP relay protocol, not SOCKS5 framing.
     // It may not respond, respond with empty data, or respond with a format
     // that doesn't match SOCKS5 framing — all are expected behavioral differences.
-    if pproxy_response.as_ref().is_some_and(|r| r.is_empty()) {
+    if pproxy_response
+        .as_ref()
+        .is_some_and(std::vec::Vec::is_empty)
+    {
         eprintln!("pproxy did not respond to SOCKS5-framed UDP (uses its own UDP relay protocol) — acceptable behavioral difference");
         assert!(
             eggress_response.is_some(),
@@ -5186,9 +5185,9 @@ async fn differential_standalone_udp_domain_target() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_tcp_port),
+            &format!("socks5://127.0.0.1:{pproxy_tcp_port}"),
             "-ul",
-            &format!("socks5://127.0.0.1:{}", pproxy_udp_port),
+            &format!("socks5://127.0.0.1:{pproxy_udp_port}"),
             "-r",
             "direct",
         ])
@@ -5229,7 +5228,7 @@ async fn differential_standalone_udp_domain_target() {
 
     // pproxy's `-ul` uses its own UDP relay protocol, not SOCKS5 framing.
     // pproxy may return None (no response) or Some(empty) for domain-targeted SOCKS5-framed UDP.
-    if pproxy_response.as_ref().is_none_or(|r| r.is_empty()) {
+    if pproxy_response.as_ref().is_none_or(std::vec::Vec::is_empty) {
         eprintln!("pproxy did not respond to domain-targeted SOCKS5-framed UDP (uses its own UDP relay protocol) — acceptable behavioral difference");
         // eggress may also not respond when domain resolution fails in standalone mode
         if eggress_response.is_some() {
@@ -5275,9 +5274,9 @@ async fn differential_standalone_udp_malformed_short_datagram() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_tcp_port),
+            &format!("socks5://127.0.0.1:{pproxy_tcp_port}"),
             "-ul",
-            &format!("socks5://127.0.0.1:{}", pproxy_udp_port),
+            &format!("socks5://127.0.0.1:{pproxy_udp_port}"),
             "-r",
             "direct",
         ])
@@ -5346,9 +5345,9 @@ async fn differential_standalone_udp_nonzero_frag() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_tcp_port),
+            &format!("socks5://127.0.0.1:{pproxy_tcp_port}"),
             "-ul",
-            &format!("socks5://127.0.0.1:{}", pproxy_udp_port),
+            &format!("socks5://127.0.0.1:{pproxy_udp_port}"),
             "-r",
             "direct",
         ])
@@ -5416,9 +5415,9 @@ async fn differential_standalone_udp_two_clients() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_tcp_port),
+            &format!("socks5://127.0.0.1:{pproxy_tcp_port}"),
             "-ul",
-            &format!("socks5://127.0.0.1:{}", pproxy_udp_port),
+            &format!("socks5://127.0.0.1:{pproxy_udp_port}"),
             "-r",
             "direct",
         ])
@@ -5518,9 +5517,9 @@ async fn differential_standalone_udp_oversized_datagram() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_tcp_port),
+            &format!("socks5://127.0.0.1:{pproxy_tcp_port}"),
             "-ul",
-            &format!("socks5://127.0.0.1:{}", pproxy_udp_port),
+            &format!("socks5://127.0.0.1:{pproxy_udp_port}"),
             "-r",
             "direct",
         ])
@@ -5591,9 +5590,9 @@ async fn differential_standalone_udp_two_targets_from_same_client() {
             "-m",
             "pproxy",
             "-l",
-            &format!("socks5://127.0.0.1:{}", pproxy_tcp_port),
+            &format!("socks5://127.0.0.1:{pproxy_tcp_port}"),
             "-ul",
-            &format!("socks5://127.0.0.1:{}", pproxy_udp_port),
+            &format!("socks5://127.0.0.1:{pproxy_udp_port}"),
             "-r",
             "direct",
         ])

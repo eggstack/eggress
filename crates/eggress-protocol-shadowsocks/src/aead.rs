@@ -292,8 +292,7 @@ fn decrypt_chunk_with(
     let payload_len = u16::from_be_bytes([len_plaintext[0], len_plaintext[1]]) as usize;
     if payload_len > MAX_CHUNK_PAYLOAD {
         return Err(ShadowsocksError::DecryptionFailed(format!(
-            "payload length {} exceeds maximum {}",
-            payload_len, MAX_CHUNK_PAYLOAD
+            "payload length {payload_len} exceeds maximum {MAX_CHUNK_PAYLOAD}"
         )));
     }
     let expected_total = len_block_size + payload_len + AEAD_TAG_SIZE;
@@ -361,8 +360,7 @@ pub(crate) fn decrypt_standard_chunks(
         let payload_len = u16::from_be_bytes([length_plaintext[0], length_plaintext[1]]) as usize;
         if payload_len > MAX_CHUNK_PAYLOAD {
             return Err(ShadowsocksError::DecryptionFailed(format!(
-                "payload length {} exceeds maximum {}",
-                payload_len, MAX_CHUNK_PAYLOAD
+                "payload length {payload_len} exceeds maximum {MAX_CHUNK_PAYLOAD}"
             )));
         }
         offset += 2 + AEAD_TAG_SIZE;

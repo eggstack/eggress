@@ -173,7 +173,7 @@ mod tests {
         assert!(result.is_err());
         match result.unwrap_err() {
             TlsError::MissingPrivateKey => {}
-            e => panic!("expected MissingPrivateKey, got: {:?}", e),
+            e => panic!("expected MissingPrivateKey, got: {e:?}"),
         }
     }
 

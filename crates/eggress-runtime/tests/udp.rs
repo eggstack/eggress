@@ -341,11 +341,10 @@ protocols = ["socks5"]
         eggress_runtime::supervisor::ReloadResult::Rejected { reason } => {
             assert!(
                 reason.contains("listener count") || reason.contains("restart required"),
-                "reason should mention topology change: {}",
-                reason
+                "reason should mention topology change: {reason}"
             );
         }
-        other => panic!("expected Rejected, got {:?}", other),
+        other => panic!("expected Rejected, got {other:?}"),
     }
 }
 
@@ -397,7 +396,7 @@ reject = "blocked"
             assert_eq!(generation, 1);
             assert_eq!(upstreams, 0);
         }
-        other => panic!("expected Applied, got {:?}", other),
+        other => panic!("expected Applied, got {other:?}"),
     }
 }
 

@@ -366,7 +366,7 @@ async fn open_route(
                     .as_deref()
                     .map(|v| {
                         v.parse().map_err(|e| {
-                            SessionOpenError::Other(format!("invalid local bind '{}': {}", v, e))
+                            SessionOpenError::Other(format!("invalid local bind '{v}': {e}"))
                         })
                     })
                     .transpose()?;

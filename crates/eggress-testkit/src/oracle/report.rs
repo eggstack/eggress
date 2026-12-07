@@ -202,7 +202,7 @@ impl OracleReport {
         }
 
         for (cat, scenarios) in &by_category {
-            md.push_str(&format!("## {}\n\n", cat));
+            md.push_str(&format!("## {cat}\n\n"));
             for s in scenarios {
                 let status_icon = match s.status {
                     ScenarioStatus::Pass => "✅",
@@ -216,10 +216,10 @@ impl OracleReport {
                 ));
 
                 if let Some(err) = &s.error {
-                    md.push_str(&format!("**Error:** {}\n\n", err));
+                    md.push_str(&format!("**Error:** {err}\n\n"));
                 }
                 if let Some(skip) = &s.skip_reason {
-                    md.push_str(&format!("**Skip reason:** {}\n\n", skip));
+                    md.push_str(&format!("**Skip reason:** {skip}\n\n"));
                 }
 
                 if !s.comparisons.is_empty() {

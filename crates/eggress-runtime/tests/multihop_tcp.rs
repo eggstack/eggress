@@ -122,7 +122,7 @@ async fn start_socks5_proxy() -> std::net::SocketAddr {
                         }
                         let port = stream.read_u16().await.unwrap_or(0);
                         let domain = String::from_utf8_lossy(&domain);
-                        format!("{}:{}", domain, port)
+                        format!("{domain}:{port}")
                     }
                     _ => return,
                 };

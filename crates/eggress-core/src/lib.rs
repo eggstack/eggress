@@ -148,8 +148,8 @@ pub enum TargetHost {
 impl fmt::Display for TargetHost {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TargetHost::Ip(ip) => write!(f, "{}", ip),
-            TargetHost::Domain(domain) => write!(f, "{}", domain),
+            TargetHost::Ip(ip) => write!(f, "{ip}"),
+            TargetHost::Domain(domain) => write!(f, "{domain}"),
         }
     }
 }

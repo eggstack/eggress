@@ -133,7 +133,7 @@ impl MetricsRegistry {
         *self
             .bridged_udp_metrics
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some((metrics, snapshot));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((metrics, snapshot));
     }
 
     pub fn record_udp_association_created(&self) {
@@ -232,7 +232,7 @@ impl MetricsRegistry {
         if let Some((metrics, prev)) = self
             .bridged_udp_metrics
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
         {
             // Gauges: set directly (active counts are current-state, not cumulative)

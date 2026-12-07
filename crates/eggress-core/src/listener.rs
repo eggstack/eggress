@@ -35,9 +35,11 @@ impl std::error::Error for ListenerCancelled {}
 
 /// Returns true when the accept error reports listener cancellation.
 pub fn is_listener_cancelled(error: &std::io::Error) -> bool {
-    error
-        .get_ref()
-        .is_some_and(|inner| inner.is::<ListenerCancelled>())
+    error.get_ref().is_some_and(
+        <(dyn std::error::Error + std::marker::Send + std::marker::Sync + 'static)>::is::<
+            ListenerCancelled,
+        >,
+    )
 }
 
 /// An accepted TCP connection.

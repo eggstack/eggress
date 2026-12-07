@@ -84,7 +84,11 @@ impl AdminSnapshotProvider for RuntimeAdminListenerInfos {
                         .map(|a| a.to_string())
                         .or_else(|| unix_socket_path.clone())
                         .unwrap_or_default(),
-                    protocols: lcfg.protocols.iter().map(|p| p.to_string()).collect(),
+                    protocols: lcfg
+                        .protocols
+                        .iter()
+                        .map(std::string::ToString::to_string)
+                        .collect(),
                     udp_enabled: lcfg.udp.as_ref().is_some_and(|u| u.enabled),
                     mode,
                     capability_status,

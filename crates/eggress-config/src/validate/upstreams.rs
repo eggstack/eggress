@@ -16,7 +16,7 @@ pub(crate) fn validate_upstreams(
     let mut ids = HashSet::new();
 
     for (i, upstream) in upstreams.iter().enumerate() {
-        let path = format!("upstreams[{}]", i);
+        let path = format!("upstreams[{i}]");
 
         if !ids.insert(&upstream.id) {
             errors.push(ConfigError::validation(
@@ -50,7 +50,7 @@ pub(crate) fn validate_health_config(
     if let Some(ref mode) = health.mode {
         if !VALID_HEALTH_MODES.contains(&mode.as_str()) {
             errors.push(ConfigError::validation(
-                &format!("{}.health.mode", parent_path),
+                &format!("{parent_path}.health.mode"),
                 &format!(
                     "unknown health mode '{}', must be one of: {}",
                     mode,
@@ -63,14 +63,14 @@ pub(crate) fn validate_health_config(
         if let Ok(d) = parse_duration(interval) {
             if d.is_zero() {
                 errors.push(ConfigError::validation(
-                    &format!("{}.health.interval", parent_path),
-                    &format!("must be greater than 0, got: {}", interval),
+                    &format!("{parent_path}.health.interval"),
+                    &format!("must be greater than 0, got: {interval}"),
                 ));
             }
         } else {
             errors.push(ConfigError::validation(
-                &format!("{}.health.interval", parent_path),
-                &format!("invalid duration: {}", interval),
+                &format!("{parent_path}.health.interval"),
+                &format!("invalid duration: {interval}"),
             ));
         }
     }
@@ -78,21 +78,21 @@ pub(crate) fn validate_health_config(
         if let Ok(d) = parse_duration(timeout) {
             if d.is_zero() {
                 errors.push(ConfigError::validation(
-                    &format!("{}.health.timeout", parent_path),
-                    &format!("must be greater than 0, got: {}", timeout),
+                    &format!("{parent_path}.health.timeout"),
+                    &format!("must be greater than 0, got: {timeout}"),
                 ));
             }
         } else {
             errors.push(ConfigError::validation(
-                &format!("{}.health.timeout", parent_path),
-                &format!("invalid duration: {}", timeout),
+                &format!("{parent_path}.health.timeout"),
+                &format!("invalid duration: {timeout}"),
             ));
         }
     }
     if let Some(failures) = health.failures_to_unhealthy {
         if failures == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.health.failures_to_unhealthy", parent_path),
+                &format!("{parent_path}.health.failures_to_unhealthy"),
                 "must be greater than 0",
             ));
         }
@@ -100,7 +100,7 @@ pub(crate) fn validate_health_config(
     if let Some(successes) = health.successes_to_healthy {
         if successes == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.health.successes_to_healthy", parent_path),
+                &format!("{parent_path}.health.successes_to_healthy"),
                 "must be greater than 0",
             ));
         }
@@ -108,7 +108,7 @@ pub(crate) fn validate_health_config(
     if let Some(ref initial_state) = health.initial_state {
         if !VALID_HEALTH_INITIAL_STATES.contains(&initial_state.as_str()) {
             errors.push(ConfigError::validation(
-                &format!("{}.health.initial_state", parent_path),
+                &format!("{parent_path}.health.initial_state"),
                 &format!(
                     "unknown state '{}', must be one of: {}",
                     initial_state,
@@ -127,7 +127,7 @@ pub(crate) fn validate_h2_config(
     if let Some(max) = h2.max_concurrent_streams {
         if max == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.max_concurrent_streams", parent_path),
+                &format!("{parent_path}.h2.max_concurrent_streams"),
                 "must be greater than 0",
             ));
         }
@@ -135,7 +135,7 @@ pub(crate) fn validate_h2_config(
     if let Some(pool) = h2.pool_size {
         if pool == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.pool_size", parent_path),
+                &format!("{parent_path}.h2.pool_size"),
                 "must be greater than 0",
             ));
         }
@@ -143,31 +143,31 @@ pub(crate) fn validate_h2_config(
     if let Some(ref idle) = h2.idle_timeout {
         if parse_duration(idle).is_err() {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.idle_timeout", parent_path),
-                &format!("invalid duration: {}", idle),
+                &format!("{parent_path}.h2.idle_timeout"),
+                &format!("invalid duration: {idle}"),
             ));
         }
     }
     if let Some(ref interval) = h2.keepalive_interval {
         if parse_duration(interval).is_err() {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.keepalive_interval", parent_path),
-                &format!("invalid duration: {}", interval),
+                &format!("{parent_path}.h2.keepalive_interval"),
+                &format!("invalid duration: {interval}"),
             ));
         }
     }
     if let Some(ref timeout) = h2.keepalive_timeout {
         if parse_duration(timeout).is_err() {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.keepalive_timeout", parent_path),
-                &format!("invalid duration: {}", timeout),
+                &format!("{parent_path}.h2.keepalive_timeout"),
+                &format!("invalid duration: {timeout}"),
             ));
         }
     }
     if let Some(window) = h2.stream_receive_window {
         if window == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.stream_receive_window", parent_path),
+                &format!("{parent_path}.h2.stream_receive_window"),
                 "must be greater than 0",
             ));
         }
@@ -175,7 +175,7 @@ pub(crate) fn validate_h2_config(
     if let Some(window) = h2.connection_receive_window {
         if window == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.connection_receive_window", parent_path),
+                &format!("{parent_path}.h2.connection_receive_window"),
                 "must be greater than 0",
             ));
         }
@@ -183,7 +183,7 @@ pub(crate) fn validate_h2_config(
     if let Some(size) = h2.max_frame_size {
         if size == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.max_frame_size", parent_path),
+                &format!("{parent_path}.h2.max_frame_size"),
                 "must be greater than 0",
             ));
         }
@@ -191,7 +191,7 @@ pub(crate) fn validate_h2_config(
     if let Some(size) = h2.max_header_list_size {
         if size == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.h2.max_header_list_size", parent_path),
+                &format!("{parent_path}.h2.max_header_list_size"),
                 "must be greater than 0",
             ));
         }
@@ -209,7 +209,7 @@ pub(crate) fn validate_upstream_groups(
         .unwrap_or_default();
 
     for (i, group) in groups.iter().enumerate() {
-        let path = format!("upstream_groups[{}]", i);
+        let path = format!("upstream_groups[{i}]");
 
         if !ids.insert(&group.id) {
             errors.push(ConfigError::validation(
@@ -222,7 +222,7 @@ pub(crate) fn validate_upstream_groups(
             if !VALID_SCHEDULERS.contains(&scheduler.as_str()) {
                 errors.push(ConfigError::validation(
                     &path,
-                    &format!("unknown scheduler: {}", scheduler),
+                    &format!("unknown scheduler: {scheduler}"),
                 ));
             }
         }
@@ -231,7 +231,7 @@ pub(crate) fn validate_upstream_groups(
             if !VALID_FALLBACKS.contains(&fallback.as_str()) {
                 errors.push(ConfigError::validation(
                     &path,
-                    &format!("unknown fallback: {}", fallback),
+                    &format!("unknown fallback: {fallback}"),
                 ));
             }
         }
@@ -248,13 +248,13 @@ pub(crate) fn validate_upstream_groups(
             if !seen_members.insert(member.as_str()) {
                 errors.push(ConfigError::validation(
                     &path,
-                    &format!("duplicate member '{}' at index {}", member, j),
+                    &format!("duplicate member '{member}' at index {j}"),
                 ));
             }
             if !upstream_ids.contains(member.as_str()) {
                 errors.push(ConfigError::validation(
                     &path,
-                    &format!("member {} references unknown upstream: {}", j, member),
+                    &format!("member {j} references unknown upstream: {member}"),
                 ));
             }
         }
@@ -314,8 +314,7 @@ pub(crate) fn validate_upstream_transport(
                     errors.push(ConfigError::validation(
                         &format!("rules[{}].upstream_group", rule.id),
                         &format!(
-                            "upstream group '{}' contains no UDP-capable upstreams but is referenced by a rule that could match UDP traffic",
-                            upstream_group
+                            "upstream group '{upstream_group}' contains no UDP-capable upstreams but is referenced by a rule that could match UDP traffic"
                         ),
                     ));
                 }
@@ -334,8 +333,7 @@ pub(crate) fn validate_upstream_transport(
                     errors.push(ConfigError::validation(
                         "routing.default",
                         &format!(
-                            "upstream group '{}' contains no UDP-capable upstreams but is the default route while UDP listeners exist",
-                            default
+                            "upstream group '{default}' contains no UDP-capable upstreams but is the default route while UDP listeners exist"
                         ),
                     ));
                 }

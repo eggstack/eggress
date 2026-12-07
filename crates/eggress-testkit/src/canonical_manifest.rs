@@ -399,7 +399,10 @@ pub fn validate_canonical_manifest(
         if !ALLOWED_TIERS.contains(&cap.tier.as_str()) {
             errs.push(CanonicalValidationError::UnknownTier {
                 value: cap.tier.clone(),
-                allowed: ALLOWED_TIERS.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_TIERS
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -418,7 +421,10 @@ pub fn validate_canonical_manifest(
                 errs.push(CanonicalValidationError::UnknownLayer {
                     value: val.to_string(),
                     layer: layer_name.to_string(),
-                    allowed: ALLOWED_LAYERS.iter().map(|s| s.to_string()).collect(),
+                    allowed: ALLOWED_LAYERS
+                        .iter()
+                        .map(std::string::ToString::to_string)
+                        .collect(),
                 });
             }
         }
@@ -427,7 +433,10 @@ pub fn validate_canonical_manifest(
         if !cap.evidence.is_empty() && !ALLOWED_EVIDENCE.contains(&cap.evidence.as_str()) {
             errs.push(CanonicalValidationError::UnknownEvidence {
                 value: cap.evidence.clone(),
-                allowed: ALLOWED_EVIDENCE.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_EVIDENCE
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -435,7 +444,10 @@ pub fn validate_canonical_manifest(
         if !cap.category.is_empty() && !ALLOWED_CATEGORIES.contains(&cap.category.as_str()) {
             errs.push(CanonicalValidationError::UnknownCategory {
                 value: cap.category.clone(),
-                allowed: ALLOWED_CATEGORIES.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_CATEGORIES
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -446,7 +458,7 @@ pub fn validate_canonical_manifest(
                     value: cc.clone(),
                     allowed: ALLOWED_CAVEAT_CLASSES
                         .iter()
-                        .map(|s| s.to_string())
+                        .map(std::string::ToString::to_string)
                         .collect(),
                 });
             }
@@ -1285,10 +1297,7 @@ mod tests {
                 "PPROXY_PARITY_REPORT.md should NOT reference the legacy manifest"
             );
 
-            eprintln!(
-                "PPROXY_PARITY_REPORT.md consistent: {} total, tiers: {:?}",
-                total, tier_counts
-            );
+            eprintln!("PPROXY_PARITY_REPORT.md consistent: {total} total, tiers: {tier_counts:?}");
         } else {
             eprintln!("PPROXY_PARITY_REPORT.md not found, skipping report check");
         }

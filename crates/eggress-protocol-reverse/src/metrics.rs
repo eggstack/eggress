@@ -596,7 +596,7 @@ mod tests {
     fn snapshot_is_debug() {
         let m = ReverseMetrics::new();
         let snap = m.snapshot();
-        let debug_str = format!("{:?}", snap);
+        let debug_str = format!("{snap:?}");
         assert!(debug_str.contains("ReverseMetricsSnapshot"));
     }
 

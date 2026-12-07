@@ -4,12 +4,11 @@ use crate::translate::translate_pproxy_args;
 #[test]
 fn test_translate_produces_valid_toml_for_all_supported_local_protocols() {
     for scheme in &["http", "socks4", "socks5"] {
-        let args =
-            PproxyArgs::parse(&["-l".into(), format!("{}://127.0.0.1:1080", scheme)]).unwrap();
+        let args = PproxyArgs::parse(&["-l".into(), format!("{scheme}://127.0.0.1:1080")]).unwrap();
         let output = translate_pproxy_args(&args).unwrap();
-        assert!(!output.toml.is_empty(), "empty TOML for scheme {}", scheme);
+        assert!(!output.toml.is_empty(), "empty TOML for scheme {scheme}");
         let parsed: toml::Value = toml::from_str(&output.toml)
-            .unwrap_or_else(|e| panic!("invalid TOML for scheme {}: {}", scheme, e));
+            .unwrap_or_else(|e| panic!("invalid TOML for scheme {scheme}: {e}"));
         assert_eq!(parsed["version"].as_integer(), Some(1));
     }
 }
@@ -21,13 +20,13 @@ fn test_translate_all_supported_upstream_protocols() {
             "-l".into(),
             "socks5://127.0.0.1:1080".into(),
             "-r".into(),
-            format!("{}://proxy:8080", scheme),
+            format!("{scheme}://proxy:8080"),
         ])
         .unwrap();
         let output = translate_pproxy_args(&args).unwrap();
         let parsed: toml::Value = toml::from_str(&output.toml).unwrap();
         let upstreams = parsed["upstreams"].as_array().unwrap();
-        assert_eq!(upstreams.len(), 1, "expected 1 upstream for {}", scheme);
+        assert_eq!(upstreams.len(), 1, "expected 1 upstream for {scheme}");
     }
 }
 
@@ -71,9 +70,7 @@ fn test_translate_advanced_upstream_protocols_to_native_uris() {
         let validation = eggress_config::validate::validate_config(&config);
         assert!(
             validation.is_ok(),
-            "{} config rejected: {:?}",
-            scheme,
-            validation
+            "{scheme} config rejected: {validation:?}"
         );
         eggress_config::compile::compile_config(&config).unwrap();
     }
@@ -733,8 +730,7 @@ fn test_pac_flag_generates_unknown_warning() {
     let warnings = args.unknown_flag_diagnostics();
     assert!(
         !warnings.iter().any(|w| w.message.contains("pac")),
-        "pac should not produce unknown-flag warning: {:?}",
-        warnings
+        "pac should not produce unknown-flag warning: {warnings:?}"
     );
 }
 
@@ -759,8 +755,7 @@ fn test_get_flag_generates_unknown_warning() {
     let warnings = args.unknown_flag_diagnostics();
     assert!(
         !warnings.iter().any(|w| w.message.contains("get")),
-        "get should not produce unknown-flag warning: {:?}",
-        warnings
+        "get should not produce unknown-flag warning: {warnings:?}"
     );
 }
 
@@ -836,8 +831,7 @@ fn test_test_flag_generates_unknown_warning() {
     let warnings = args.unknown_flag_diagnostics();
     assert!(
         !warnings.iter().any(|w| w.message.contains("test")),
-        "test should not produce unknown-flag warning: {:?}",
-        warnings
+        "test should not produce unknown-flag warning: {warnings:?}"
     );
     // Translation should produce a test-mode warning instead
     let output = translate_pproxy_args(&args).unwrap();
@@ -873,7 +867,7 @@ fn test_pac_get_test_flags_do_not_produce_unsupported_features() {
 // ---------------------------------------------------------------------------
 
 fn aggregate_tier(args: &[&str]) -> crate::ManifestTier {
-    let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    let raw: Vec<String> = args.iter().map(std::string::ToString::to_string).collect();
     let parsed = PproxyArgs::parse(&raw).expect("parse");
     let output = translate_pproxy_args(&parsed).expect("translate");
     crate::classify_aggregate_tier(&output.warnings(), &output.unsupported())
@@ -886,7 +880,7 @@ fn cross_surface_aggregate_tier_compatible_with_warning_for_direct_mode() {
     // unavoidable for a plain listen-only invocation.
     let raw: Vec<String> = ["-l", "socks5://127.0.0.1:0"]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     let parsed = PproxyArgs::parse(&raw).expect("parse");
     let output = translate_pproxy_args(&parsed).expect("translate");
@@ -937,7 +931,7 @@ fn cross_surface_aggregate_tier_intentional_non_parity_for_ssh_listener() {
     // the translation report still contains the unsupported feature record.
     let raw: Vec<String> = ["-l", "ssh://user@host:22"]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     let parsed = PproxyArgs::parse(&raw).expect("parse");
     let output = translate_pproxy_args(&parsed).expect("translate");
@@ -958,7 +952,7 @@ fn cross_surface_aggregate_tier_unsupported_for_hard_unsupported_feature() {
         "--daemon",
     ]
     .iter()
-    .map(|s| s.to_string())
+    .map(std::string::ToString::to_string)
     .collect();
     let parsed = PproxyArgs::parse(&raw).expect("parse");
     let output = translate_pproxy_args(&parsed).expect("translate");
@@ -978,7 +972,7 @@ fn cross_surface_aggregate_tier_unsupported_for_hard_unsupported_feature() {
 fn cross_surface_aggregate_tier_drop_in_for_ssr_listener() {
     let raw: Vec<String> = ["-l", "ssr://aes-256-ctr:secret@proxy:8388"]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     let parsed = PproxyArgs::parse(&raw).expect("parse");
     let output = translate_pproxy_args(&parsed).expect("translate");
@@ -997,7 +991,7 @@ fn cross_surface_aggregate_tier_unsupported_for_ssh_upstream_in_chain() {
     // intentional exclusion.
     let raw: Vec<String> = ["-l", "socks5://127.0.0.1:0", "-r", "ssh://user@hop:22"]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
     let parsed = PproxyArgs::parse(&raw).expect("parse");
     let output = translate_pproxy_args(&parsed).expect("translate");

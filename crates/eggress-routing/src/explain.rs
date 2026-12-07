@@ -28,7 +28,7 @@ impl Router {
                 ),
                 crate::model::RouteDecision::Reject { rule, reason } => (
                     Some(rule.to_string()),
-                    format!("reject({})", reason),
+                    format!("reject({reason})"),
                     None,
                     None,
                     vec![],
@@ -57,7 +57,7 @@ impl Router {
                                 let eligible = health::is_eligible(m);
                                 UpstreamExplanation {
                                     id: m.id.to_string(),
-                                    health: format!("{:?}", health_state),
+                                    health: format!("{health_state:?}"),
                                     eligible,
                                     active: m.active.load(std::sync::atomic::Ordering::Relaxed),
                                     in_flight: m
@@ -130,7 +130,7 @@ impl Router {
 
                         (
                             Some(rule.to_string()),
-                            format!("upstream group {}", group_id),
+                            format!("upstream group {group_id}"),
                             Some(group_id),
                             Some(sched_name.to_string()),
                             eligible_upstreams,
@@ -140,7 +140,7 @@ impl Router {
                     } else {
                         (
                             Some(rule.to_string()),
-                            format!("upstream group {}", group_id),
+                            format!("upstream group {group_id}"),
                             Some(group_id),
                             None,
                             vec![],

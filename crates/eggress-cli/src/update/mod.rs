@@ -375,7 +375,9 @@ mod tests {
     /// Requires a trusted `curl` and `tar` (present on CI runners).
     #[test]
     fn offline_fixture_update_replaces_pair_atomically() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let _env = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(target) = target::detect_target().ok() else {
             return;
         };
@@ -473,7 +475,9 @@ mod tests {
     /// A tampered archive must fail closed with the old pair untouched.
     #[test]
     fn offline_fixture_checksum_mismatch_leaves_install_intact() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let _env = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(target) = target::detect_target().ok() else {
             return;
         };
@@ -674,7 +678,9 @@ mod tests {
         );
         write_script(&root.join("curl"), "echo 'fake curl 0.0.0'");
 
-        let _env = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let _env = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let guard = PathGuard(std::env::var_os("PATH"));
         std::env::set_var("PATH", &root);
 

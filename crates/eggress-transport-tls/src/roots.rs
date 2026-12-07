@@ -6,7 +6,11 @@ use crate::error::TlsError;
 /// Load system root certificates via webpki-roots.
 pub fn load_system_roots() -> Result<RootCertStore, TlsError> {
     let mut store = RootCertStore::empty();
-    store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().map(|r| r.to_owned()));
+    store.extend(
+        webpki_roots::TLS_SERVER_ROOTS
+            .iter()
+            .map(rustls::pki_types::TrustAnchor::to_owned),
+    );
     Ok(store)
 }
 

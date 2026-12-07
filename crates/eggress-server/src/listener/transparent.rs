@@ -437,10 +437,7 @@ mod tests {
                     "returned address should match listener"
                 );
             }
-            other => panic!(
-                "expected NoOriginalDestination or Ok(listener_addr), got: {:?}",
-                other
-            ),
+            other => panic!("expected NoOriginalDestination or Ok(listener_addr), got: {other:?}"),
         }
     }
 

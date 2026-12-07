@@ -341,7 +341,7 @@ impl ReverseClient {
 
         let session_result: Result<(), ProtocolError> = match resolution {
             TargetResolution::Connect { host, port } => {
-                let target_addr = format!("{}:{}", host, port);
+                let target_addr = format!("{host}:{port}");
                 let connect_timeout = if self.config.target_connect_timeout_ms > 0 {
                     Duration::from_millis(self.config.target_connect_timeout_ms)
                 } else {

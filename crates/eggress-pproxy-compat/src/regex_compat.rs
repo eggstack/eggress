@@ -149,10 +149,10 @@ impl fmt::Display for RegexCompileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PatternTooLong { len, max } => {
-                write!(f, "pattern too long: {} bytes (max {})", len, max)
+                write!(f, "pattern too long: {len} bytes (max {max})")
             }
             Self::CompileError { pattern, message } => {
-                write!(f, "failed to compile regex '{}': {}", pattern, message)
+                write!(f, "failed to compile regex '{pattern}': {message}")
             }
         }
     }
@@ -272,8 +272,7 @@ impl PproxyRuleFile {
                     line_number: Some(line_number),
                     severity: RuleSeverity::Error,
                     message: format!(
-                        "rule file exceeds maximum of {} entries; remaining lines ignored",
-                        MAX_RULE_ENTRIES
+                        "rule file exceeds maximum of {MAX_RULE_ENTRIES} entries; remaining lines ignored"
                     ),
                 });
                 break;
@@ -302,8 +301,7 @@ impl PproxyRuleFile {
                             line_number: Some(line_number),
                             severity: RuleSeverity::Info,
                             message: format!(
-                                "pattern '{}' compiled with fancy_regex backend (Python-like features enabled)",
-                                pattern
+                                "pattern '{pattern}' compiled with fancy_regex backend (Python-like features enabled)"
                             ),
                         });
                     }
@@ -319,8 +317,7 @@ impl PproxyRuleFile {
                         line_number: Some(line_number),
                         severity: RuleSeverity::Error,
                         message: format!(
-                            "line {}: failed to compile regex '{}': {}",
-                            line_number, pattern, e
+                            "line {line_number}: failed to compile regex '{pattern}': {e}"
                         ),
                     });
                 }
@@ -614,7 +611,7 @@ mod tests {
     #[test]
     fn regex_display_debug() {
         let re = CompatRegex::compile("test").unwrap();
-        let debug = format!("{:?}", re);
+        let debug = format!("{re:?}");
         assert!(debug.contains("CompatRegex::Fast"));
         let display = format!("{}", re.backend());
         assert_eq!(display, "fast");

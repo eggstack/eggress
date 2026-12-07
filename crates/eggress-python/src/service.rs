@@ -79,7 +79,7 @@ impl PyEggressService {
                 // Take only while detached; the helper releases the lock before
                 // blocking startup.
                 let svc = self.take_service()?;
-                Ok::<_, ()>(svc.map(|svc| svc.start_blocking()))
+                Ok::<_, ()>(svc.map(eggress_embed::EggressService::start_blocking))
             })
             .map_err(|_| EggressError::new_err("service lock poisoned"))?;
         let handle = outcome
@@ -152,7 +152,11 @@ impl PyEggressHandle {
             .detach(|| {
                 // Acquire only inside detach; never wait for this lock with the GIL held.
                 let inner = self.inner.lock().map_err(|_| ())?;
-                Ok::<_, ()>(inner.as_ref().map(|handle| handle.bound_addresses()))
+                Ok::<_, ()>(
+                    inner
+                        .as_ref()
+                        .map(eggress_embed::EggressHandle::bound_addresses),
+                )
             })
             .map_err(|_| EggressError::new_err("handle lock poisoned"))?
             .ok_or_else(|| EggressError::new_err("handle consumed"))?;
@@ -171,7 +175,7 @@ impl PyEggressHandle {
             .detach(|| {
                 // Acquire only inside detach; never wait for this lock with the GIL held.
                 let inner = self.inner.lock().map_err(|_| ())?;
-                Ok::<_, ()>(inner.as_ref().map(|handle| handle.status()))
+                Ok::<_, ()>(inner.as_ref().map(eggress_embed::EggressHandle::status))
             })
             .map_err(|_| EggressError::new_err("handle lock poisoned"))?
             .ok_or_else(|| EggressError::new_err("handle consumed"))?;
@@ -202,7 +206,11 @@ impl PyEggressHandle {
             .detach(|| {
                 // Acquire only inside detach; never wait for this lock with the GIL held.
                 let inner = self.inner.lock().map_err(|_| ())?;
-                Ok::<_, ()>(inner.as_ref().map(|handle| handle.metrics_text()))
+                Ok::<_, ()>(
+                    inner
+                        .as_ref()
+                        .map(eggress_embed::EggressHandle::metrics_text),
+                )
             })
             .map_err(|_| EggressError::new_err("handle lock poisoned"))?;
         result
@@ -244,7 +252,7 @@ impl PyEggressHandle {
                 let mut inner = self.inner.lock().map_err(|_| ())?;
                 let handle = inner.take();
                 drop(inner);
-                Ok::<_, ()>(handle.map(|handle| handle.shutdown_blocking()))
+                Ok::<_, ()>(handle.map(eggress_embed::EggressHandle::shutdown_blocking))
             })
             .map_err(|_| EggressError::new_err("handle lock poisoned"))?;
         if let Some(result) = outcome {
@@ -269,7 +277,7 @@ impl PyEggressHandle {
             let mut inner = self.inner.lock().map_err(|_| "handle lock poisoned")?;
             let handle = inner.take();
             drop(inner);
-            Ok::<_, &str>(handle.map(|handle| handle.shutdown_blocking()))
+            Ok::<_, &str>(handle.map(eggress_embed::EggressHandle::shutdown_blocking))
         });
         match outcome {
             Err(error) => eprintln!("shutdown error in __exit__: {error}"),

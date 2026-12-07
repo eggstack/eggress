@@ -2191,7 +2191,9 @@ path = "/tmp/eggress-new.sock"
     static LEGACY_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn with_legacy_env_reset(f: impl FnOnce()) {
-        let _guard = LEGACY_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = LEGACY_ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let saved = std::env::var("EGRESS_SSH_INSECURE_HOST_KEYS").ok();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
         match saved {

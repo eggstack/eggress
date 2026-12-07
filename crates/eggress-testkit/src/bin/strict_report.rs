@@ -90,7 +90,7 @@ fn sha256_hex(data: &[u8]) -> String {
     let hash = hasher.finalize();
     let mut hex_str = String::with_capacity(64);
     for byte in &hash {
-        hex_str.push_str(&format!("{:02x}", byte));
+        hex_str.push_str(&format!("{byte:02x}"));
     }
     hex_str
 }
@@ -503,7 +503,7 @@ fn format_markdown(
                     })
                     .count();
                 if drop_in_structural > 0 {
-                    format!("{} need behavioral evidence upgrade", drop_in_structural)
+                    format!("{drop_in_structural} need behavioral evidence upgrade")
                 } else {
                     String::new()
                 }

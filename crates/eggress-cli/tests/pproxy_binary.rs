@@ -27,14 +27,18 @@ impl Drop for ProcessGuard {
 }
 
 fn run_output(cmd: &mut Command) -> std::process::Output {
-    let _guard = LISTENER_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LISTENER_MUTEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     cmd.output().expect("failed to run pproxy")
 }
 
 /// Spawn pproxy, capture stderr via temp file, kill after timeout_ms.
 /// Holds LISTENER_MUTEX to prevent port/resource conflicts under parallel execution.
 fn spawn_and_collect(cmd: &mut Command, timeout_ms: u64) -> (Option<i32>, String) {
-    let _guard = LISTENER_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LISTENER_MUTEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let tmp = tempfile::NamedTempFile::new().expect("failed to create temp file");
     let stderr_path = tmp.path().to_path_buf();
@@ -582,7 +586,9 @@ fn pproxy_bin_with_log(value: &str) -> Command {
 }
 
 fn spawn_and_collect_both(cmd: &mut Command, timeout_ms: u64) -> (Option<i32>, String, String) {
-    let _guard = LISTENER_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LISTENER_MUTEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let stdout_tmp = tempfile::NamedTempFile::new().expect("failed to create temp file");
     let stderr_tmp = tempfile::NamedTempFile::new().expect("failed to create temp file");

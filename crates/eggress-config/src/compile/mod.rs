@@ -68,13 +68,12 @@ fn resolve_password(
             ConfigError::validation(
                 path,
                 &format!(
-                    "environment variable '{}' not set (referenced by auth_password_env)",
-                    env_var
+                    "environment variable '{env_var}' not set (referenced by auth_password_env)"
                 ),
             )
         })
     } else {
-        Ok(password.map(|s| s.to_string()))
+        Ok(password.map(std::string::ToString::to_string))
     }
 }
 

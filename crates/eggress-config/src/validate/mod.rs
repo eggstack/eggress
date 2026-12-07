@@ -74,7 +74,7 @@ pub fn validate_config(config: &ConfigFile) -> Result<(), Vec<ConfigError>> {
                 if !group_ids.contains(&default.as_str()) {
                     errors.push(ConfigError::validation(
                         "routing.default",
-                        &format!("unknown upstream group or action: {}", default),
+                        &format!("unknown upstream group or action: {default}"),
                     ));
                 }
             }

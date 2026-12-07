@@ -22,7 +22,7 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
         .iter()
         .enumerate()
         .map(|(i, l)| {
-            let path = format!("listeners[{}]", i);
+            let path = format!("listeners[{i}]");
 
             let protocols: Vec<ProtocolId> = l
                 .protocols
@@ -40,7 +40,7 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
             if protocols.contains(&ProtocolId::ShadowsocksR) {
                 let ssr = l.ssr.as_ref().ok_or_else(|| {
                     ConfigError::validation(
-                        &format!("{}.ssr", path),
+                        &format!("{path}.ssr"),
                         "ssr protocol requires an [listeners.ssr] section",
                     )
                 })?;
@@ -55,7 +55,7 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
                             | "verify_deflate"
                     ) {
                         return Err(ConfigError::validation(
-                            &format!("{}.ssr.plugins[{}]", path, plugin_index),
+                            &format!("{path}.ssr.plugins[{plugin_index}]"),
                             "unknown pproxy plugin; expected plain, origin, http_simple, tls1.2_ticket_auth, verify_simple, or verify_deflate",
                         ));
                     }
@@ -93,13 +93,13 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
                     })?;
                     if ss.method.is_empty() {
                         return Err(ConfigError::validation(
-                            &format!("{}.shadowsocks.method", path),
+                            &format!("{path}.shadowsocks.method"),
                             "shadowsocks method must not be empty",
                         ));
                     }
                     if ss.password.is_empty() {
                         return Err(ConfigError::validation(
-                            &format!("{}.shadowsocks.password", path),
+                            &format!("{path}.shadowsocks.password"),
                             "shadowsocks password must not be empty",
                         ));
                     }
@@ -110,14 +110,14 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
                 Some(tls_cfg) => {
                     let cert_pem = std::fs::read(&tls_cfg.cert).map_err(|e| {
                         ConfigError::validation(
-                            &format!("{}.tls.cert", path),
-                            &format!("failed to read cert file: {}", e),
+                            &format!("{path}.tls.cert"),
+                            &format!("failed to read cert file: {e}"),
                         )
                     })?;
                     let key_pem = std::fs::read(&tls_cfg.key).map_err(|e| {
                         ConfigError::validation(
-                            &format!("{}.tls.key", path),
-                            &format!("failed to read key file: {}", e),
+                            &format!("{path}.tls.key"),
+                            &format!("failed to read key file: {e}"),
                         )
                     })?;
                     // Validate PEM at compile time
@@ -131,8 +131,8 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
                     }
                     builder.map_err(|e| {
                         ConfigError::validation(
-                            &format!("{}.tls", path),
-                            &format!("invalid TLS config: {}", e),
+                            &format!("{path}.tls"),
+                            &format!("invalid TLS config: {e}"),
                         )
                     })?;
                     let alpn = tls_cfg
@@ -152,7 +152,7 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
             if protocols.contains(&ProtocolId::Quic) || protocols.contains(&ProtocolId::Http3) {
                 if tls.is_none() {
                     return Err(ConfigError::validation(
-                        &format!("{}.tls", path),
+                        &format!("{path}.tls"),
                         "QUIC/HTTP3 listeners require certificate and key material",
                     ));
                 }
@@ -168,25 +168,25 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
                     .count();
                 if protocols.contains(&ProtocolId::Http3) && protocols.len() != 1 {
                     return Err(ConfigError::validation(
-                        &format!("{}.protocols", path),
+                        &format!("{path}.protocols"),
                         "HTTP/3 listeners must use exactly the h3 protocol",
                     ));
                 }
                 if protocols.contains(&ProtocolId::Quic) && application_protocols == 0 {
                     return Err(ConfigError::validation(
-                        &format!("{}.protocols", path),
+                        &format!("{path}.protocols"),
                         "raw QUIC listeners require an application protocol such as http or socks5",
                     ));
                 }
                 if udp.is_some() {
                     return Err(ConfigError::validation(
-                        &format!("{}.udp", path),
+                        &format!("{path}.udp"),
                         "QUIC and HTTP/3 listeners do not provide UDP association mode",
                     ));
                 }
                 if l.fixed_target.is_some() && protocols.contains(&ProtocolId::Http3) {
                     return Err(ConfigError::validation(
-                        &format!("{}.fixed_target", path),
+                        &format!("{path}.fixed_target"),
                         "HTTP/3 CONNECT uses the request authority instead of a fixed target",
                     ));
                 }
@@ -195,7 +195,7 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
             let transparent = compile_transparent_config(l.transparent.as_ref())?;
 
             let unix = compile_unix_listener_config(l.unix.as_ref())?;
-            let fixed_target = l.fixed_target.as_deref().map(|value| value.parse().map_err(|e: String| ConfigError::validation(&format!("{}.fixed_target", path), &e))).transpose()?;
+            let fixed_target = l.fixed_target.as_deref().map(|value| value.parse().map_err(|e: String| ConfigError::validation(&format!("{path}.fixed_target"), &e))).transpose()?;
 
             let auth = l.auth.as_ref().map(|a| -> Result<_, ConfigError> {
                 let resolved_password = resolve_password(
@@ -260,7 +260,7 @@ pub(crate) fn compile_listener_udp_config(
     path: &str,
 ) -> Result<CompiledListenerUdpConfig, ConfigError> {
     let defaults = CompiledListenerUdpConfig::default();
-    let udp_path = format!("{}.udp", path);
+    let udp_path = format!("{path}.udp");
 
     let mode = match udp.mode.as_deref() {
         Some("standalone_pproxy_udp") | Some("standalone") => {
@@ -274,10 +274,9 @@ pub(crate) fn compile_listener_udp_config(
         }
         Some(other) => {
             return Err(ConfigError::validation(
-                &format!("{}.mode", udp_path),
+                &format!("{udp_path}.mode"),
                 &format!(
-                    "unknown UDP mode '{}'; expected 'socks5_udp_associate', 'standalone_pproxy_udp', 'shadowsocks_udp', or 'echo'",
-                    other
+                    "unknown UDP mode '{other}'; expected 'socks5_udp_associate', 'standalone_pproxy_udp', 'shadowsocks_udp', or 'echo'"
                 ),
             ));
         }
@@ -303,13 +302,13 @@ pub(crate) fn compile_listener_udp_config(
         .as_deref()
         .map(|value| {
             value.parse().map_err(|e: String| {
-                ConfigError::validation(&format!("{}.udp.fixed_target", path), &e)
+                ConfigError::validation(&format!("{path}.udp.fixed_target"), &e)
             })
         })
         .transpose()?;
     if mode == eggress_udp::UdpMode::FixedTarget && fixed_target.is_none() {
         return Err(ConfigError::validation(
-            &format!("{}.udp.fixed_target", path),
+            &format!("{path}.udp.fixed_target"),
             "fixed_target UDP mode requires a target",
         ));
     }
@@ -324,7 +323,7 @@ pub(crate) fn compile_listener_udp_config(
         }
         if !udp.client_pin.unwrap_or(true) {
             return Err(ConfigError::validation(
-                &format!("{}.udp.client_pin", path),
+                &format!("{path}.udp.client_pin"),
                 "shadowsocks_udp mode requires client_pin = true for security",
             ));
         }
@@ -341,8 +340,8 @@ pub(crate) fn compile_listener_udp_config(
     let bind_str = udp.bind.as_deref().unwrap_or("127.0.0.1:0");
     let bind: std::net::SocketAddr = bind_str.parse().map_err(|_| {
         ConfigError::validation(
-            &format!("{}.bind", udp_path),
-            &format!("invalid socket address: {}", bind_str),
+            &format!("{udp_path}.bind"),
+            &format!("invalid socket address: {bind_str}"),
         )
     })?;
 
@@ -350,8 +349,8 @@ pub(crate) fn compile_listener_udp_config(
         Some(addr_str) => {
             let ip: std::net::IpAddr = addr_str.parse().map_err(|_| {
                 ConfigError::validation(
-                    &format!("{}.advertise", udp_path),
-                    &format!("invalid IP address: {}", addr_str),
+                    &format!("{udp_path}.advertise"),
+                    &format!("invalid IP address: {addr_str}"),
                 )
             })?;
             Some(ip)
@@ -364,9 +363,7 @@ pub(crate) fn compile_listener_udp_config(
         .as_deref()
         .map(validate_duration)
         .transpose()
-        .map_err(|e| {
-            ConfigError::validation(&format!("{}.idle_timeout", udp_path), &e.to_string())
-        })?
+        .map_err(|e| ConfigError::validation(&format!("{udp_path}.idle_timeout"), &e.to_string()))?
         .unwrap_or(defaults.idle_timeout);
 
     let target_idle_timeout = udp
@@ -375,14 +372,14 @@ pub(crate) fn compile_listener_udp_config(
         .map(validate_duration)
         .transpose()
         .map_err(|e| {
-            ConfigError::validation(&format!("{}.target_idle_timeout", udp_path), &e.to_string())
+            ConfigError::validation(&format!("{udp_path}.target_idle_timeout"), &e.to_string())
         })?
         .unwrap_or(defaults.target_idle_timeout);
 
     let max_associations = udp.max_associations.unwrap_or(defaults.max_associations);
     if max_associations == 0 {
         return Err(ConfigError::validation(
-            &format!("{}.max_associations", udp_path),
+            &format!("{udp_path}.max_associations"),
             "must be greater than 0",
         ));
     }
@@ -392,7 +389,7 @@ pub(crate) fn compile_listener_udp_config(
         .unwrap_or(defaults.max_targets_per_association);
     if max_targets_per_association == 0 {
         return Err(ConfigError::validation(
-            &format!("{}.max_targets_per_association", udp_path),
+            &format!("{udp_path}.max_targets_per_association"),
             "must be greater than 0",
         ));
     }
@@ -400,8 +397,8 @@ pub(crate) fn compile_listener_udp_config(
     let max_datagram_size = udp.max_datagram_size.unwrap_or(defaults.max_datagram_size);
     if !(257..=65535).contains(&max_datagram_size) {
         return Err(ConfigError::validation(
-            &format!("{}.max_datagram_size", udp_path),
-            &format!("must be between 257 and 65535, got {}", max_datagram_size),
+            &format!("{udp_path}.max_datagram_size"),
+            &format!("must be between 257 and 65535, got {max_datagram_size}"),
         ));
     }
 
@@ -416,7 +413,7 @@ pub(crate) fn compile_listener_udp_config(
         .unwrap_or(defaults.max_associations_global);
     if max_associations_global == 0 {
         return Err(ConfigError::validation(
-            &format!("{}.max_associations_global", udp_path),
+            &format!("{udp_path}.max_associations_global"),
             "must be greater than 0",
         ));
     }
@@ -428,7 +425,7 @@ pub(crate) fn compile_listener_udp_config(
         .transpose()
         .map_err(|e| {
             ConfigError::validation(
-                &format!("{}.upstream_connect_timeout", udp_path),
+                &format!("{udp_path}.upstream_connect_timeout"),
                 &e.to_string(),
             )
         })?
@@ -437,8 +434,8 @@ pub(crate) fn compile_listener_udp_config(
     let upstream_udp_bind_str = udp.upstream_udp_bind.as_deref().unwrap_or("127.0.0.1:0");
     let upstream_udp_bind: std::net::SocketAddr = upstream_udp_bind_str.parse().map_err(|_| {
         ConfigError::validation(
-            &format!("{}.upstream_udp_bind", udp_path),
-            &format!("invalid socket address: {}", upstream_udp_bind_str),
+            &format!("{udp_path}.upstream_udp_bind"),
+            &format!("invalid socket address: {upstream_udp_bind_str}"),
         )
     })?;
 
@@ -476,10 +473,7 @@ pub(crate) fn compile_transparent_config(
         other => {
             return Err(ConfigError::validation(
                 "transparent.protocol",
-                &format!(
-                    "unknown transparent protocol '{}'; expected 'redir' or 'pf'",
-                    other
-                ),
+                &format!("unknown transparent protocol '{other}'; expected 'redir' or 'pf'"),
             ));
         }
     }

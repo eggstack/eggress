@@ -115,7 +115,7 @@ impl SupervisedProcess {
 
     pub fn wait(&mut self) -> ProcessExit {
         self.capture_output();
-        let exit = self.child.as_mut().map(|c| c.wait());
+        let exit = self.child.as_mut().map(std::process::Child::wait);
         self.capture_output();
 
         let lifetime_ms = self.start_time.elapsed().as_millis() as u64;

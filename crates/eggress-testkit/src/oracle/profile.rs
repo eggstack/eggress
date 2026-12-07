@@ -76,8 +76,7 @@ pub fn generate_profile_summary(scenarios: &[OracleScenario]) -> String {
 
     let structural_count = profiles.iter().filter(|(p, _)| p.is_none()).count();
     summary.push_str(&format!(
-        "Structural (ungated): {} scenarios\n",
-        structural_count
+        "Structural (ungated): {structural_count} scenarios\n"
     ));
 
     for config in all_profile_configs() {
@@ -168,7 +167,7 @@ mod tests {
         let configs = all_profile_configs();
         assert_eq!(configs.len(), 2);
         let mut profiles: Vec<_> = configs.iter().map(|c| c.profile).collect();
-        profiles.sort_by_key(|p| format!("{:?}", p));
+        profiles.sort_by_key(|p| format!("{p:?}"));
         profiles.dedup();
         assert_eq!(profiles.len(), 2);
     }

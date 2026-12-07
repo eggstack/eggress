@@ -318,7 +318,7 @@ async fn start_socks5_tcp_upstream() -> std::net::SocketAddr {
                         }
                         let port = stream.read_u16().await.unwrap_or(0);
                         let domain = String::from_utf8_lossy(&domain);
-                        format!("{}:{}", domain, port)
+                        format!("{domain}:{port}")
                     }
                     _ => return,
                 };
@@ -1195,8 +1195,7 @@ enabled = true
     // Target address should not appear
     assert!(
         !body.contains(&echo_addr.to_string()),
-        "metrics should not contain target address {}",
-        echo_addr
+        "metrics should not contain target address {echo_addr}"
     );
 
     // Payload should not appear

@@ -12,7 +12,7 @@ pub(crate) fn validate_listeners(
     let mut names = HashSet::new();
 
     for (i, listener) in listeners.iter().enumerate() {
-        let path = format!("listeners[{}]", i);
+        let path = format!("listeners[{i}]");
 
         if !names.insert(&listener.name) {
             errors.push(ConfigError::validation(
@@ -32,7 +32,7 @@ pub(crate) fn validate_listeners(
             if !VALID_PROTOCOLS.contains(&protocol.as_str()) {
                 errors.push(ConfigError::validation(
                     &path,
-                    &format!("unknown protocol: {}", protocol),
+                    &format!("unknown protocol: {protocol}"),
                 ));
             }
         }
@@ -95,7 +95,7 @@ pub(crate) fn validate_listeners(
         if let Some(ref trojan) = listener.trojan {
             if trojan.password.is_empty() {
                 errors.push(ConfigError::validation(
-                    &format!("{}.trojan.password", path),
+                    &format!("{path}.trojan.password"),
                     "trojan password must not be empty",
                 ));
             }
@@ -103,7 +103,7 @@ pub(crate) fn validate_listeners(
             if let Some(ref fallback) = trojan.fallback {
                 if fallback.parse::<eggress_core::TargetAddr>().is_err() {
                     errors.push(ConfigError::validation(
-                        &format!("{}.trojan.fallback", path),
+                        &format!("{path}.trojan.fallback"),
                         &format!(
                             "invalid fallback address format: '{fallback}' (expected host:port)"
                         ),
@@ -119,13 +119,13 @@ pub(crate) fn validate_listener_udp(
     parent_path: &str,
     errors: &mut Vec<ConfigError>,
 ) {
-    let udp_path = format!("{}.udp", parent_path);
+    let udp_path = format!("{parent_path}.udp");
 
     if let Some(ref bind) = udp.bind {
         if bind.parse::<std::net::SocketAddr>().is_err() {
             errors.push(ConfigError::validation(
-                &format!("{}.bind", udp_path),
-                &format!("invalid socket address: {}", bind),
+                &format!("{udp_path}.bind"),
+                &format!("invalid socket address: {bind}"),
             ));
         }
     }
@@ -133,8 +133,8 @@ pub(crate) fn validate_listener_udp(
     if let Some(ref advertise) = udp.advertise {
         if advertise.parse::<std::net::IpAddr>().is_err() {
             errors.push(ConfigError::validation(
-                &format!("{}.advertise", udp_path),
-                &format!("invalid IP address: {}", advertise),
+                &format!("{udp_path}.advertise"),
+                &format!("invalid IP address: {advertise}"),
             ));
         }
     }
@@ -142,8 +142,8 @@ pub(crate) fn validate_listener_udp(
     if let Some(ref idle_timeout) = udp.idle_timeout {
         if parse_duration(idle_timeout).is_err() {
             errors.push(ConfigError::validation(
-                &format!("{}.idle_timeout", udp_path),
-                &format!("invalid duration: {}", idle_timeout),
+                &format!("{udp_path}.idle_timeout"),
+                &format!("invalid duration: {idle_timeout}"),
             ));
         }
     }
@@ -151,8 +151,8 @@ pub(crate) fn validate_listener_udp(
     if let Some(ref target_idle_timeout) = udp.target_idle_timeout {
         if parse_duration(target_idle_timeout).is_err() {
             errors.push(ConfigError::validation(
-                &format!("{}.target_idle_timeout", udp_path),
-                &format!("invalid duration: {}", target_idle_timeout),
+                &format!("{udp_path}.target_idle_timeout"),
+                &format!("invalid duration: {target_idle_timeout}"),
             ));
         }
     }
@@ -160,7 +160,7 @@ pub(crate) fn validate_listener_udp(
     if let Some(max_associations) = udp.max_associations {
         if max_associations == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.max_associations", udp_path),
+                &format!("{udp_path}.max_associations"),
                 "must be greater than 0",
             ));
         }
@@ -169,7 +169,7 @@ pub(crate) fn validate_listener_udp(
     if let Some(max_targets) = udp.max_targets_per_association {
         if max_targets == 0 {
             errors.push(ConfigError::validation(
-                &format!("{}.max_targets_per_association", udp_path),
+                &format!("{udp_path}.max_targets_per_association"),
                 "must be greater than 0",
             ));
         }
@@ -178,8 +178,8 @@ pub(crate) fn validate_listener_udp(
     if let Some(max_datagram_size) = udp.max_datagram_size {
         if !(257..=65535).contains(&max_datagram_size) {
             errors.push(ConfigError::validation(
-                &format!("{}.max_datagram_size", udp_path),
-                &format!("must be between 257 and 65535, got {}", max_datagram_size),
+                &format!("{udp_path}.max_datagram_size"),
+                &format!("must be between 257 and 65535, got {max_datagram_size}"),
             ));
         }
     }

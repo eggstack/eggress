@@ -158,10 +158,10 @@ impl std::fmt::Display for CompatIssue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "[{}:{}] {}", self.severity, self.code, self.message)?;
         if let Some(ref tier) = self.tier {
-            write!(f, " (tier: {})", tier)?;
+            write!(f, " (tier: {tier})")?;
         }
         if let Some(ref suggestion) = self.suggestion {
-            write!(f, " — suggestion: {}", suggestion)?;
+            write!(f, " — suggestion: {suggestion}")?;
         }
         Ok(())
     }

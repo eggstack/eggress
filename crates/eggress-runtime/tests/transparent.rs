@@ -77,8 +77,7 @@ fn test_transparent_capability_check_macos() {
                         | eggress_runtime::platform::CapabilityStatus::MissingPrivilege
                         | eggress_runtime::platform::CapabilityStatus::KernelUnsupported
                 ),
-                "unexpected macOS PF status: {:?}",
-                status
+                "unexpected macOS PF status: {status:?}"
             );
         }
         "linux" => {
@@ -111,8 +110,7 @@ fn test_transparent_capability_check_linux_original_dst() {
                         | eggress_runtime::platform::CapabilityStatus::KernelUnsupported
                         | eggress_runtime::platform::CapabilityStatus::MissingPrivilege
                 ),
-                "unexpected Linux original dst status: {:?}",
-                status
+                "unexpected Linux original dst status: {status:?}"
             );
         }
         _ => {
@@ -145,10 +143,7 @@ async fn test_original_destination_recovery_mock() {
                 "returned address should match listener"
             );
         }
-        other => panic!(
-            "expected NoOriginalDestination or Ok(listener_addr), got: {:?}",
-            other
-        ),
+        other => panic!("expected NoOriginalDestination or Ok(listener_addr), got: {other:?}"),
     }
 }
 

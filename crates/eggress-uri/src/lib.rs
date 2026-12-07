@@ -285,19 +285,16 @@ impl fmt::Display for RedactedUri<'_> {
                 };
 
                 let rule_str = match &hop.rule {
-                    Some(rule) => format!("?rule={}", rule),
+                    Some(rule) => format!("?rule={rule}"),
                     None => String::new(),
                 };
 
                 let bind_str = match &hop.local_bind {
-                    Some(bind) => format!("@{}", bind),
+                    Some(bind) => format!("@{bind}"),
                     None => String::new(),
                 };
 
-                format!(
-                    "{}://{}{}{}{}",
-                    proto_str, cred_str, endpoint_str, rule_str, bind_str
-                )
+                format!("{proto_str}://{cred_str}{endpoint_str}{rule_str}{bind_str}")
             })
             .collect();
 
@@ -756,7 +753,7 @@ fn add_hop_context(mut err: UriParseError, hop_index: usize) -> UriParseError {
         ref mut message, ..
     } = err
     {
-        *message = format!("hop {}: {}", hop_index, message);
+        *message = format!("hop {hop_index}: {message}");
     }
     err
 }
@@ -1052,7 +1049,7 @@ mod tests {
             }],
         };
         let redacted = RedactedUri::new(&spec);
-        let display = format!("{}", redacted);
+        let display = format!("{redacted}");
         assert!(display.contains("****:****@"));
         assert!(!display.contains("secret"));
     }
@@ -1077,7 +1074,7 @@ mod tests {
             }],
         };
         let redacted = RedactedUri::new(&spec);
-        let display = format!("{}", redacted);
+        let display = format!("{redacted}");
         assert_eq!(display, "socks5://proxy.example:1080");
     }
 
@@ -1148,7 +1145,7 @@ mod tests {
             username: "alice".to_string(),
             password: "s3cret".to_string(),
         };
-        let rendered = format!("{:?}", creds);
+        let rendered = format!("{creds:?}");
         assert!(rendered.contains("alice"));
         assert!(
             !rendered.contains("s3cret"),
@@ -1338,7 +1335,7 @@ mod proptest_tests {
     fn arb_host() -> impl Strategy<Value = String> {
         prop_oneof![
             // Regular hostname
-            "[a-z][a-z0-9]{0,15}".prop_map(|s| format!("host-{}", s)),
+            "[a-z][a-z0-9]{0,15}".prop_map(|s| format!("host-{s}")),
             // Simple IP-like
             "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}",
         ]
@@ -1392,14 +1389,14 @@ mod proptest_tests {
 
         #[test]
         fn test_hop_separator_split(port in 1u16..65535u16) {
-            let input = format!("http://a:{}__http://b:{}", port, port);
+            let input = format!("http://a:{port}__http://b:{port}");
             let result = parse_proxy_chain(&input);
             prop_assert!(result.is_ok(), "Failed to parse: {}", input);
         }
 
         #[test]
         fn test_protocol_separator(port in 1u16..65535u16) {
-            let input = format!("http+socks5://a:{}", port);
+            let input = format!("http+socks5://a:{port}");
             let result = parse_proxy_chain(&input);
             prop_assert!(result.is_ok(), "Failed to parse: {}", input);
         }

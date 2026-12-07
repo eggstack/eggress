@@ -86,7 +86,7 @@ fn archive_naming_contract() {
     // The tag supplies the version namespace; archive names stay stable.
     for target in UNIX_TARGETS
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .chain(std::iter::once(WINDOWS_TARGET.to_string()))
     {
         assert!(
@@ -238,7 +238,7 @@ fn release_job_refuses_missing_artifacts_and_verifies_checksums() {
     );
     for target in UNIX_TARGETS
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .chain(std::iter::once(WINDOWS_TARGET.to_string()))
     {
         assert!(
@@ -271,7 +271,7 @@ fn update_targets_match_release_matrix() {
     let workflow = read_repo(".github/workflows/release-binaries.yml");
     for target in UNIX_TARGETS
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .chain(std::iter::once(WINDOWS_TARGET.to_string()))
     {
         assert!(

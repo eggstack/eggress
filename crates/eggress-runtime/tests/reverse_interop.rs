@@ -137,15 +137,13 @@ async fn reverse_eggress_self_interop_loopback() {
     assert!(
         server_snap.control_connections_accepted_total >= 1
             || server_snap.control_connections_rejected_total >= 1,
-        "expected server to record a control connection: {:?}",
-        server_snap,
+        "expected server to record a control connection: {server_snap:?}",
     );
 
     let client_snap = client_metrics.snapshot();
     assert!(
         client_snap.control_reconnects_total >= 1 || client_snap.streams_opened_total >= 1,
-        "expected client to record a control connection attempt: {:?}",
-        client_snap
+        "expected client to record a control connection attempt: {client_snap:?}"
     );
 
     client_cancel.cancel();

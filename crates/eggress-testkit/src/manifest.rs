@@ -435,7 +435,10 @@ pub fn validate_manifest(manifest: &FullManifest) -> Result<(), ValidationErrors
             errs.push(ValidationError::InvalidCategory {
                 id: feature.id.clone(),
                 category: feature.category.clone(),
-                allowed: ALLOWED_CATEGORIES.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_CATEGORIES
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -998,7 +1001,7 @@ mod tests {
         assert!(result.is_err());
         match result.unwrap_err() {
             ValidationError::InvalidEgressStatus { value } => assert_eq!(value, "nope"),
-            other => panic!("unexpected error: {:?}", other),
+            other => panic!("unexpected error: {other:?}"),
         }
     }
 
@@ -1008,7 +1011,7 @@ mod tests {
         assert!(result.is_err());
         match result.unwrap_err() {
             ValidationError::InvalidEvidenceLevel { value } => assert_eq!(value, "nope"),
-            other => panic!("unexpected error: {:?}", other),
+            other => panic!("unexpected error: {other:?}"),
         }
     }
 
@@ -1247,7 +1250,7 @@ mod tests {
         if !missing.is_empty() {
             eprintln!("Manifest references test names not found in codebase:");
             for (feat, test) in &missing {
-                eprintln!("  feature \"{}\" references \"{}\"", feat, test);
+                eprintln!("  feature \"{feat}\" references \"{test}\"");
             }
             panic!(
                 "{} manifest test name(s) not found in codebase",
@@ -1318,7 +1321,7 @@ mod tests {
                 "The following compatible features are not listed in docs/COMPATIBILITY_EVIDENCE.md:"
             );
             for id in &missing {
-                eprintln!("  - {}", id);
+                eprintln!("  - {id}");
             }
             panic!(
                 "{} compatible feature(s) missing from COMPATIBILITY_EVIDENCE.md",

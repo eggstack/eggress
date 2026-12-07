@@ -149,8 +149,7 @@ protocols = ["http"]
     // Shutdown should complete well within the 30s grace period
     assert!(
         elapsed < Duration::from_secs(10),
-        "shutdown took too long: {:?}",
-        elapsed
+        "shutdown took too long: {elapsed:?}"
     );
 }
 
@@ -308,8 +307,7 @@ protocols = ["http"]
     // With no connections to drain, shutdown should complete in under 2s
     assert!(
         elapsed < Duration::from_secs(2),
-        "empty shutdown took too long: {:?}",
-        elapsed
+        "empty shutdown took too long: {elapsed:?}"
     );
     assert!(!state.readiness.load(Ordering::Relaxed));
 }
@@ -383,8 +381,7 @@ direct = true
     // Shutdown should complete within grace period + margin, not hang forever
     assert!(
         elapsed < Duration::from_secs(6),
-        "shutdown took too long with active connection: {:?}",
-        elapsed
+        "shutdown took too long with active connection: {elapsed:?}"
     );
 
     // Active connections should be zero

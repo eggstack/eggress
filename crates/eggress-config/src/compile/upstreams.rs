@@ -62,8 +62,7 @@ pub(crate) fn compile_health_config(
             return Err(ConfigError::validation(
                 "health.initial_state",
                 &format!(
-                    "unknown state '{}', must be one of: unknown, healthy, unhealthy, disabled",
-                    other
+                    "unknown state '{other}', must be one of: unknown, healthy, unhealthy, disabled"
                 ),
             ));
         }
@@ -87,7 +86,7 @@ pub(crate) fn compile_h2_config(
     if let Some(max) = model.max_concurrent_streams {
         if max == 0 {
             return Err(ConfigError::validation(
-                &format!("{}.max_concurrent_streams", path_prefix),
+                &format!("{path_prefix}.max_concurrent_streams"),
                 "must be greater than 0",
             ));
         }
@@ -97,7 +96,7 @@ pub(crate) fn compile_h2_config(
     if let Some(pool) = model.pool_size {
         if pool == 0 {
             return Err(ConfigError::validation(
-                &format!("{}.pool_size", path_prefix),
+                &format!("{path_prefix}.pool_size"),
                 "must be greater than 0",
             ));
         }
@@ -106,32 +105,26 @@ pub(crate) fn compile_h2_config(
 
     if let Some(ref idle) = model.idle_timeout {
         compiled.idle_timeout = validate_duration(idle).map_err(|e| {
-            ConfigError::validation(&format!("{}.idle_timeout", path_prefix), &e.to_string())
+            ConfigError::validation(&format!("{path_prefix}.idle_timeout"), &e.to_string())
         })?;
     }
 
     if let Some(ref interval) = model.keepalive_interval {
         compiled.keepalive_interval = validate_duration(interval).map_err(|e| {
-            ConfigError::validation(
-                &format!("{}.keepalive_interval", path_prefix),
-                &e.to_string(),
-            )
+            ConfigError::validation(&format!("{path_prefix}.keepalive_interval"), &e.to_string())
         })?;
     }
 
     if let Some(ref timeout) = model.keepalive_timeout {
         compiled.keepalive_timeout = validate_duration(timeout).map_err(|e| {
-            ConfigError::validation(
-                &format!("{}.keepalive_timeout", path_prefix),
-                &e.to_string(),
-            )
+            ConfigError::validation(&format!("{path_prefix}.keepalive_timeout"), &e.to_string())
         })?;
     }
 
     if let Some(window) = model.stream_receive_window {
         if window == 0 {
             return Err(ConfigError::validation(
-                &format!("{}.stream_receive_window", path_prefix),
+                &format!("{path_prefix}.stream_receive_window"),
                 "must be greater than 0",
             ));
         }
@@ -141,7 +134,7 @@ pub(crate) fn compile_h2_config(
     if let Some(window) = model.connection_receive_window {
         if window == 0 {
             return Err(ConfigError::validation(
-                &format!("{}.connection_receive_window", path_prefix),
+                &format!("{path_prefix}.connection_receive_window"),
                 "must be greater than 0",
             ));
         }
@@ -151,7 +144,7 @@ pub(crate) fn compile_h2_config(
     if let Some(size) = model.max_frame_size {
         if size == 0 {
             return Err(ConfigError::validation(
-                &format!("{}.max_frame_size", path_prefix),
+                &format!("{path_prefix}.max_frame_size"),
                 "must be greater than 0",
             ));
         }
@@ -161,7 +154,7 @@ pub(crate) fn compile_h2_config(
     if let Some(size) = model.max_header_list_size {
         if size == 0 {
             return Err(ConfigError::validation(
-                &format!("{}.max_header_list_size", path_prefix),
+                &format!("{path_prefix}.max_header_list_size"),
                 "must be greater than 0",
             ));
         }
@@ -249,7 +242,7 @@ pub(crate) fn compile_groups(config: &ConfigFile) -> Result<Vec<UpstreamGroupCon
                 Some(other) => {
                     return Err(ConfigError::validation(
                         &format!("group {}", g.id),
-                        &format!("unknown scheduler: {}", other),
+                        &format!("unknown scheduler: {other}"),
                     ))
                 }
             };
@@ -261,7 +254,7 @@ pub(crate) fn compile_groups(config: &ConfigFile) -> Result<Vec<UpstreamGroupCon
                 Some(other) => {
                     return Err(ConfigError::validation(
                         &format!("group {}", g.id),
-                        &format!("unknown fallback: {}", other),
+                        &format!("unknown fallback: {other}"),
                     ))
                 }
             };

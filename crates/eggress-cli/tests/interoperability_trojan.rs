@@ -57,7 +57,7 @@ fn trojan_available() -> bool {
 /// so that release certification catches the gap. Outside CI, missing binaries
 /// produce a soft skip.
 fn check_prerequisites() -> Result<(), String> {
-    require_trojan_interop().map_err(|m| m.to_string())?;
+    require_trojan_interop().map_err(std::string::ToString::to_string)?;
     if !trojan_available() {
         let msg = "trojan-go binary not available on PATH";
         if std::env::var("CI").is_ok() {
@@ -132,7 +132,7 @@ async fn start_tcp_echo() -> (std::net::SocketAddr, tokio::task::JoinHandle<()>)
 async fn wait_for_port(port: u16, timeout: Duration) -> bool {
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
-        if tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port))
+        if tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
             .await
             .is_ok()
         {

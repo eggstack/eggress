@@ -300,7 +300,7 @@ impl ChainExecutor {
                 .as_deref()
                 .map(|value| {
                     value.parse().map_err(|e| ChainError::InvalidChain {
-                        reason: format!("hop 0: invalid local bind '{}': {}", value, e),
+                        reason: format!("hop 0: invalid local bind '{value}': {e}"),
                     })
                 })
                 .transpose()?;

@@ -39,7 +39,10 @@ impl DeterministicRandom {
 impl RandomIndex for DeterministicRandom {
     fn index(&self, upper: usize) -> Option<usize> {
         let idx = self.counter.fetch_add(1, Ordering::Relaxed);
-        let values = self.values.lock().unwrap_or_else(|e| e.into_inner());
+        let values = self
+            .values
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if values.is_empty() || upper == 0 {
             return None;
         }
@@ -142,7 +145,11 @@ impl Scheduler for RoundRobinScheduler {
         candidates: &[Arc<UpstreamRuntime>],
         _request: &RouteRequest<'_>,
     ) -> Option<Arc<UpstreamRuntime>> {
-        select_round_robin(&self.cursor, candidates, |member| member.is_enabled())
+        select_round_robin(
+            &self.cursor,
+            candidates,
+            super::upstream::UpstreamRuntime::is_enabled,
+        )
     }
 
     fn preview(
@@ -204,7 +211,11 @@ impl Scheduler for RandomScheduler {
         candidates: &[Arc<UpstreamRuntime>],
         _request: &RouteRequest<'_>,
     ) -> Option<Arc<UpstreamRuntime>> {
-        select_random(&*self.rng, candidates, |member| member.is_enabled())
+        select_random(
+            &*self.rng,
+            candidates,
+            super::upstream::UpstreamRuntime::is_enabled,
+        )
     }
 }
 
@@ -243,7 +254,11 @@ impl Scheduler for LeastConnectionsScheduler {
         candidates: &[Arc<UpstreamRuntime>],
         _request: &RouteRequest<'_>,
     ) -> Option<Arc<UpstreamRuntime>> {
-        select_least_connections(&self.cursor, candidates, |member| member.is_enabled())
+        select_least_connections(
+            &self.cursor,
+            candidates,
+            super::upstream::UpstreamRuntime::is_enabled,
+        )
     }
 }
 

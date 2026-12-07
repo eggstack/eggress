@@ -229,7 +229,7 @@ async fn wait_for_output_ready(
     loop {
         {
             let guard = stderr_buf.lock().map_err(|e| {
-                PproxyOracleError::ProcessFailed(format!("stderr lock poisoned: {}", e))
+                PproxyOracleError::ProcessFailed(format!("stderr lock poisoned: {e}"))
             })?;
             let text = String::from_utf8_lossy(&guard);
             if let Some(addr) = parse_bound_addr(&text) {
@@ -238,7 +238,7 @@ async fn wait_for_output_ready(
         }
         {
             let guard = stdout_buf.lock().map_err(|e| {
-                PproxyOracleError::ProcessFailed(format!("stdout lock poisoned: {}", e))
+                PproxyOracleError::ProcessFailed(format!("stdout lock poisoned: {e}"))
             })?;
             let text = String::from_utf8_lossy(&guard);
             if let Some(addr) = parse_bound_addr(&text) {
@@ -256,8 +256,7 @@ async fn wait_for_output_ready(
                 .map(|g| String::from_utf8_lossy(&g).trim().to_string())
                 .unwrap_or_default();
             return Err(PproxyOracleError::ProcessFailed(format!(
-                "startup timeout after {:?}, stderr: [{}], stdout: [{}]",
-                timeout, stderr_text, stdout_text
+                "startup timeout after {timeout:?}, stderr: [{stderr_text}], stdout: [{stdout_text}]"
             )));
         }
 
@@ -340,7 +339,7 @@ fn parse_bound_addr(text: &str) -> Option<SocketAddr> {
                 let port_str = &line[idx + needle.len()..];
                 let port_str = port_str
                     .chars()
-                    .take_while(|c| c.is_ascii_digit())
+                    .take_while(char::is_ascii_digit)
                     .collect::<String>();
                 if let Ok(port) = port_str.parse::<u16>() {
                     if port > 0 {
@@ -412,7 +411,7 @@ mod tests {
 
         let config = OracleConfig::default();
         let port = crate::get_free_port().await;
-        let listen = format!("socks5://127.0.0.1:{}", port);
+        let listen = format!("socks5://127.0.0.1:{port}");
         let args = vec![
             "-l".to_string(),
             listen,
@@ -442,7 +441,7 @@ mod tests {
 
         let config = OracleConfig::default();
         let port = crate::get_free_port().await;
-        let listen = format!("socks5://127.0.0.1:{}", port);
+        let listen = format!("socks5://127.0.0.1:{port}");
         let args = vec![
             "-l".to_string(),
             listen,

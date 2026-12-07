@@ -33,7 +33,7 @@ impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.program)?;
         for arg in &self.args {
-            write!(f, " {}", arg)?;
+            write!(f, " {arg}")?;
         }
         Ok(())
     }
@@ -249,11 +249,11 @@ pub fn plan_apply(
 
     Ok(ApplyPlan {
         platform: platform.to_string(),
-        service: service.map(|s| s.to_string()),
-        http_proxy: http_proxy.map(|s| s.to_string()),
-        https_proxy: https_proxy.map(|s| s.to_string()),
-        socks_proxy: socks_proxy.map(|s| s.to_string()),
-        no_proxy: no_proxy.map(|s| s.to_string()),
+        service: service.map(std::string::ToString::to_string),
+        http_proxy: http_proxy.map(std::string::ToString::to_string),
+        https_proxy: https_proxy.map(std::string::ToString::to_string),
+        socks_proxy: socks_proxy.map(std::string::ToString::to_string),
+        no_proxy: no_proxy.map(std::string::ToString::to_string),
         commands,
         previous_settings: current_settings.cloned(),
     })
@@ -269,7 +269,7 @@ pub fn create_rollback(
     RollbackState {
         timestamp: chrono_timestamp(),
         platform: platform.to_string(),
-        service: service.map(|s| s.to_string()),
+        service: service.map(std::string::ToString::to_string),
         http_proxy: settings.http_proxy.clone(),
         https_proxy: settings.https_proxy.clone(),
         socks_proxy: settings.socks_proxy.clone(),

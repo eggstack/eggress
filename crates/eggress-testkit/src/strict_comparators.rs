@@ -35,12 +35,18 @@ pub fn compare_namespace_set(
     oracle_imports: &[String],
     candidate_imports: &[String],
 ) -> Vec<ComparisonResult> {
-    let oracle_set: HashSet<&str> = oracle_imports.iter().map(|s| s.as_str()).collect();
-    let candidate_set: HashSet<&str> = candidate_imports.iter().map(|s| s.as_str()).collect();
+    let oracle_set: HashSet<&str> = oracle_imports
+        .iter()
+        .map(std::string::String::as_str)
+        .collect();
+    let candidate_set: HashSet<&str> = candidate_imports
+        .iter()
+        .map(std::string::String::as_str)
+        .collect();
     let mut results = Vec::new();
 
-    let oracle_str = format!("{:?}", oracle_set);
-    let candidate_str = format!("{:?}", candidate_set);
+    let oracle_str = format!("{oracle_set:?}");
+    let candidate_str = format!("{candidate_set:?}");
 
     if oracle_set == candidate_set {
         results.push(ComparisonResult::matched(
@@ -55,7 +61,7 @@ pub fn compare_namespace_set(
         if !missing_in_candidate.is_empty() {
             results.push(ComparisonResult::mismatched(
                 "namespace_set.missing_in_candidate",
-                &format!("{:?}", missing_in_candidate),
+                &format!("{missing_in_candidate:?}"),
                 &candidate_str,
                 MismatchKind::MissingInCandidate,
                 MismatchClassification::CandidateDefect,
@@ -65,7 +71,7 @@ pub fn compare_namespace_set(
             results.push(ComparisonResult::mismatched(
                 "namespace_set.extra_in_candidate",
                 &oracle_str,
-                &format!("{:?}", extra_in_candidate),
+                &format!("{extra_in_candidate:?}"),
                 MismatchKind::MissingInOracle,
                 MismatchClassification::ApprovedNormalization,
             ));
@@ -172,19 +178,19 @@ pub fn compare_callable_kind(
     let candidate_is_coroutine = candidate.is_coroutine;
     vec![match (oracle_is_coroutine, candidate_is_coroutine) {
         (Some(o), Some(c)) if o == c => {
-            ComparisonResult::matched("callable_kind", &format!("{}", o), &format!("{}", c))
+            ComparisonResult::matched("callable_kind", &format!("{o}"), &format!("{c}"))
         }
         (Some(o), Some(c)) => ComparisonResult::mismatched(
             "callable_kind",
-            &format!("coroutine={}", o),
-            &format!("coroutine={}", c),
+            &format!("coroutine={o}"),
+            &format!("coroutine={c}"),
             MismatchKind::TypeMismatch,
             MismatchClassification::CandidateDefect,
         ),
         (None, None) => ComparisonResult::matched("callable_kind", "unknown", "unknown"),
         (Some(o), None) => ComparisonResult::mismatched(
             "callable_kind",
-            &format!("coroutine={}", o),
+            &format!("coroutine={o}"),
             "unknown",
             MismatchKind::MissingInCandidate,
             MismatchClassification::CandidateDefect,
@@ -192,7 +198,7 @@ pub fn compare_callable_kind(
         (None, Some(c)) => ComparisonResult::mismatched(
             "callable_kind",
             "unknown",
-            &format!("coroutine={}", c),
+            &format!("coroutine={c}"),
             MismatchKind::MissingInOracle,
             MismatchClassification::OracleExecutionDefect,
         ),
@@ -406,17 +412,17 @@ pub fn compare_cli_flag(
     candidate_parse_result: &Result<String, String>,
 ) -> Vec<ComparisonResult> {
     let oracle_str = match oracle_parse_result {
-        Ok(v) => format!("Ok({})", v),
-        Err(e) => format!("Err({})", e),
+        Ok(v) => format!("Ok({v})"),
+        Err(e) => format!("Err({e})"),
     };
     let candidate_str = match candidate_parse_result {
-        Ok(v) => format!("Ok({})", v),
-        Err(e) => format!("Err({})", e),
+        Ok(v) => format!("Ok({v})"),
+        Err(e) => format!("Err({e})"),
     };
 
     vec![if oracle_parse_result == candidate_parse_result {
         ComparisonResult::matched(
-            &format!("cli_flag.{}", flag_name),
+            &format!("cli_flag.{flag_name}"),
             &oracle_str,
             &candidate_str,
         )
@@ -427,7 +433,7 @@ pub fn compare_cli_flag(
             (Ok(_), Ok(_)) => MismatchKind::ExactMismatch,
         };
         ComparisonResult::mismatched(
-            &format!("cli_flag.{}", flag_name),
+            &format!("cli_flag.{flag_name}"),
             &oracle_str,
             &candidate_str,
             kind,
@@ -458,13 +464,13 @@ pub fn compare_cipher_roundtrip(
 
     if oracle_output == candidate_output {
         results.push(ComparisonResult::matched(
-            &format!("cipher_roundtrip.{}.encrypt", cipher_name),
+            &format!("cipher_roundtrip.{cipher_name}.encrypt"),
             &to_hex(oracle_output),
             &to_hex(candidate_output),
         ));
     } else {
         results.push(ComparisonResult::mismatched(
-            &format!("cipher_roundtrip.{}.encrypt", cipher_name),
+            &format!("cipher_roundtrip.{cipher_name}.encrypt"),
             &to_hex(oracle_output),
             &to_hex(candidate_output),
             MismatchKind::ExactMismatch,
@@ -473,7 +479,7 @@ pub fn compare_cipher_roundtrip(
     }
 
     results.push(ComparisonResult::matched(
-        &format!("cipher_roundtrip.{}.input", cipher_name),
+        &format!("cipher_roundtrip.{cipher_name}.input"),
         &to_hex(oracle_input),
         &to_hex(oracle_input),
     ));
@@ -514,14 +520,14 @@ pub fn compare_process_lifecycle(
     if oracle_clean == candidate_clean {
         results.push(ComparisonResult::matched(
             "process_lifecycle.cleanup",
-            &format!("{}", oracle_clean),
-            &format!("{}", candidate_clean),
+            &format!("{oracle_clean}"),
+            &format!("{candidate_clean}"),
         ));
     } else {
         results.push(ComparisonResult::mismatched(
             "process_lifecycle.cleanup",
-            &format!("leftover={}", oracle_clean),
-            &format!("leftover={}", candidate_clean),
+            &format!("leftover={oracle_clean}"),
+            &format!("leftover={candidate_clean}"),
             MismatchKind::StructuralMismatch,
             MismatchClassification::CandidateDefect,
         ));
@@ -573,15 +579,15 @@ pub fn compare_composition_validity(
 ) -> Vec<ComparisonResult> {
     vec![if oracle_accepted == candidate_accepted {
         ComparisonResult::matched(
-            &format!("composition_validity.{}", composition_key),
-            &format!("{}", oracle_accepted),
-            &format!("{}", candidate_accepted),
+            &format!("composition_validity.{composition_key}"),
+            &format!("{oracle_accepted}"),
+            &format!("{candidate_accepted}"),
         )
     } else {
         ComparisonResult::mismatched(
-            &format!("composition_validity.{}", composition_key),
-            &format!("accepted={}", oracle_accepted),
-            &format!("accepted={}", candidate_accepted),
+            &format!("composition_validity.{composition_key}"),
+            &format!("accepted={oracle_accepted}"),
+            &format!("accepted={candidate_accepted}"),
             MismatchKind::StructuralMismatch,
             MismatchClassification::CandidateDefect,
         )

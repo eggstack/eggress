@@ -25,7 +25,11 @@ pub fn compile_chain_to_native(
 ) -> Result<eggress_uri::ProxyChainSpec, crate::error::CompatError> {
     use crate::error::CompatError;
 
-    if chain.hops.iter().any(|hop| hop.is_backward()) {
+    if chain
+        .hops
+        .iter()
+        .any(super::super::uri::PproxyUri::is_backward)
+    {
         return Err(CompatError::UnsupportedFeature {
             feature: "backward-upstream",
             detail: format!(
@@ -176,14 +180,17 @@ impl NativeTranslation {
 
     /// Legacy warning view: all `Warning`-severity issues, in order.
     pub fn warnings(&self) -> Vec<crate::warnings::CompatWarning> {
-        self.issues.iter().filter_map(|i| i.to_warning()).collect()
+        self.issues
+            .iter()
+            .filter_map(super::super::issues::CompatIssue::to_warning)
+            .collect()
     }
 
     /// Legacy unsupported view: all `Unsupported`-severity issues, in order.
     pub fn unsupported(&self) -> Vec<crate::warnings::UnsupportedFeature> {
         self.issues
             .iter()
-            .filter_map(|i| i.to_unsupported())
+            .filter_map(super::super::issues::CompatIssue::to_unsupported)
             .collect()
     }
 }
@@ -199,7 +206,10 @@ pub fn translate_to_runtime_config(
     // then compile. Security warnings are not needed for internal consumers;
     // translator warnings/unsupported are already in `output`.
     eggress_config::validate::validate_config(&config_file).map_err(|errors| {
-        let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+        let messages: Vec<String> = errors
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
         crate::error::CompatError::ConfigValidation {
             message: messages.join("; "),
         }

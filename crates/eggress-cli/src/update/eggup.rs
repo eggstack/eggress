@@ -342,7 +342,7 @@ fn verify_candidates_and_commit(
     map_commit_outcome(
         receipt.disposition(),
         receipt.rollback_performed(),
-        receipt.failure().map(|report| report.detail()),
+        receipt.failure().map(eggup_core::FailureReport::detail),
         receipt.recovery_path(),
     )
 }

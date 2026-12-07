@@ -356,8 +356,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for ShadowsocksAeadStream<S> {
                         return Poll::Ready(Err(io::Error::new(
                             io::ErrorKind::InvalidData,
                             format!(
-                                "payload length {} exceeds maximum {}",
-                                payload_len, MAX_CHUNK_PAYLOAD
+                                "payload length {payload_len} exceeds maximum {MAX_CHUNK_PAYLOAD}"
                             ),
                         )));
                     }

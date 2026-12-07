@@ -481,7 +481,7 @@ pub fn validate_composition_matrix_file(
     let content = fs::read_to_string(path).map_err(|e| {
         let mut result = CompositionValidationResult::default();
         result.push_error(CompositionValidationError::SchemaVersionMismatch {
-            got: format!("read error: {}", e),
+            got: format!("read error: {e}"),
             expected: "valid TOML file".to_string(),
         });
         result
@@ -490,7 +490,7 @@ pub fn validate_composition_matrix_file(
     let matrix: CompositionMatrix = toml::from_str(&content).map_err(|e| {
         let mut result = CompositionValidationResult::default();
         result.push_error(CompositionValidationError::SchemaVersionMismatch {
-            got: format!("parse error: {}", e),
+            got: format!("parse error: {e}"),
             expected: "valid TOML structure".to_string(),
         });
         result

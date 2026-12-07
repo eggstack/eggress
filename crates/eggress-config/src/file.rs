@@ -36,8 +36,7 @@ fn load_bounded_text_file(path: &str, kind: &str) -> Result<String, ConfigError>
 
     if contents.len() > MAX_CONFIG_SIZE {
         return Err(ConfigError::Io(format!(
-            "{kind} file exceeds maximum size of {} bytes",
-            MAX_CONFIG_SIZE
+            "{kind} file exceeds maximum size of {MAX_CONFIG_SIZE} bytes"
         )));
     }
 

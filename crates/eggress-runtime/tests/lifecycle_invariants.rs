@@ -762,7 +762,7 @@ direct = true
         eggress_runtime::supervisor::ReloadResult::Applied { generation, .. } => {
             assert_eq!(generation, 1);
         }
-        other => panic!("expected Applied for first reload, got {:?}", other),
+        other => panic!("expected Applied for first reload, got {other:?}"),
     }
 
     let gen_after_first = sup.state().generation();
@@ -787,7 +787,7 @@ direct = true
                 "error should mention config issue: {error}"
             );
         }
-        other => panic!("expected Failed for invalid config, got {:?}", other),
+        other => panic!("expected Failed for invalid config, got {other:?}"),
     }
 
     // Generation should not change after the failed reload
@@ -813,7 +813,7 @@ direct = true
         eggress_runtime::supervisor::ReloadResult::Applied { generation, .. } => {
             assert_eq!(generation, 2);
         }
-        other => panic!("expected Applied after recovery, got {:?}", other),
+        other => panic!("expected Applied after recovery, got {other:?}"),
     }
 
     assert_eq!(sup.state().generation(), 2);
@@ -885,7 +885,7 @@ reject = "blocked"
         eggress_runtime::supervisor::ReloadResult::Applied { generation, .. } => {
             assert_eq!(generation, 1);
         }
-        other => panic!("expected Applied, got {:?}", other),
+        other => panic!("expected Applied, got {other:?}"),
     }
 
     // Generation should have advanced
@@ -912,7 +912,7 @@ reject = "blocked"
         eggress_runtime::supervisor::ReloadResult::Applied { generation, .. } => {
             assert_eq!(generation, 2);
         }
-        other => panic!("expected Applied for second reload, got {:?}", other),
+        other => panic!("expected Applied for second reload, got {other:?}"),
     }
     assert_eq!(sup.state().generation(), 2);
 }

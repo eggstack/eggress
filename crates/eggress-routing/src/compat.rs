@@ -53,7 +53,7 @@ impl CompatRegexRule {
         let mut buf = [0u8; 320];
         match fmt_target(hostname, port, &mut buf) {
             Some(target) => self.pattern.is_match(target),
-            None => self.pattern.is_match(&format!("{}:{}", hostname, port)),
+            None => self.pattern.is_match(&format!("{hostname}:{port}")),
         }
     }
 }

@@ -493,7 +493,7 @@ async fn run_pproxy_scenario(
         })
         .collect();
 
-    let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let arg_refs: Vec<&str> = args.iter().map(std::string::String::as_str).collect();
     let mut proc = start_pproxy_with_args(&arg_refs).await;
 
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -604,7 +604,7 @@ async fn run_scenario_comparison(scenario: &OracleScenario) -> ScenarioResult {
 #[test]
 fn oracle_gate_check() {
     if !oracle_gate_enabled() {
-        eprintln!("oracle tests skipped: set {}=1 to enable", ORACLE_GATE_VAR);
+        eprintln!("oracle tests skipped: set {ORACLE_GATE_VAR}=1 to enable");
     }
 }
 

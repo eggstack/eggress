@@ -92,7 +92,7 @@ impl TargetResolver for RouteEngineTargetResolver {
                     "reverse route rejected by policy",
                 );
                 TargetResolution::Reject {
-                    reason: format!("route rejected: {:?}", reason),
+                    reason: format!("route rejected: {reason:?}"),
                 }
             }
         }
@@ -124,7 +124,7 @@ mod tests {
                 assert_eq!(host, "127.0.0.1");
                 assert_eq!(port, 8080);
             }
-            other => panic!("expected Connect, got {:?}", other),
+            other => panic!("expected Connect, got {other:?}"),
         }
     }
 
@@ -144,7 +144,7 @@ mod tests {
         // — routing is a gate, not a redirect.
         match resolver.resolve() {
             TargetResolution::Connect { port, .. } => assert_eq!(port, 9090),
-            other => panic!("expected Connect, got {:?}", other),
+            other => panic!("expected Connect, got {other:?}"),
         }
     }
 
@@ -168,9 +168,9 @@ mod tests {
         );
         match resolver.resolve() {
             TargetResolution::Reject { reason } => {
-                assert!(reason.contains("route rejected"), "reason: {}", reason);
+                assert!(reason.contains("route rejected"), "reason: {reason}");
             }
-            other => panic!("expected Reject, got {:?}", other),
+            other => panic!("expected Reject, got {other:?}"),
         }
     }
 

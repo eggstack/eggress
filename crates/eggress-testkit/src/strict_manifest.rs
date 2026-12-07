@@ -491,7 +491,10 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
         if !rec.category.is_empty() && !ALLOWED_CATEGORIES.contains(&rec.category.as_str()) {
             errs.push(StrictValidationError::UnknownCategory {
                 value: rec.category.clone(),
-                allowed: ALLOWED_CATEGORIES.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_CATEGORIES
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -499,7 +502,10 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
         if !rec.status.is_empty() && !ALLOWED_STATUSES.contains(&rec.status.as_str()) {
             errs.push(StrictValidationError::UnknownStatus {
                 value: rec.status.clone(),
-                allowed: ALLOWED_STATUSES.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_STATUSES
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -507,7 +513,10 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
         if !rec.comparator.is_empty() && !ALLOWED_COMPARATORS.contains(&rec.comparator.as_str()) {
             errs.push(StrictValidationError::UnknownComparator {
                 value: rec.comparator.clone(),
-                allowed: ALLOWED_COMPARATORS.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_COMPARATORS
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -515,7 +524,10 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
         if !rec.owner.is_empty() && !ALLOWED_OWNERS.contains(&rec.owner.as_str()) {
             errs.push(StrictValidationError::UnknownOwner {
                 value: rec.owner.clone(),
-                allowed: ALLOWED_OWNERS.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_OWNERS
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -523,7 +535,10 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
         if !rec.milestone.is_empty() && !ALLOWED_MILESTONES.contains(&rec.milestone.as_str()) {
             errs.push(StrictValidationError::UnknownMilestone {
                 value: rec.milestone.clone(),
-                allowed: ALLOWED_MILESTONES.iter().map(|s| s.to_string()).collect(),
+                allowed: ALLOWED_MILESTONES
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             });
         }
 
@@ -535,7 +550,7 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
                 value: rec.evidence_level.clone(),
                 allowed: ALLOWED_EVIDENCE_LEVELS
                     .iter()
-                    .map(|s| s.to_string())
+                    .map(std::string::ToString::to_string)
                     .collect(),
             });
         }
@@ -548,7 +563,7 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
                 value: rec.implementation_state.clone(),
                 allowed: ALLOWED_IMPLEMENTATION_STATES
                     .iter()
-                    .map(|s| s.to_string())
+                    .map(std::string::ToString::to_string)
                     .collect(),
             });
         }
@@ -630,7 +645,7 @@ pub fn validate_strict_manifest(manifest: &StrictManifest) -> Result<(), StrictV
                 value: rec.certification_scope.clone(),
                 allowed: ALLOWED_CERTIFICATION_SCOPES
                     .iter()
-                    .map(|s| s.to_string())
+                    .map(std::string::ToString::to_string)
                     .collect(),
             });
         }
@@ -805,7 +820,7 @@ pub fn generate_strict_report(manifest: &StrictManifest) -> String {
     out.push_str("| Status | Count |\n");
     out.push_str("|--------|-------|\n");
     for (status, count) in &summary.by_status {
-        out.push_str(&format!("| {} | {} |\n", status, count));
+        out.push_str(&format!("| {status} | {count} |\n"));
     }
     out.push('\n');
 
@@ -813,7 +828,7 @@ pub fn generate_strict_report(manifest: &StrictManifest) -> String {
     out.push_str("| Category | Count |\n");
     out.push_str("|----------|-------|\n");
     for (category, count) in &summary.by_category {
-        out.push_str(&format!("| {} | {} |\n", category, count));
+        out.push_str(&format!("| {category} | {count} |\n"));
     }
     out.push('\n');
 
@@ -821,7 +836,7 @@ pub fn generate_strict_report(manifest: &StrictManifest) -> String {
     out.push_str("| Owner | Count |\n");
     out.push_str("|-------|-------|\n");
     for (owner, count) in &summary.by_owner {
-        out.push_str(&format!("| {} | {} |\n", owner, count));
+        out.push_str(&format!("| {owner} | {count} |\n"));
     }
     out.push('\n');
 
@@ -829,7 +844,7 @@ pub fn generate_strict_report(manifest: &StrictManifest) -> String {
     out.push_str("| Milestone | Count |\n");
     out.push_str("|-----------|-------|\n");
     for (milestone, count) in &summary.by_milestone {
-        out.push_str(&format!("| {} | {} |\n", milestone, count));
+        out.push_str(&format!("| {milestone} | {count} |\n"));
     }
     out.push('\n');
 
@@ -837,7 +852,7 @@ pub fn generate_strict_report(manifest: &StrictManifest) -> String {
     out.push_str("| Scope | Count |\n");
     out.push_str("|-------|-------|\n");
     for (scope, count) in &summary.by_certification_scope {
-        out.push_str(&format!("| {} | {} |\n", scope, count));
+        out.push_str(&format!("| {scope} | {count} |\n"));
     }
     out.push('\n');
 
@@ -1597,7 +1612,7 @@ mod tests {
                     assert_eq!(wheel_hash.len(), 64); // SHA256 hex = 64 chars
                 }
                 Err(e) => {
-                    eprintln!("load_oracle_hashes: {}", e);
+                    eprintln!("load_oracle_hashes: {e}");
                 }
             }
         }
@@ -1614,7 +1629,7 @@ mod tests {
                     assert_eq!(prov.oracle.source, "pypi");
                 }
                 Err(e) => {
-                    eprintln!("load_oracle_provenance: {}", e);
+                    eprintln!("load_oracle_provenance: {e}");
                 }
             }
         }

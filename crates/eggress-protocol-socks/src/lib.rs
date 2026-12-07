@@ -246,7 +246,7 @@ mod tests {
             assert!(result.is_err());
             match result.unwrap_err() {
                 Socks4Error::InvalidVersion(v) => assert_eq!(v, 0x05),
-                other => panic!("expected InvalidVersion, got {:?}", other),
+                other => panic!("expected InvalidVersion, got {other:?}"),
             }
         });
 
@@ -271,7 +271,7 @@ mod tests {
             assert!(result.is_err());
             match result.unwrap_err() {
                 Socks4Error::UnsupportedCommand(cmd) => assert_eq!(cmd, 0x02),
-                other => panic!("expected UnsupportedCommand, got {:?}", other),
+                other => panic!("expected UnsupportedCommand, got {other:?}"),
             }
         });
 

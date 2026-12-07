@@ -111,7 +111,7 @@ pub async fn handle_request(
                                 .hops
                                 .iter()
                                 .flat_map(|h| h.protocols.iter())
-                                .map(|p| format!("{:?}", p).to_lowercase())
+                                .map(|p| format!("{p:?}").to_lowercase())
                                 .collect();
                             let tcp_connect = if caps.is_tcp_supported() {
                                 "supported"

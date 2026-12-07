@@ -25,7 +25,7 @@ pub fn default_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     }
     let config: Arc<ClientConfig> = TlsClientConfigBuilder::new()
         .with_system_roots()
-        .and_then(|builder| builder.build())?;
+        .and_then(TlsClientConfigBuilder::build)?;
     // On a concurrent-build race, return the winner so all callers share
     // one Arc (the sharing is asserted by tests).
     match DEFAULT_CLIENT_CONFIG.set(Arc::clone(&config)) {
@@ -45,8 +45,8 @@ pub fn default_h2_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     }
     let config: Arc<ClientConfig> = TlsClientConfigBuilder::new()
         .with_system_roots()
-        .map(|builder| builder.with_h2_alpn())
-        .and_then(|builder| builder.build())?;
+        .map(TlsClientConfigBuilder::with_h2_alpn)
+        .and_then(TlsClientConfigBuilder::build)?;
     match DEFAULT_H2_CLIENT_CONFIG.set(Arc::clone(&config)) {
         Ok(()) => Ok(config),
         Err(_) => Ok(Arc::clone(
@@ -112,8 +112,8 @@ pub fn default_insecure_client_config() -> Result<Arc<ClientConfig>, TlsError> {
     }
     let config: Arc<ClientConfig> = TlsClientConfigBuilder::new()
         .with_system_roots()
-        .map(|builder| builder.with_insecure())
-        .and_then(|builder| builder.build())?;
+        .map(TlsClientConfigBuilder::with_insecure)
+        .and_then(TlsClientConfigBuilder::build)?;
     match DEFAULT_INSECURE_CLIENT_CONFIG.set(Arc::clone(&config)) {
         Ok(()) => Ok(config),
         Err(_) => Ok(Arc::clone(
@@ -133,7 +133,7 @@ pub fn default_insecure_h2_client_config() -> Result<Arc<ClientConfig>, TlsError
     let config: Arc<ClientConfig> = TlsClientConfigBuilder::new()
         .with_system_roots()
         .map(|builder| builder.with_insecure().with_h2_alpn())
-        .and_then(|builder| builder.build())?;
+        .and_then(TlsClientConfigBuilder::build)?;
     match DEFAULT_INSECURE_H2_CLIENT_CONFIG.set(Arc::clone(&config)) {
         Ok(()) => Ok(config),
         Err(_) => Ok(Arc::clone(
@@ -176,8 +176,11 @@ impl TlsClientConfigBuilder {
     /// [`TlsClientConfigBuilder::with_custom_ca_pem`] *replaces* this set
     /// rather than extending it.
     pub fn with_system_roots(mut self) -> Result<Self, TlsError> {
-        self.root_store
-            .extend(webpki_roots::TLS_SERVER_ROOTS.iter().map(|r| r.to_owned()));
+        self.root_store.extend(
+            webpki_roots::TLS_SERVER_ROOTS
+                .iter()
+                .map(rustls::pki_types::TrustAnchor::to_owned),
+        );
         Ok(self)
     }
 

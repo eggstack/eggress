@@ -164,7 +164,7 @@ impl RuntimeState {
             if let Some(handle) = self
                 .health_runtime
                 .lock()
-                .unwrap_or_else(|error| error.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone()
             {
                 health.start_probes_on(&handle, &upstreams);

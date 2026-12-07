@@ -19,7 +19,7 @@ pub fn validate_config_security(config: &ConfigFile) -> Vec<ConfigWarning> {
     // 35.2 / 35.7: Warn about non-loopback listener binds without auth
     if let Some(ref listeners) = config.listeners {
         for (i, listener) in listeners.iter().enumerate() {
-            let path = format!("listeners[{}].bind", i);
+            let path = format!("listeners[{i}].bind");
             if !is_loopback_bind(&listener.bind) {
                 let has_auth = listener.auth.is_some();
                 let has_shadowsocks = listener.shadowsocks.is_some();
@@ -48,7 +48,7 @@ pub fn validate_config_security(config: &ConfigFile) -> Vec<ConfigWarning> {
                         .any(|protocol| matches!(protocol.as_str(), "http" | "socks4" | "socks5"))
                 {
                     warnings.push(ConfigWarning {
-                        path: format!("listeners[{}].tls", i),
+                        path: format!("listeners[{i}].tls"),
                         message: format!(
                             "listener '{}' binds to {} with password authentication but \
                              no [listeners.tls] — HTTP/SOCKS credentials may be transmitted \
@@ -72,21 +72,19 @@ pub fn validate_config_security(config: &ConfigFile) -> Vec<ConfigWarning> {
                 warnings.push(ConfigWarning {
                     path: "admin.bind".to_string(),
                     message: format!(
-                        "admin server binds to {} over plaintext HTTP — Basic/Bearer \
+                        "admin server binds to {bind} over plaintext HTTP — Basic/Bearer \
                          credentials, status, metrics, and routing topology are exposed to \
                          the network; bind to loopback, use a VPN or SSH tunnel, or place a \
                          TLS-terminating reverse proxy in front and set [admin] \
                          allowed_hosts to the proxy host name",
-                        bind,
                     ),
                 });
                 if admin.auth.is_none() {
                     warnings.push(ConfigWarning {
                         path: "admin.bind".to_string(),
                         message: format!(
-                            "admin server binds to {} without authentication — \
+                            "admin server binds to {bind} without authentication — \
                              this may expose admin endpoints to untrusted networks",
-                            bind,
                         ),
                     });
                 }
@@ -97,7 +95,7 @@ pub fn validate_config_security(config: &ConfigFile) -> Vec<ConfigWarning> {
     // 35.5 / 35.7: Warn about non-loopback reverse control_bind without auth
     if let Some(ref servers) = config.reverse_servers {
         for (i, server) in servers.iter().enumerate() {
-            let path = format!("reverse_servers[{}].control_bind", i);
+            let path = format!("reverse_servers[{i}].control_bind");
             if !is_loopback_bind(&server.control_bind) {
                 let has_auth = server.auth_username.is_some()
                     && (server.auth_password.is_some() || server.auth_password_env.is_some());
@@ -149,7 +147,7 @@ fn warn_literal_only_cidr_reject_rules(config: &ConfigFile, warnings: &mut Vec<C
         if let Some(ref expr) = rule.match_expr {
             collect_private_destination_cidr(
                 expr,
-                &format!("rules[{}].match", i),
+                &format!("rules[{i}].match"),
                 0,
                 &mut host_condition,
                 &mut private_cidr,

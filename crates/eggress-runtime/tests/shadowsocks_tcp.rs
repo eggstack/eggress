@@ -364,11 +364,10 @@ upstream_group = "tcp-upstream"
         stream.read_exact(&mut reply).await.unwrap();
         assert_eq!(
             reply[1], 0x00,
-            "SOCKS5 CONNECT should succeed with method {}",
-            method_name
+            "SOCKS5 CONNECT should succeed with method {method_name}"
         );
 
-        let payload = format!("hello-{}", method_name);
+        let payload = format!("hello-{method_name}");
         stream.write_all(payload.as_bytes()).await.unwrap();
 
         let mut buf = [0u8; 4096];
@@ -386,8 +385,7 @@ upstream_group = "tcp-upstream"
         let result = tokio::time::timeout(std::time::Duration::from_secs(5), jh).await;
         assert!(
             result.is_ok(),
-            "shutdown should complete within timeout for method {}",
-            method_name
+            "shutdown should complete within timeout for method {method_name}"
         );
     }
 }
@@ -649,8 +647,7 @@ upstream_group = "tcp-upstream"
     let response_str = String::from_utf8_lossy(&response);
     assert!(
         response_str.starts_with("HTTP/1.1 200"),
-        "HTTP CONNECT should succeed, got: {}",
-        response_str
+        "HTTP CONNECT should succeed, got: {response_str}"
     );
 
     // Send data through the tunneled connection

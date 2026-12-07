@@ -62,7 +62,7 @@ pub(crate) fn load_pproxy_rule_file(
     let rule_file =
         crate::regex_compat::PproxyRuleFile::load(std::path::Path::new(path)).map_err(|error| {
             CompatError::ConfigValidation {
-                message: format!("failed to load pproxy rule file '{}': {}", path, error),
+                message: format!("failed to load pproxy rule file '{path}': {error}"),
             }
         })?;
     for diagnostic in &rule_file.diagnostics {
@@ -90,8 +90,7 @@ pub(crate) fn load_pproxy_rule_file(
     if rule_file.entries.iter().any(|entry| entry.uses_fancy) {
         return Err(CompatError::ConfigValidation {
             message: format!(
-                "pproxy rule file '{}' uses regex features unavailable in native routing",
-                path
+                "pproxy rule file '{path}' uses regex features unavailable in native routing"
             ),
         });
     }

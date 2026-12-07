@@ -351,7 +351,7 @@ impl Socks5Upstream {
                                     }
                                     let port = stream.read_u16().await.unwrap_or(0);
                                     let domain = String::from_utf8_lossy(&domain);
-                                    format!("{}:{}", domain, port)
+                                    format!("{domain}:{port}")
                                 }
                                 0x04 => {
                                     let mut addr = [0u8; 16];

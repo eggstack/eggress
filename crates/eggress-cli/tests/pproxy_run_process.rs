@@ -33,7 +33,9 @@ impl Drop for ProcessGuard {
 }
 
 fn run_with_timeout(args: &[&str], timeout_ms: u64) -> std::process::Output {
-    let _guard = LISTENER_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LISTENER_MUTEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut child = eggress_bin()
         .args(args)
         .stdout(std::process::Stdio::piped())
@@ -81,7 +83,9 @@ fn run_with_timeout(args: &[&str], timeout_ms: u64) -> std::process::Output {
 }
 
 fn run_and_kill(args: &[&str], timeout_ms: u64) -> (Option<i32>, String) {
-    let _guard = LISTENER_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LISTENER_MUTEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut child = eggress_bin()
         .args(args)
         .stdout(std::process::Stdio::null())
@@ -467,7 +471,9 @@ fn eggress_bin_with_log(value: &str) -> Command {
 }
 
 fn run_nested_and_collect_both(args: &[&str], timeout_ms: u64) -> (Option<i32>, String, String) {
-    let _guard = LISTENER_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LISTENER_MUTEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let stdout_tmp = tempfile::NamedTempFile::new().expect("failed to create temp file");
     let stderr_tmp = tempfile::NamedTempFile::new().expect("failed to create temp file");
     let stdout_path = stdout_tmp.path().to_path_buf();
@@ -508,7 +514,9 @@ fn run_nested_with_log_and_collect_both(
     args: &[&str],
     timeout_ms: u64,
 ) -> (Option<i32>, String, String) {
-    let _guard = LISTENER_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LISTENER_MUTEX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let stdout_tmp = tempfile::NamedTempFile::new().expect("failed to create temp file");
     let stderr_tmp = tempfile::NamedTempFile::new().expect("failed to create temp file");
     let stdout_path = stdout_tmp.path().to_path_buf();

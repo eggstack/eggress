@@ -43,7 +43,7 @@ protocols = ["http"]
             assert_eq!(generation, 1);
             assert_eq!(upstreams, 0);
         }
-        other => panic!("expected Applied, got {:?}", other),
+        other => panic!("expected Applied, got {other:?}"),
     }
 }
 
@@ -80,11 +80,10 @@ protocols = ["http"]
         eggress_runtime::supervisor::ReloadResult::Failed { error } => {
             assert!(
                 error.contains("config") || error.contains("load"),
-                "error should mention config issue: {}",
-                error
+                "error should mention config issue: {error}"
             );
         }
-        other => panic!("expected Failed for invalid config, got {:?}", other),
+        other => panic!("expected Failed for invalid config, got {other:?}"),
     }
 
     let gen_after = sup.state().generation();
@@ -116,7 +115,7 @@ protocols = ["http"]
             assert_eq!(generation, 1);
             assert_eq!(sup.state().generation(), 1);
         }
-        other => panic!("expected Applied, got {:?}", other),
+        other => panic!("expected Applied, got {other:?}"),
     }
 
     let result2 = sup.reload_config();
@@ -125,7 +124,7 @@ protocols = ["http"]
             assert_eq!(generation, 2);
             assert_eq!(sup.state().generation(), 2);
         }
-        other => panic!("expected Applied, got {:?}", other),
+        other => panic!("expected Applied, got {other:?}"),
     }
 }
 
@@ -176,11 +175,10 @@ protocols = ["socks5"]
         eggress_runtime::supervisor::ReloadResult::Rejected { reason } => {
             assert!(
                 reason.contains("listener count") || reason.contains("restart required"),
-                "reason should mention topology change: {}",
-                reason
+                "reason should mention topology change: {reason}"
             );
         }
-        other => panic!("expected Rejected, got {:?}", other),
+        other => panic!("expected Rejected, got {other:?}"),
     }
 }
 
@@ -225,11 +223,10 @@ protocols = ["http"]
         eggress_runtime::supervisor::ReloadResult::Rejected { reason } => {
             assert!(
                 reason.contains("name changed"),
-                "reason should mention name change: {}",
-                reason
+                "reason should mention name change: {reason}"
             );
         }
-        other => panic!("expected Rejected for name change, got {:?}", other),
+        other => panic!("expected Rejected for name change, got {other:?}"),
     }
 }
 
@@ -274,11 +271,10 @@ protocols = ["http"]
         eggress_runtime::supervisor::ReloadResult::Rejected { reason } => {
             assert!(
                 reason.contains("bind"),
-                "reason should mention bind change: {}",
-                reason
+                "reason should mention bind change: {reason}"
             );
         }
-        other => panic!("expected Rejected for bind change, got {:?}", other),
+        other => panic!("expected Rejected for bind change, got {other:?}"),
     }
 }
 

@@ -585,7 +585,7 @@ async fn differential_http_forward() {
 
 [[listeners]]
 name = "http-in"
-bind = "127.0.0.1:{port}"
+bind = "127.0.0.1:{egress_port}"
 protocols = ["http"]
 
 [[rules]]
@@ -595,7 +595,6 @@ direct = true
 [routing]
 default = "direct"
 "#,
-        port = egress_port,
     );
     let (egress_addr, cancel, jh) = start_eggress_from_toml_running(&toml).await;
     let egress_result = send_http_forward(egress_addr, request.as_bytes()).await;
@@ -755,7 +754,7 @@ async fn differential_socks5_udp_associate() {
     // Note: pproxy UDP ASSOCIATE is broken on macOS (SelectorDatagramTransport error)
     // so we only test eggress UDP ASSOCIATE as a smoke test.
     let pproxy_tcp_port = eggress_testkit::get_free_port().await;
-    let listen_tcp = format!("socks5://127.0.0.1:{}", pproxy_tcp_port);
+    let listen_tcp = format!("socks5://127.0.0.1:{pproxy_tcp_port}");
     let pproxy = start_pproxy_with_args(&["-l", &listen_tcp, "-r", "direct"]).await;
     assert_port_ready(pproxy_tcp_port, Duration::from_secs(5)).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -768,7 +767,7 @@ async fn differential_socks5_udp_associate() {
 
 [[listeners]]
 name = "socks-in"
-bind = "127.0.0.1:{port}"
+bind = "127.0.0.1:{egress_tcp_port}"
 protocols = ["socks5"]
 
 [listeners.udp]
@@ -781,7 +780,6 @@ direct = true
 [routing]
 default = "direct"
 "#,
-        port = egress_tcp_port,
     );
     let (egress_addr, cancel, jh) = start_eggress_from_toml_running(&toml).await;
 
@@ -820,7 +818,7 @@ async fn differential_standalone_udp() {
 
     // pproxy standalone UDP
     let pproxy_port = eggress_testkit::get_free_port().await;
-    let listen = format!("socks5://127.0.0.1:{}", pproxy_port);
+    let listen = format!("socks5://127.0.0.1:{pproxy_port}");
     let pproxy = start_pproxy_with_args(&["-l", &listen, "-ul", &listen, "-r", "direct"]).await;
     assert_port_ready(pproxy_port, Duration::from_secs(5)).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -895,7 +893,7 @@ async fn differential_scheduler_round_robin() {
     let pproxy_port = eggress_testkit::get_free_port().await;
     let mut pproxy = start_pproxy_with_args(&[
         "-l",
-        &format!("socks5://127.0.0.1:{}", pproxy_port),
+        &format!("socks5://127.0.0.1:{pproxy_port}"),
         "-r",
         "direct",
     ])
@@ -953,7 +951,7 @@ async fn differential_block_behavior() {
     let block_pattern = "{127\\.0\\.0\\.1}".to_string();
     let mut pproxy = start_pproxy_with_args(&[
         "-l",
-        &format!("socks5://127.0.0.1:{}", pproxy_port),
+        &format!("socks5://127.0.0.1:{pproxy_port}"),
         "-r",
         "direct",
         "-b",
@@ -1327,7 +1325,7 @@ async fn differential_trojan_upstream() {
     let pproxy_port = eggress_testkit::get_free_port().await;
     let cert_path = cert_file.path().to_str().unwrap();
     let key_path = key_file.path().to_str().unwrap();
-    let listen = format!("trojan+ssl://127.0.0.1:{}#{}", pproxy_port, password);
+    let listen = format!("trojan+ssl://127.0.0.1:{pproxy_port}#{password}");
     let mut pproxy = start_pproxy_with_args(&[
         "-l",
         &listen,
@@ -1420,7 +1418,7 @@ async fn differential_trojan_auth_failure() {
     let pproxy_port = eggress_testkit::get_free_port().await;
     let cert_path = cert_file.path().to_str().unwrap();
     let key_path = key_file.path().to_str().unwrap();
-    let listen = format!("trojan+ssl://127.0.0.1:{}#{}", pproxy_port, password);
+    let listen = format!("trojan+ssl://127.0.0.1:{pproxy_port}#{password}");
     let mut pproxy = start_pproxy_with_args(&[
         "-l",
         &listen,

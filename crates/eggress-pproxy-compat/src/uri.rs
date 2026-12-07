@@ -111,7 +111,7 @@ impl PproxyUri {
         if self.scheme == "unix" {
             if let Some(ref p) = self.path {
                 let redacted_path = redact_unix_path(p);
-                return format!("unix://{}", redacted_path);
+                return format!("unix://{redacted_path}");
             }
             return "unix://****".to_string();
         }
@@ -122,11 +122,11 @@ impl PproxyUri {
             ""
         };
         let rule_str = match &self.rule {
-            Some(r) => format!("?rule={}", r),
+            Some(r) => format!("?rule={r}"),
             None => String::new(),
         };
         let rules_file_str = match &self.rules_file {
-            Some(rf) => format!("?rules_file={}", rf),
+            Some(rf) => format!("?rules_file={rf}"),
             None => String::new(),
         };
         let suffix = self
@@ -137,7 +137,7 @@ impl PproxyUri {
         let bind = self
             .local_bind
             .as_deref()
-            .map(|b| format!("/@{}", b))
+            .map(|b| format!("/@{b}"))
             .unwrap_or_default();
         let plugins = if self.plugins.is_empty() {
             String::new()
@@ -218,7 +218,7 @@ fn redact_unix_path(path: &str) -> String {
     match path.rfind('/') {
         Some(pos) => {
             let dir = &path[..=pos];
-            format!("{}****", dir)
+            format!("{dir}****")
         }
         None => "****".to_string(),
     }
@@ -460,7 +460,7 @@ pub fn parse_pproxy_uri(uri: &str) -> Result<PproxyUri, CompatError> {
             });
         } else {
             // Treat bare content as a relative path
-            format!("/{}", after_scheme)
+            format!("/{after_scheme}")
         };
         let (rule, rules_file, rule_suffix) = query
             .map(extract_query_params)
@@ -800,7 +800,7 @@ impl PproxyChain {
     pub fn redacted_display(&self) -> String {
         self.hops
             .iter()
-            .map(|h| h.redacted_display())
+            .map(PproxyUri::redacted_display)
             .collect::<Vec<_>>()
             .join("__")
     }
@@ -1686,7 +1686,7 @@ mod tests {
             "30",
         ]
         .iter()
-        .map(|s| s.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
         let redacted = redact_argv_for_annotation(&args);
         assert_eq!(
@@ -1702,7 +1702,7 @@ mod tests {
     fn test_redact_argv_for_annotation_username_only_and_fragments() {
         let args: Vec<String> = ["-l", "socks5://user@proxy:1080#u:p", "-r", "direct://"]
             .iter()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         let redacted = redact_argv_for_annotation(&args);
         assert_eq!(redacted, "-l socks5://****@proxy:1080#**** -r direct://");

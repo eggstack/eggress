@@ -13,12 +13,12 @@ pub(crate) fn parse_duration(s: &str) -> Result<std::time::Duration, String> {
     let (num_part, unit) = if let Some(pos) = s.find(|c: char| c.is_alphabetic()) {
         (&s[..pos], &s[pos..])
     } else {
-        return Err(format!("missing unit in duration: {}", s));
+        return Err(format!("missing unit in duration: {s}"));
     };
 
     let value: u64 = num_part
         .parse()
-        .map_err(|_| format!("invalid duration value: {}", num_part))?;
+        .map_err(|_| format!("invalid duration value: {num_part}"))?;
 
     match unit {
         "ns" => Ok(std::time::Duration::from_nanos(value)),
@@ -28,16 +28,16 @@ pub(crate) fn parse_duration(s: &str) -> Result<std::time::Duration, String> {
         "m" => value
             .checked_mul(60)
             .map(std::time::Duration::from_secs)
-            .ok_or_else(|| format!("duration overflow: {}m", value)),
+            .ok_or_else(|| format!("duration overflow: {value}m")),
         "h" => value
             .checked_mul(3600)
             .map(std::time::Duration::from_secs)
-            .ok_or_else(|| format!("duration overflow: {}h", value)),
+            .ok_or_else(|| format!("duration overflow: {value}h")),
         "d" => value
             .checked_mul(86400)
             .map(std::time::Duration::from_secs)
-            .ok_or_else(|| format!("duration overflow: {}d", value)),
-        _ => Err(format!("unknown duration unit: {}", unit)),
+            .ok_or_else(|| format!("duration overflow: {value}d")),
+        _ => Err(format!("unknown duration unit: {unit}")),
     }
 }
 
@@ -54,13 +54,13 @@ pub(crate) fn validate_timeouts(
             if d.is_zero() {
                 errors.push(ConfigError::validation(
                     "timeouts.handshake",
-                    &format!("must be greater than 0, got: {}", handshake),
+                    &format!("must be greater than 0, got: {handshake}"),
                 ));
             }
         } else {
             errors.push(ConfigError::validation(
                 "timeouts.handshake",
-                &format!("invalid duration: {}", handshake),
+                &format!("invalid duration: {handshake}"),
             ));
         }
     }
@@ -69,13 +69,13 @@ pub(crate) fn validate_timeouts(
             if d.is_zero() {
                 errors.push(ConfigError::validation(
                     "timeouts.connect",
-                    &format!("must be greater than 0, got: {}", connect),
+                    &format!("must be greater than 0, got: {connect}"),
                 ));
             }
         } else {
             errors.push(ConfigError::validation(
                 "timeouts.connect",
-                &format!("invalid duration: {}", connect),
+                &format!("invalid duration: {connect}"),
             ));
         }
     }
@@ -90,7 +90,7 @@ pub(crate) fn validate_process(
         if !valid_levels.contains(&log_level.as_str()) {
             errors.push(ConfigError::validation(
                 "process.log_level",
-                &format!("unknown log level: {}", log_level),
+                &format!("unknown log level: {log_level}"),
             ));
         }
     }
@@ -98,7 +98,7 @@ pub(crate) fn validate_process(
         if parse_duration(shutdown_grace).is_err() {
             errors.push(ConfigError::validation(
                 "process.shutdown_grace",
-                &format!("invalid duration: {}", shutdown_grace),
+                &format!("invalid duration: {shutdown_grace}"),
             ));
         }
     }
@@ -112,7 +112,7 @@ pub(crate) fn validate_admin(admin: &crate::model::AdminConfig, errors: &mut Vec
         {
             errors.push(ConfigError::validation(
                 "admin.bind",
-                &format!("invalid bind address: {}", bind),
+                &format!("invalid bind address: {bind}"),
             ));
         }
     }
@@ -190,7 +190,7 @@ pub(crate) fn validate_admin(admin: &crate::model::AdminConfig, errors: &mut Vec
             if !path.starts_with('/') {
                 errors.push(ConfigError::validation(
                     "admin.pac.path",
-                    &format!("PAC path must start with '/': {}", path),
+                    &format!("PAC path must start with '/': {path}"),
                 ));
             }
         }
@@ -211,7 +211,7 @@ pub(crate) fn validate_admin(admin: &crate::model::AdminConfig, errors: &mut Vec
         let mut seen_paths = HashSet::new();
 
         for (i, entry) in static_content.iter().enumerate() {
-            let path = format!("admin.static_content[{}]", i);
+            let path = format!("admin.static_content[{i}]");
 
             if !entry.path.starts_with('/') {
                 errors.push(ConfigError::validation(

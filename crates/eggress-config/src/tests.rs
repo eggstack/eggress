@@ -132,8 +132,7 @@ version = 1
     let err = result.unwrap_err();
     assert!(
         matches!(err, ConfigError::Parse(_)),
-        "expected Parse error, got {:?}",
-        err
+        "expected Parse error, got {err:?}"
     );
 }
 
@@ -149,8 +148,7 @@ version = 2
     let err = result.unwrap_err();
     assert!(
         matches!(err, ConfigError::UnsupportedVersion(2)),
-        "expected UnsupportedVersion, got {:?}",
-        err
+        "expected UnsupportedVersion, got {err:?}"
     );
 }
 
@@ -350,8 +348,7 @@ protocols = ["http"]
     let msg = format!("{}", errors[0]);
     assert!(
         msg.contains("listeners[1]"),
-        "error should contain path: {}",
-        msg
+        "error should contain path: {msg}"
     );
 }
 
@@ -1684,8 +1681,7 @@ upstream_group = "main"
     let err_msg = format!("{}", result.unwrap_err());
     assert!(
         err_msg.contains("no UDP-capable upstreams"),
-        "error should mention UDP capability: {}",
-        err_msg
+        "error should mention UDP capability: {err_msg}"
     );
 }
 

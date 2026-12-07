@@ -40,7 +40,7 @@ fn tcp_salt_replay_window() -> &'static Mutex<SaltReplayWindow> {
 fn check_tcp_salt_replay(salt: &[u8]) -> bool {
     let mut window = tcp_salt_replay_window()
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if window.seen.contains(salt) {
         return true;
     }
@@ -295,7 +295,7 @@ mod tests {
             let mut response = vec![0u8; 64];
             let n = conn.read(&mut response).await.unwrap();
             response.truncate(n);
-            assert_eq!(response, b"ping", "method {} failed", method);
+            assert_eq!(response, b"ping", "method {method} failed");
 
             server_jh.await.unwrap();
         }
@@ -442,7 +442,7 @@ mod tests {
             let mut response = vec![0u8; 64];
             let n = conn.read(&mut response).await.unwrap();
             response.truncate(n);
-            assert_eq!(response, b"test-data", "method {} failed", method);
+            assert_eq!(response, b"test-data", "method {method} failed");
 
             server_jh.await.unwrap();
         }

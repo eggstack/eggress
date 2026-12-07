@@ -405,11 +405,11 @@ where
         .header(http::header::HOST, &authority);
 
     if let Some((user, pass)) = auth {
-        let credentials = format!("{}:{}", user, pass);
+        let credentials = format!("{user}:{pass}");
         let encoded = base64::engine::general_purpose::STANDARD.encode(credentials);
         builder = builder.header(
             http::header::PROXY_AUTHORIZATION,
-            format!("Basic {}", encoded),
+            format!("Basic {encoded}"),
         );
     }
 
@@ -485,7 +485,7 @@ impl H2PoolKey {
             endpoint_host: host.to_string(),
             endpoint_port: port,
             use_tls,
-            server_name: server_name.map(|s| s.to_string()),
+            server_name: server_name.map(std::string::ToString::to_string),
             auth_hash,
             hop_index,
         }
@@ -590,7 +590,7 @@ impl H2ConnectionPool {
         let entries: Vec<Arc<H2ConnectionEntry>> = self
             .entries
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .cloned()
             .collect();
@@ -635,7 +635,7 @@ impl H2ConnectionPool {
 
         self.entries
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(Arc::clone(&entry));
         H2_PROTOCOL_METRICS
             .connections_opened
@@ -673,7 +673,7 @@ impl H2ConnectionPool {
         let idle_timeout = self.idle_timeout.as_nanos().min(u64::MAX as u128) as u64;
         self.entries
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|entry| {
                 if entry.retired.load(Ordering::Acquire) {
                     return false;
@@ -691,7 +691,7 @@ impl H2ConnectionPool {
     fn is_empty(&self) -> bool {
         self.entries
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_empty()
     }
 
@@ -709,7 +709,10 @@ impl H2ConnectionPool {
 
     /// Get pool statistics.
     pub fn stats(&self) -> H2PoolStats {
-        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let active = entries
             .iter()
             .filter(|e| !e.retired.load(Ordering::Acquire))
@@ -765,7 +768,10 @@ impl H2PoolRegistry {
 
     /// Get or create a pool for the given key.
     pub fn get_or_create(&self, key: &H2PoolKey) -> Arc<H2ConnectionPool> {
-        let mut pools = self.pools.write().unwrap_or_else(|e| e.into_inner());
+        let mut pools = self
+            .pools
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if pools.len() >= 64 {
             pools.retain(|_, pool| Arc::strong_count(pool) > 1 || !pool.is_empty());
         }
@@ -786,7 +792,10 @@ impl H2PoolRegistry {
     /// Pruning acquires a write lock, so we skip the work when the registry
     /// is small. The threshold keeps contention bounded under H2 load.
     pub fn prune_idle_pools(&self) {
-        let mut pools = self.pools.write().unwrap_or_else(|e| e.into_inner());
+        let mut pools = self
+            .pools
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if pools.len() < 64 {
             return;
         }
@@ -797,7 +806,7 @@ impl H2PoolRegistry {
     pub fn clear(&self) {
         self.pools
             .write()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
     }
 
@@ -920,11 +929,11 @@ where
         .header(http::header::HOST, &authority);
 
     if let Some((user, pass)) = auth {
-        let credentials = format!("{}:{}", user, pass);
+        let credentials = format!("{user}:{pass}");
         let encoded = base64::engine::general_purpose::STANDARD.encode(credentials);
         builder = builder.header(
             http::header::PROXY_AUTHORIZATION,
-            format!("Basic {}", encoded),
+            format!("Basic {encoded}"),
         );
     }
 
@@ -933,7 +942,10 @@ where
         .map_err(|e| H2ConnectError::H2(e.to_string()))?;
 
     let (response_future, send_stream) = {
-        let mut sender = entry.sender.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sender = entry
+            .sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         sender.send_request(request, false)?
     };
 
@@ -982,11 +994,11 @@ async fn try_pooled_connection(
         .header(http::header::HOST, &authority);
 
     if let Some((user, pass)) = auth {
-        let credentials = format!("{}:{}", user, pass);
+        let credentials = format!("{user}:{pass}");
         let encoded = base64::engine::general_purpose::STANDARD.encode(credentials);
         builder = builder.header(
             http::header::PROXY_AUTHORIZATION,
-            format!("Basic {}", encoded),
+            format!("Basic {encoded}"),
         );
     }
 
@@ -996,7 +1008,10 @@ async fn try_pooled_connection(
     };
 
     let result = {
-        let mut sender = entry.sender.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sender = entry
+            .sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         sender.send_request(request, false)
     };
 

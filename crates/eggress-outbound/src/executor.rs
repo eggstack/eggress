@@ -54,7 +54,7 @@ fn h2_pool_registry_for_tls_policy(
     let policy_id = Arc::as_ptr(tls_config) as usize;
     let mut scopes = H2_POOLS_BY_TLS_POLICY
         .lock()
-        .unwrap_or_else(|error| error.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, registry)) = scopes.pools.get(&policy_id) {
         return registry.clone();
     }
@@ -76,7 +76,7 @@ fn h2_pool_registry_for_tls_policy(
 pub fn clear_h2_pool_registries() {
     let mut scopes = H2_POOLS_BY_TLS_POLICY
         .lock()
-        .unwrap_or_else(|error| error.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for (_, registry) in scopes.pools.values() {
         registry.clear();
     }
@@ -720,9 +720,12 @@ mod tests {
     }
 
     fn generate_cert_and_key(sans: &[&str]) -> (String, String) {
-        let cert_params =
-            rcgen::CertificateParams::new(sans.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-                .unwrap();
+        let cert_params = rcgen::CertificateParams::new(
+            sans.iter()
+                .map(std::string::ToString::to_string)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
         let key_pair = rcgen::KeyPair::generate().unwrap();
         let cert = cert_params.self_signed(&key_pair).unwrap();
         (cert.pem(), key_pair.serialize_pem())
@@ -760,7 +763,7 @@ mod tests {
         let executor = build_chain_executor_with_options(
             OutboundExecutorOptions::new().with_tls_override(trusted_override.clone()),
         );
-        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{}", addr)).unwrap();
+        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{addr}")).unwrap();
         let target: TargetAddr = "target.example:443".parse().unwrap();
 
         let (_stream, metadata) = tokio::time::timeout(
@@ -828,7 +831,7 @@ mod tests {
             OutboundExecutorOptions::new().with_tls_override(untrusted_override),
         );
 
-        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{}", addr)).unwrap();
+        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{addr}")).unwrap();
         let target: TargetAddr = "target.example:443".parse().unwrap();
 
         // Executor A: TLS handshake succeeds against the trusted cert.
@@ -921,7 +924,7 @@ mod tests {
             OutboundExecutorOptions::new().with_tls_override(override_b),
         );
 
-        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{}", addr)).unwrap();
+        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{addr}")).unwrap();
         let target: TargetAddr = "target.example:443".parse().unwrap();
 
         // Executor A establishes the first physical TLS/H2 session and
@@ -1006,7 +1009,7 @@ mod tests {
             OutboundExecutorOptions::new().with_tls_override(shared_override),
         );
 
-        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{}", addr)).unwrap();
+        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{addr}")).unwrap();
         let target: TargetAddr = "target.example:443".parse().unwrap();
 
         let _stream_a = tokio::time::timeout(
@@ -1081,7 +1084,7 @@ mod tests {
         let executor = build_chain_executor_with_options(
             OutboundExecutorOptions::new().with_tls_override(mtls_override.clone()),
         );
-        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{}", addr)).unwrap();
+        let chain = eggress_uri::parse_proxy_chain(&format!("h2+tls://{addr}")).unwrap();
         let target: TargetAddr = "target.example:443".parse().unwrap();
         let _stream = tokio::time::timeout(
             std::time::Duration::from_secs(5),
@@ -1132,7 +1135,7 @@ mod tests {
         );
         // Build a chain with `?insecure=true` on the H2 hop.
         let chain =
-            eggress_uri::parse_proxy_chain(&format!("h2+tls://{}?insecure=true", addr)).unwrap();
+            eggress_uri::parse_proxy_chain(&format!("h2+tls://{addr}?insecure=true")).unwrap();
         let target: TargetAddr = "target.example:443".parse().unwrap();
         let result = executor.execute(&chain.hops, &target).await;
         assert!(
@@ -1140,7 +1143,7 @@ mod tests {
             "tls_override + insecure=true must fail closed rather than silently substituting"
         );
         let err = match result {
-            Err(e) => format!("{}", e),
+            Err(e) => format!("{e}"),
             Ok(_) => String::new(),
         };
         // Without the `insecure-tls` feature, chain validation rejects

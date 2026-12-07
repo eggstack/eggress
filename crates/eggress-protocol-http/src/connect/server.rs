@@ -149,7 +149,7 @@ pub fn parse_authority(authority: &str) -> Result<TargetAddr, HttpError> {
         let ip_str = &authority[1..bracket_end];
         let ip: IpAddr = ip_str
             .parse()
-            .map_err(|e| HttpError::TargetParseError(format!("invalid IPv6 address: {}", e)))?;
+            .map_err(|e| HttpError::TargetParseError(format!("invalid IPv6 address: {e}")))?;
 
         let port_str = authority
             .get(bracket_end + 2..)
@@ -167,7 +167,7 @@ pub fn parse_authority(authority: &str) -> Result<TargetAddr, HttpError> {
 
         let port: u16 = port_str
             .parse()
-            .map_err(|e| HttpError::TargetParseError(format!("invalid port: {}", e)))?;
+            .map_err(|e| HttpError::TargetParseError(format!("invalid port: {e}")))?;
 
         return Ok(TargetAddr {
             host: TargetHost::Ip(ip),
@@ -183,7 +183,7 @@ pub fn parse_authority(authority: &str) -> Result<TargetAddr, HttpError> {
         Some(colon_pos) => {
             let port: u16 = authority[colon_pos + 1..]
                 .parse()
-                .map_err(|e| HttpError::TargetParseError(format!("invalid port: {}", e)))?;
+                .map_err(|e| HttpError::TargetParseError(format!("invalid port: {e}")))?;
             (&authority[..colon_pos], port)
         }
         None => (authority, DEFAULT_CONNECT_PORT),
@@ -253,10 +253,8 @@ async fn write_error_response(
     status: u16,
     reason: &str,
 ) -> Result<(), HttpError> {
-    let response = format!(
-        "HTTP/1.1 {} {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        status, reason
-    );
+    let response =
+        format!("HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     stream.write_all(response.as_bytes()).await?;
     stream.flush().await?;
     Ok(())

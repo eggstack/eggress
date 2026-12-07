@@ -458,7 +458,7 @@ translation_cases! {
         // Should NOT appear in regular upstreams
         assert!(
             parsed.get("upstreams").is_none()
-                || parsed["upstreams"].as_array().is_none_or(|a| a.is_empty())
+                || parsed["upstreams"].as_array().is_none_or(std::vec::Vec::is_empty)
         );
     }
     test_translate_bind_listener_emits_reverse_server: [
@@ -644,7 +644,7 @@ translation_cases! {
         assert_eq!(upstreams.len(), 1);
         // Chain URI should contain __ separator
         let uri = upstreams[0]["uri"].as_str().unwrap();
-        assert!(uri.contains("__"), "expected __ in chain URI, got: {}", uri);
+        assert!(uri.contains("__"), "expected __ in chain URI, got: {uri}");
         // Verify it parses as a valid eggress chain
         assert!(uri.starts_with("socks5://"));
         assert!(uri.ends_with("http://b:80"));
@@ -665,7 +665,7 @@ translation_cases! {
         assert_eq!(upstreams.len(), 1);
         let uri = upstreams[0]["uri"].as_str().unwrap();
         let hop_count = uri.split("__").count();
-        assert_eq!(hop_count, 3, "expected 3 hops in chain URI: {}", uri);
+        assert_eq!(hop_count, 3, "expected 3 hops in chain URI: {uri}");
     }
     test_translate_two_r_flags_two_upstreams: [
         "-l",
@@ -744,8 +744,7 @@ translation_cases! {
         // Credentials should be preserved in the config URI
         assert!(
             uri.contains("user:pass@"),
-            "expected credentials in URI, got: {}",
-            uri
+            "expected credentials in URI, got: {uri}"
         );
     }
     test_translate_chain_with_tls_hop: [
@@ -760,8 +759,7 @@ translation_cases! {
         let uri = upstreams[0]["uri"].as_str().unwrap();
         assert!(
             uri.starts_with("socks5+tls://"),
-            "expected TLS modifier in first hop, got: {}",
-            uri
+            "expected TLS modifier in first hop, got: {uri}"
         );
     }
     test_translate_chain_ssh_hop_unsupported: [

@@ -107,11 +107,11 @@ impl MetricsRegistry {
         *self
             .transparent_accepted_bridged
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(accepted);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(accepted);
         *self
             .transparent_dst_failed_bridged
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(dst_failed);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(dst_failed);
     }
 
     pub fn record_transparent_connection_accepted(&self) {
@@ -146,14 +146,14 @@ impl MetricsRegistry {
         if let Some(accepted) = self
             .transparent_accepted_bridged
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
         {
             let cur = accepted.load(Ordering::Relaxed);
             let mut prev = self
                 .transparent_prev_accepted
                 .lock()
-                .unwrap_or_else(|e| e.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let delta = cur.saturating_sub(*prev);
             if delta > 0 {
                 self.transparent_connections_accepted.inc_by(delta);
@@ -163,14 +163,14 @@ impl MetricsRegistry {
         if let Some(dst_failed) = self
             .transparent_dst_failed_bridged
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
         {
             let cur = dst_failed.load(Ordering::Relaxed);
             let mut prev = self
                 .transparent_prev_dst_failed
                 .lock()
-                .unwrap_or_else(|e| e.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let delta = cur.saturating_sub(*prev);
             if delta > 0 {
                 self.transparent_original_dst_failed.inc_by(delta);

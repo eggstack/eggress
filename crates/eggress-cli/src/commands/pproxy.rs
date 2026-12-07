@@ -110,7 +110,10 @@ fn handle_pproxy_check(args: &PproxyCheck) -> i32 {
             Err(e) => vec![format!("error: {e}")],
         };
         let remotes = match &remote_chains {
-            Ok(chains) => chains.iter().map(|c| c.redacted_display()).collect(),
+            Ok(chains) => chains
+                .iter()
+                .map(eggress_pproxy_compat::PproxyChain::redacted_display)
+                .collect(),
             Err(e) => vec![format!("error: {e}")],
         };
         let remote_chains_info: Vec<ChainInfo> = match &remote_chains {

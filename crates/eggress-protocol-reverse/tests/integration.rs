@@ -602,8 +602,7 @@ async fn test_max_streams_per_listener_drops_excess() {
         .load(std::sync::atomic::Ordering::Relaxed);
     assert!(
         dropped >= 1,
-        "expected dropped_stream_limit >= 1, got {}",
-        dropped
+        "expected dropped_stream_limit >= 1, got {dropped}"
     );
 
     drop(ext1);
@@ -847,8 +846,7 @@ async fn test_client_target_connect_failure_records_error() {
     let err_msg = snap.last_error.unwrap_or_default();
     assert!(
         err_msg.contains("target connect failed") || err_msg.contains("route rejected"),
-        "expected error mentioning target/route, got: {}",
-        err_msg
+        "expected error mentioning target/route, got: {err_msg}"
     );
 
     client_cancel.cancel();
@@ -909,8 +907,7 @@ async fn test_client_route_rejection_records_error() {
     let err_msg = snap.last_error.clone().unwrap_or_default();
     assert!(
         err_msg.contains("route rejected") || err_msg.contains("policy"),
-        "expected rejection error, got: {}",
-        err_msg
+        "expected rejection error, got: {err_msg}"
     );
 
     client_cancel.cancel();

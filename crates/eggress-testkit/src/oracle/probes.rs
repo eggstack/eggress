@@ -229,7 +229,7 @@ pub async fn socks5_connect_refused(proxy: SocketAddr, target: SocketAddr) -> Pr
         err("expected SOCKS5 failure but got success".to_string())
     } else {
         err_with_reply(
-            format!("SOCKS5 connect refused: reply code {:#04x}", code),
+            format!("SOCKS5 connect refused: reply code {code:#04x}"),
             code as u16,
         )
     }
@@ -275,7 +275,7 @@ pub async fn socks5_auth_failure(
         err("expected auth failure but got success".to_string())
     } else {
         err_with_reply(
-            format!("SOCKS5 auth rejected: reply code {:#04x}", code),
+            format!("SOCKS5 auth rejected: reply code {code:#04x}"),
             code as u16,
         )
     }
@@ -447,7 +447,7 @@ pub async fn socks4_connect(proxy: SocketAddr, target: SocketAddr, payload: &[u8
     match target.ip() {
         std::net::IpAddr::V4(ip) => req.extend_from_slice(&ip.octets()),
         std::net::IpAddr::V6(ip) => {
-            return err(format!("SOCKS4 does not support IPv6: {}", ip));
+            return err(format!("SOCKS4 does not support IPv6: {ip}"));
         }
     }
     req.push(0x00);

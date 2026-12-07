@@ -249,9 +249,9 @@ fn build_router_from_cli(args: &Cli) -> Result<Router, Box<dyn std::error::Error
 
     if let Some(ref rules_file_path) = args.rules_file {
         let content = std::fs::read_to_string(rules_file_path)
-            .map_err(|e| format!("failed to read rules file '{}': {}", rules_file_path, e))?;
+            .map_err(|e| format!("failed to read rules file '{rules_file_path}': {e}"))?;
         let compat_rules = eggress_routing::CompatRegexRule::parse_file(&content)
-            .map_err(|e| format!("failed to parse rules file '{}': {}", rules_file_path, e))?;
+            .map_err(|e| format!("failed to parse rules file '{rules_file_path}': {e}"))?;
         for (idx, compat) in compat_rules.into_iter().enumerate() {
             rules.push(eggress_routing::CompiledRule {
                 id: eggress_routing::RuleId(Arc::from(format!("rules-file-{}", idx + 1).as_str())),

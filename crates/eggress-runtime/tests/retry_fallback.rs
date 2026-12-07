@@ -101,7 +101,7 @@ async fn start_socks5_proxy() -> std::net::SocketAddr {
                         }
                         let port = stream.read_u16().await.unwrap_or(0);
                         let domain = String::from_utf8_lossy(&domain);
-                        format!("{}:{}", domain, port)
+                        format!("{domain}:{port}")
                     }
                     _ => return,
                 };
@@ -417,7 +417,6 @@ upstream_group = "fb-grp"
 bind = "127.0.0.1:0"
 enabled = true
 "#,
-        refuse_port = refuse_port,
     );
 
     let f = write_config(&config);
@@ -500,7 +499,6 @@ upstream_group = "rj-grp"
 bind = "127.0.0.1:0"
 enabled = true
 "#,
-        refuse_port = refuse_port,
     );
 
     let f = write_config(&config);
@@ -525,15 +523,13 @@ enabled = true
     jh.await.ok();
     assert!(
         reply_code != 0x00,
-        "reject fallback should produce error reply, got 0x{:02x}",
-        reply_code
+        "reject fallback should produce error reply, got 0x{reply_code:02x}"
     );
     // Health checks disabled upstream → no eligible members →
     // UpstreamUnavailable → 0x01 (general failure, not policy denied).
     assert_eq!(
         reply_code, 0x01,
-        "expected SOCKS5 general failure (0x01), got 0x{:02x}",
-        reply_code
+        "expected SOCKS5 general failure (0x01), got 0x{reply_code:02x}"
     );
     assert!(stream_opt.is_none(), "stream should be None on error");
 }
@@ -709,8 +705,7 @@ enabled = true
     );
     assert_eq!(
         reply_code, 0x01,
-        "expected SOCKS5 general failure (0x01), got 0x{:02x}",
-        reply_code
+        "expected SOCKS5 general failure (0x01), got 0x{reply_code:02x}"
     );
     assert!(stream_opt.is_none());
 }
@@ -774,8 +769,7 @@ enabled = true
     // Auth failure should produce an error reply
     assert!(
         reply_code != 0x00,
-        "auth failure should produce error reply, got 0x{:02x}",
-        reply_code
+        "auth failure should produce error reply, got 0x{reply_code:02x}"
     );
 
     // Verify the admin status endpoint doesn't expose credentials
@@ -968,7 +962,6 @@ upstream_group = "fb-metrics-grp"
 bind = "127.0.0.1:0"
 enabled = true
 "#,
-        refuse_port = refuse_port,
     );
 
     let f = write_config(&config);
@@ -1003,8 +996,7 @@ enabled = true
     );
     assert!(
         route_direct.is_some() && route_direct.unwrap() >= 1.0,
-        "direct route decision counter should be >= 1 after direct fallback, got {:?}",
-        route_direct
+        "direct route decision counter should be >= 1 after direct fallback, got {route_direct:?}"
     );
 
     token.cancel();
@@ -1054,8 +1046,7 @@ enabled = true
         let (reply_code, stream_opt) = socks5_connect(listener_addr, target).await;
         assert_eq!(
             reply_code, 0x02,
-            "SOCKS5 policy deny should return reply code 0x02, got 0x{:02x}",
-            reply_code
+            "SOCKS5 policy deny should return reply code 0x02, got 0x{reply_code:02x}"
         );
         assert!(stream_opt.is_none());
     }
@@ -1088,8 +1079,7 @@ enabled = true
             .unwrap_or(0);
         assert_eq!(
             status, 403,
-            "HTTP CONNECT policy deny should return 403, got {}",
-            status
+            "HTTP CONNECT policy deny should return 403, got {status}"
         );
     }
 
@@ -1180,7 +1170,7 @@ async fn start_authenticated_upstream() -> std::net::SocketAddr {
                         }
                         let port = stream.read_u16().await.unwrap_or(0);
                         let domain = String::from_utf8_lossy(&domain);
-                        format!("{}:{}", domain, port)
+                        format!("{domain}:{port}")
                     }
                     _ => return,
                 };

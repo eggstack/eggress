@@ -94,7 +94,7 @@ async fn start_reverse_pair(
     let server_config = ReverseServerConfig {
         control_bind: control_addr,
         external_bind: Some(external_addr),
-        auth_password: auth_password.map(|s| s.to_string()),
+        auth_password: auth_password.map(std::string::ToString::to_string),
         auth_username: auth_password.map(|_| "user".to_string()),
         ..Default::default()
     };
@@ -108,7 +108,7 @@ async fn start_reverse_pair(
 
     let client_config = ReverseClientConfig {
         server_addr: control_addr,
-        auth_password: auth_password.map(|s| s.to_string()),
+        auth_password: auth_password.map(std::string::ToString::to_string),
         auth_username: auth_password.map(|_| "user".to_string()),
         reconnect_initial_ms: 50,
         reconnect_max_ms: 100,

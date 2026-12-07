@@ -31,7 +31,7 @@ fn parse_auth_duration(value: &str) -> Result<Duration, CompatError> {
         });
     }
     let seconds: i64 = trimmed.parse().map_err(|_| CompatError::InvalidArgs {
-        message: format!("--auth value '{}' is not a valid integer", trimmed),
+        message: format!("--auth value '{trimmed}' is not a valid integer"),
     })?;
     // argparse accepts negative integers. pproxy's AuthTable then expires
     // those entries immediately, so preserve that behavior as a zero-length
@@ -358,8 +358,7 @@ impl PproxyArgs {
                     ) {
                         return Err(CompatError::InvalidArgs {
                             message: format!(
-                                "invalid choice: '{}' (choose from fa, rr, rc, lc)",
-                                value
+                                "invalid choice: '{value}' (choose from fa, rr, rc, lc)"
                             ),
                         });
                     }
@@ -465,7 +464,7 @@ impl PproxyArgs {
         for flag in &self.unknown_flags {
             warnings.push(CompatWarning {
                 category: "unknown-flag",
-                message: format!("unrecognized option '{}'", flag),
+                message: format!("unrecognized option '{flag}'"),
             });
         }
         warnings
@@ -517,10 +516,7 @@ impl PproxyArgs {
         if let Some(scheduler) = self.scheduler.as_deref() {
             if !matches!(scheduler, "fa" | "rr" | "rc" | "lc") {
                 return Err(CompatError::InvalidArgs {
-                    message: format!(
-                        "invalid choice: '{}' (choose from fa, rr, rc, lc)",
-                        scheduler
-                    ),
+                    message: format!("invalid choice: '{scheduler}' (choose from fa, rr, rc, lc)"),
                 });
             }
         }
@@ -528,7 +524,7 @@ impl PproxyArgs {
             interval
                 .parse::<i64>()
                 .map_err(|_| CompatError::InvalidArgs {
-                    message: format!("-a value '{}' is not a valid integer", interval),
+                    message: format!("-a value '{interval}' is not a valid integer"),
                 })?;
         }
         for (kind, values) in [
@@ -647,7 +643,7 @@ impl PproxyArgs {
                 // never carry secrets), so joining it leaks nothing.
                 let raw = tail
                     .iter()
-                    .map(|hop| hop.redacted_display())
+                    .map(super::uri::PproxyUri::redacted_display)
                     .collect::<Vec<_>>()
                     .join("__");
                 chained_remotes.push(PproxyChain { raw, hops: tail });
@@ -1144,7 +1140,7 @@ mod tests {
         assert!(args.system_proxy);
         assert!(args.reuse_port);
         let warnings = args.unknown_flag_diagnostics();
-        assert!(warnings.is_empty(), "unexpected warnings: {:?}", warnings);
+        assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
     }
 
     #[test]
@@ -1510,14 +1506,16 @@ mod tests {
         ];
 
         for (args_slice, expects_value) in cases {
-            let raw: Vec<String> = args_slice.iter().map(|s| s.to_string()).collect();
+            let raw: Vec<String> = args_slice
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect();
             let result = PproxyArgs::parse(&raw);
             if *expects_value && raw.len() == 1 {
                 // Single value-taking flag with no value should fail
                 assert!(
                     result.is_err(),
-                    "expected error for {:?} (missing value), got Ok",
-                    args_slice
+                    "expected error for {args_slice:?} (missing value), got Ok"
                 );
             } else {
                 // Complete flag+value or boolean flag should succeed

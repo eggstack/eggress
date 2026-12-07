@@ -89,14 +89,17 @@ impl CombinedTranslation {
 
     /// Legacy warning view: all `Warning`-severity issues, in order.
     pub fn warnings(&self) -> Vec<crate::warnings::CompatWarning> {
-        self.issues.iter().filter_map(|i| i.to_warning()).collect()
+        self.issues
+            .iter()
+            .filter_map(super::super::issues::CompatIssue::to_warning)
+            .collect()
     }
 
     /// Legacy unsupported view: all `Unsupported`-severity issues, in order.
     pub fn unsupported(&self) -> Vec<crate::warnings::UnsupportedFeature> {
         self.issues
             .iter()
-            .filter_map(|i| i.to_unsupported())
+            .filter_map(super::super::issues::CompatIssue::to_unsupported)
             .collect()
     }
 }
@@ -158,7 +161,10 @@ pub fn translate_pproxy_args_to_native(
 
     let config_file = intermediates_to_config_file(&intermediates);
     eggress_config::validate::validate_config(&config_file).map_err(|errors| {
-        let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+        let messages: Vec<String> = errors
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
         CompatError::ConfigValidation {
             message: messages.join("; "),
         }

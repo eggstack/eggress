@@ -106,7 +106,7 @@ async fn test_curl_http_connect() {
         std::process::Command::new("curl")
             .args([
                 "--proxy",
-                &format!("http://{}", proxy_addr),
+                &format!("http://{proxy_addr}"),
                 "--max-time",
                 "10",
                 &url,
@@ -145,7 +145,7 @@ async fn test_curl_socks5() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let target = format!("socks5h://{}:{}", echo_addr.ip(), echo_addr.port());
-    let proxy_url = format!("socks5://{}", proxy_addr);
+    let proxy_url = format!("socks5://{proxy_addr}");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new("curl")
             .args([
@@ -195,7 +195,7 @@ async fn test_curl_socks4a() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let target = format!("socks4a://{}:{}", echo_addr.ip(), echo_addr.port());
-    let proxy_url = format!("socks4a://{}", proxy_addr);
+    let proxy_url = format!("socks4a://{proxy_addr}");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new("curl")
             .args([
