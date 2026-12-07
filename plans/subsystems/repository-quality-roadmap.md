@@ -1,6 +1,6 @@
 # Repository Quality Subsystem Roadmap
 
-Status: proposed — no work authorized for handoff.
+Status: in progress — RQ-M002 conditionally closed (`plans/closure/repository-quality/002-status.md`); RQ-M001 in implementation.
 
 This roadmap is the source for the repository-quality implementation plans. It exists
 because the 2026-12-07 quality audit found cross-cutting legibility debt that no single
