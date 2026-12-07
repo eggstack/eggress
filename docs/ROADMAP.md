@@ -240,17 +240,19 @@ comments plus 117 phase banners in Rust source, three generations of architectur
 stale verification stamps, 25 broken relative links, and 12 skills that no standard loader can
 discover because they carry no YAML frontmatter.
 
-Both milestones are **conditionally closed**:
+Both milestones have landed their work packages:
 
 - [RQ-M001](../plans/implementation/repository-quality/001-rust-code-consolidation-and-comment-hygiene.md) —
   code consolidation, idiom, and comment hygiene
-  ([closure record](../plans/closure/repository-quality/001-status.md)). Behaviour-preserving only. Nine of
-  ten work packages landed; the sole API-affecting item (`FromStr::Err` for `ProtocolSpec`)
-  stays gated on a release decision.
+  ([closure record](../plans/closure/repository-quality/001-status.md)). Behaviour-preserving only, and
+  **conditionally closed**: nine of ten work packages landed, acceptance criterion 5 stays partial
+  because physical basic-auth consolidation needs a public API addition the milestone forbids, and
+  WP-J (`FromStr::Err` for `ProtocolSpec`) is deferred by decision.
 - [RQ-M002](../plans/implementation/repository-quality/002-documentation-skill-and-agent-artifact-truth.md) —
   documentation, skill, and agent-artifact truth
-  ([closure record](../plans/closure/repository-quality/002-status.md)). No `crates/` change. Six of seven
-  work packages landed; the skill filename stays gated on an external loader decision.
+  ([closure record](../plans/closure/repository-quality/002-status.md)). No `crates/` change, and
+  **closed**: seven of seven work packages landed, including the rename of all twelve skill files
+  to `SKILL.md`.
 
 Both are independent of each other and of the 1.0.13 publication gate, and neither authorizes a
 version bump, tag, or publication. The roadmap is

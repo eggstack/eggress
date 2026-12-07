@@ -1,8 +1,8 @@
 # Repository Quality Subsystem Roadmap
 
-Status: conditionally closed — RQ-M001 and RQ-M002 are both conditionally closed
-(`plans/closure/repository-quality/001-status.md`, `002-status.md`), each with one remainder
-gated on an external decision.
+Status: RQ-M002 closed (`plans/closure/repository-quality/002-status.md`); RQ-M001
+conditionally closed (`001-status.md`) with acceptance criterion 5 partial and WP-J deferred by
+decision.
 
 This roadmap is the source for the repository-quality implementation plans. It exists
 because the 2026-12-07 quality audit found cross-cutting legibility debt that no single
@@ -101,10 +101,10 @@ which is separately gated on the unexecuted publish-workflow dry run recorded in
   banner-marked.
 - Each skill is discoverable and loadable by a standard Agent Skills loader.
 
-Landed state: the first four hold today, measured by `scripts/check_doc_links.py` over 226
-tracked Markdown files and a `grep` over `crates/` for the planning vocabulary. The fifth
-holds for frontmatter and description, which `scripts/check_skill_frontmatter.py` validates
-for all twelve skills; the filename is still `skill.md`, which is RQ-M002's gated WP-G.
+Landed state: the first four hold today, measured by `scripts/check_doc_links.py` over the
+tracked Markdown tree and a `grep` over `crates/` for the planning vocabulary. The fifth
+holds: `scripts/check_skill_frontmatter.py` validates frontmatter and description for all
+twelve skills, and each file carries the `SKILL.md` name a standard loader looks for.
 
 ## 8. Cross-cutting concerns
 
@@ -127,9 +127,9 @@ for all twelve skills; the filename is still `skill.md`, which is RQ-M002's gate
 - **Risk — skill rename breaks references.** 12 skills cross-reference each other and
   `AGENTS.md`. Mitigation: frontmatter is added first (additive and non-breaking); the
   filename question is a separate, gated decision.
-- **Deferred — needs an external decision:** RQ-M001 WP-J (`FromStr::Err` for
-  `ProtocolSpec`) changes a published signature, and RQ-M002 WP-G renames twelve skill files.
-  Neither is a cleanup milestone's call.
+- **Decided 2026-12-07:** RQ-M002 WP-G landed — all twelve skill files are `SKILL.md`.
+  RQ-M001 WP-J (`FromStr::Err` for `ProtocolSpec`) changes a published signature and is
+  deferred by decision rather than scheduled.
 - **Deferred:** enabling the full `clippy::pedantic` set. 3,602 diagnostics at baseline;
   the plan adopts a curated subset instead.
 - **Deferred:** `abi3t`, free-threaded families beyond `linux-x86_64-gnu`, and the 1.0.13

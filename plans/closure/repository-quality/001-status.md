@@ -35,7 +35,8 @@ Implementation commits (all local, none pushed):
 
 ## 1. Executive finding
 
-Every work package except the gated WP-J is implemented. Six of the eight
+Every work package except WP-J is implemented, and WP-J is deferred by decision
+(2026-12-07) rather than pending. Six of the eight
 acceptance criteria are met as written (1, 3, 4 through its own escape hatch, 6,
 7 and 8); criterion 2 carries one recorded exception and criterion 5 is partial.
 Criterion 7 held: no public item was
@@ -243,7 +244,7 @@ still compared in constant time).
 | Severity | Finding | Impact | Required action |
 |---|---|---|---|
 | medium | Acceptance criterion 5 is partial: four basic-auth decoders remain | A future hardening change must be applied four times | Add one `pub fn` to `eggress-core` (a public API addition this milestone forbids) and have all four delegate |
-| low | WP-J (`FromStr::Err` for `ProtocolSpec`) not implemented | `FromStr` still reports `String` where `UriParseError` exists | Release decision: land it with a CHANGELOG entry, add a separate fallible method, or leave it |
+| low | WP-J (`FromStr::Err` for `ProtocolSpec`) not implemented — **deferred by decision on 2026-12-07** | `FromStr` still reports `String` where `UriParseError` exists | None now. The options were to land it with a CHANGELOG entry, add a separate fallible method, or leave it; the decision was to leave it. Revisit only as part of a release prepared to accept a semver-visible `FromStr` error change. |
 | low | The two UDP standalone modules' `tracing` events keep their message, level and fields but not their module target | A log filter that targets `eggress_udp::standalone` no longer matches events now emitted from the shared driver | Recorded in `c1d9614`; reintroduce an explicit `target:` at the call sites if a consumer depends on the old path |
 | low | The H3 basic-auth decoder now trims surrounding whitespace | Accepts inputs it previously rejected; cannot bypass authentication | None required; noted for symmetry |
 | low | Three `pub` helpers with no production caller were retained (`platform::{format_capability_report, missing_capabilities, platform_info_with_overrides}`, `reverse::RouteTarget::target`) | Dead public surface in a published crate | Release-gated: removing them is a semver-visible change |
@@ -251,14 +252,16 @@ still compared in constant time).
 
 ## 11. Roadmap disposition
 
-Milestone conditionally closed. The plan's remaining item (WP-J) is gated on a
-release decision that this milestone has no authority over, and criterion 5's
-physical consolidation requires a public API addition the milestone forbids. Both
-are named above with the exact action each needs; nothing else is outstanding.
+Milestone conditionally closed, now on one count. Criterion 5's physical
+consolidation needs a public API addition the milestone forbids, so the four
+basic-auth decoders stay separate and behavioural. WP-J, the other open item, was
+decided on 2026-12-07: `FromStr::Err` for `ProtocolSpec` stays as it is and the
+semver-visible change is deferred rather than scheduled. Nothing else is
+outstanding.
 
 ## 12. Registry updates
 
 - `plans/registry.md` RQ-M001 row: `proposed (not authorized)` → `conditionally closed` with this record as the evidence pointer.
-- `plans/registry.md` repository-quality subsystem row: M001 closed with WP-J gated.
+- `plans/registry.md` repository-quality subsystem row: M001 conditionally closed with WP-J deferred.
 - `plans/subsystems/repository-quality-roadmap.md`: RQ-M001 status line and exit-condition status.
-- `docs/ROADMAP.md`: the RQ-M001 bullet records the landed packages and the two open items.
+- `docs/ROADMAP.md`: the RQ-M001 bullet records the landed packages, WP-J deferred by decision, and the partial criterion.
