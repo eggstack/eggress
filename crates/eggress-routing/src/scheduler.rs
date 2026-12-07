@@ -346,7 +346,7 @@ pub fn resolve_scheduler(kind: SchedulerKind) -> Arc<dyn Scheduler> {
 mod tests {
     use super::*;
     use crate::upstream::{GroupFallback, UpstreamRuntime};
-    use eggress_core::UpstreamId;
+    use eggress_core::{ClientIdentity, ProtocolId, TargetAddr, TargetHost, UpstreamId};
     use eggress_uri::ProxyChainSpec;
 
     fn make_upstream(id: &str) -> Arc<UpstreamRuntime> {
@@ -397,16 +397,16 @@ mod tests {
             fallback: GroupFallback::Reject,
         };
 
-        let target = crate::TargetAddr {
-            host: crate::TargetHost::Domain("example.com".to_string()),
+        let target = TargetAddr {
+            host: TargetHost::Domain("example.com".to_string()),
             port: 80,
         };
-        let identity = crate::ClientIdentity::Anonymous;
+        let identity = ClientIdentity::Anonymous;
         let request = crate::RouteRequest {
             target: &target,
             source: None,
             listener: "test",
-            inbound_protocol: crate::ProtocolId::Http,
+            inbound_protocol: ProtocolId::Http,
             identity: &identity,
             transport: crate::TransportKind::Tcp,
         };
