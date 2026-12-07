@@ -1,3 +1,8 @@
+---
+name: python-bindings
+description: The PyO3 extension in `crates/eggress-python`, the canonical `python/eggress` package, the opt-in `python-pproxy-compat` distribution, and wheel or packaging concerns. Load when changing Python-visible API or how the package is built and shipped.
+---
+
 # Python Bindings and Packaging
 
 ## When to use

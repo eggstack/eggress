@@ -1,3 +1,8 @@
+---
+name: config-reload
+description: The TOML configuration schema, SIGHUP hot reload, atomic config swaps, and supervisor lifecycle. Load when changing what is reloadable, how a reload converges, or which state is expected to survive one.
+---
+
 # Config Reload and Atomic Swaps
 
 ## When to use

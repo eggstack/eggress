@@ -1,3 +1,8 @@
+---
+name: routing-rules
+description: Routing rules, match expressions, schedulers, and route selection. Load when adding a rule or matcher, or when changing first-match evaluation, upstream groups, or health-driven upstream choice.
+---
+
 # Routing Rules and Match Expressions
 
 ## When to use

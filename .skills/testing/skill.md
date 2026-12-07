@@ -1,3 +1,8 @@
+---
+name: testing
+description: Which suite to run for a given change, what is opt-in or serial, and how the shared test utilities work. Load when writing tests, choosing a verification command, or diagnosing a test failure.
+---
+
 # Testing Conventions
 
 ## When to use

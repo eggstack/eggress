@@ -1,3 +1,8 @@
+---
+name: security-dev
+description: Security invariants and hardening: DNS-rebinding protection, credential redaction, bounded protocol parsing, and the security test suites. Load when touching an attack surface, reviewing a trust boundary, or writing a security regression test.
+---
+
 # Security and Robustness
 
 ## When to use

@@ -1,3 +1,8 @@
+---
+name: reverse-proxy
+description: Reverse and backward proxying for NAT traversal, including the pproxy-compatible raw-relay protocol and control-channel proxying. Load when changing the reverse server or client, its reconnection behaviour, or raw-relay compatibility.
+---
+
 # Reverse Proxy Development
 
 ## When to use

@@ -1,3 +1,8 @@
+---
+name: cli-ops
+description: The native `eggress` CLI and the compat `pproxy` binary surface: flags, exit codes, structured diagnostics, admin HTTP endpoints, Prometheus metrics, and system-proxy integration. Load when changing anything an operator runs, reads, or scripts against.
+---
+
 # CLI and Operations
 
 ## When to use

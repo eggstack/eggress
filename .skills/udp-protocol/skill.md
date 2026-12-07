@@ -1,3 +1,8 @@
+---
+name: udp-protocol
+description: UDP associations: SOCKS5 control-connection lifetime, per-target flows, client-address pinning, and upstream UDP relay including Shadowsocks AEAD and composed chains. Load when changing UDP relay, upstream UDP, or association lifecycle.
+---
+
 # UDP Protocol Development
 
 ## When to use

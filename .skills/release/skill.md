@@ -1,3 +1,8 @@
+---
+name: release
+description: Cutting a release: version lockstep, release-candidate verification, PyPI publication, the prebuilt CLI archives on GitHub Releases, and optional crates.io publication. Load before any version bump, tag push, or publish step.
+---
+
 # Release Process
 
 ## When to use

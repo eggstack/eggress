@@ -1,3 +1,8 @@
+---
+name: embed-outbound
+description: Embedding eggress in another Rust process through `eggress-embed`, and executing proxy chains with no listener through `OutboundConnector`. Load when using the embed API, owning its lifecycle, or building listener-free outbound chains.
+---
+
 # Embed and Listener-Free Outbound
 
 ## When to use

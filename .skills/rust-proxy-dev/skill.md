@@ -1,3 +1,8 @@
+---
+name: rust-proxy-dev
+description: The general protocol, transport, and relay surface: new inbound or outbound protocols, transport wrappers, byte-relay behaviour, and outbound chain composition. Load first for work that spans `eggress-relay`, `eggress-outbound`, or the protocol crates.
+---
+
 # Rust Proxy Development
 
 ## When to use

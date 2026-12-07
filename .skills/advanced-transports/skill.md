@@ -1,3 +1,8 @@
+---
+name: advanced-transports
+description: HTTP/2 and HTTP/3 CONNECT, WebSocket tunnels, raw fixed-target tunnels, QUIC streams, and TLS/ALPN negotiation. Load when implementing or changing one of those transports, or when debugging ALPN selection, QUIC endpoint lifecycle, or tunnel framing.
+---
+
 # Advanced Transport Development
 
 ## When to use
