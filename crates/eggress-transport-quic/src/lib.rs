@@ -457,6 +457,12 @@ impl QuicListener {
     }
 }
 
+/// A certificate verifier that accepts any server certificate.
+/// Only for testing — never use in production.
+///
+/// Mirrors the verifier in `eggress-transport-tls` (`insecure-tls`, also
+/// test-only). Neither crate depends on the other, so the two cannot share
+/// an implementation; change them together.
 #[cfg(feature = "insecure-quic")]
 #[derive(Debug)]
 struct InsecureVerifier;

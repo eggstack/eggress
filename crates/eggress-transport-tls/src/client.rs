@@ -308,6 +308,10 @@ impl Default for TlsClientConfigBuilder {
 
 /// A certificate verifier that accepts any server certificate.
 /// Only for testing — never use in production.
+///
+/// `eggress-transport-quic` carries the same verifier behind its test-only
+/// `insecure-quic` feature. Neither crate depends on the other, so the two
+/// cannot share an implementation; change them together.
 #[cfg(any(test, feature = "insecure-tls"))]
 #[derive(Debug)]
 struct InsecureVerifier;
