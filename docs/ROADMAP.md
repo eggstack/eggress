@@ -231,6 +231,27 @@ version bump, tag, or publication occurred.
 
 The additive API is implemented and existing relay calls remain disabled and source-compatible. Closure remains conditional pending a separately authorized compatible release and the downstream adoption handoff; the workspace verification gate passes on the reconciled tree (2026-11-28). No release or downstream issue was created. After a compatible API release is separately authorized and published, the plan calls for linked Eggchaos config-adoption and Eggtunnel exact-pin/adoption issues (with its existing `relay_drain` kept separate).
 
+### Proposed maintenance — repository quality (2026-12-07 audit)
+
+A repository-wide legibility audit at `8c095db` measured cross-cutting debt that no existing
+subsystem owns: production duplication in the UDP standalone assemblers, inline test modules
+that dwarf the facade files they test (36% of all `src/` lines are tests), 51 planning-artifact
+comments plus 117 phase banners in Rust source, three generations of architecture prose with
+stale verification stamps, 25 broken relative links, and 12 skills that no standard loader can
+discover because they carry no YAML frontmatter.
+
+Two milestones are registered and **not authorized for handoff**:
+
+- [RQ-M001](../plans/implementation/repository-quality/001-rust-code-consolidation-and-comment-hygiene.md) —
+  code consolidation, idiom, and comment hygiene. Behaviour-preserving only; the sole
+  API-affecting item (`FromStr::Err` for `ProtocolSpec`) is gated on a release decision.
+- [RQ-M002](../plans/implementation/repository-quality/002-documentation-skill-and-agent-artifact-truth.md) —
+  documentation, skill, and agent-artifact truth. No `crates/` change.
+
+Both are independent of each other and of the 1.0.13 publication gate, and neither authorizes a
+version bump, tag, or publication. The roadmap is
+[`plans/subsystems/repository-quality-roadmap.md`](../plans/subsystems/repository-quality-roadmap.md).
+
 ## Completed Milestones
 
 ### Phase 1: Core TCP proxy foundation

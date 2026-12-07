@@ -21,7 +21,7 @@ The previously registered `transports/003-downstream-safe-bounded-websocket-comp
 implementation/<subsystem>/NNN-short-title.md
 ```
 
-Milestone numbering is local to the subsystem roadmap unless the roadmap defines another stable identifier. Subsystem names: `proxy-core-relay`, `server-runtime-config`, `routing-health-observability`, `protocols-edge`, `transports`, `outbound-chains`, `parity-compat`, `delivery`.
+Milestone numbering is local to the subsystem roadmap unless the roadmap defines another stable identifier. Subsystem names: `proxy-core-relay`, `server-runtime-config`, `routing-health-observability`, `protocols-edge`, `transports`, `outbound-chains`, `parity-compat`, `delivery`, `repository-quality`.
 
 ## Required implementation-plan template
 
