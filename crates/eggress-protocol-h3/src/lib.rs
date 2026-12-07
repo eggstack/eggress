@@ -265,7 +265,13 @@ where
 }
 
 fn parse_basic_authorization(value: &str) -> Option<(String, String)> {
-    let encoded = value.strip_prefix("Basic ")?;
+    // Shared predicate: keep in lockstep with `parse_basic_auth` in
+    // crates/eggress-protocol-http/src/connect/server.rs (same accept/reject rules).
+    let encoded = value.trim().strip_prefix("Basic ")?;
+    let encoded = encoded.trim();
+    if encoded.is_empty() || encoded.len() > 12_288 {
+        return None;
+    }
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .ok()

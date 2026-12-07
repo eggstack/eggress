@@ -359,9 +359,8 @@ where
 }
 
 fn parse_basic_auth(value: &str) -> Option<(String, Zeroizing<String>)> {
-    // Predicate mirrors H3 `parse_basic_authorization`: trim framing
-    // whitespace, require the case-sensitive `Basic ` scheme, cap field
-    // lengths at 4096, and reject control bytes.
+    // Shared predicate: keep in lockstep with `parse_basic_auth` in
+    // crates/eggress-protocol-http/src/connect/server.rs (same accept/reject rules).
     let encoded = value.trim().strip_prefix("Basic ")?;
     let encoded = encoded.trim();
     // Bound the Base64 decode allocation: 4096-char fields encode to at

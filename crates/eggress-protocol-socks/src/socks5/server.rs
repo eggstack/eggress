@@ -134,6 +134,48 @@ pub fn parse_method_negotiation(buf: &[u8]) -> Result<(Vec<u8>, &[u8]), Socks5Er
     Ok((buf[2..2 + nmethods].to_vec(), &buf[2 + nmethods..]))
 }
 
+/// Parse the address tail of a SOCKS5 request: ATYP, address, and port.
+///
+/// `rest` starts immediately after the ATYP byte. Returns the parsed address
+/// and the bytes that follow it. Both SOCKS5 request parsers dispatch through
+/// here, so the address grammar is defined once.
+fn parse_socks_addr(atyp: u8, rest: &[u8]) -> Result<(SocksAddr, &[u8]), Socks5Error> {
+    match atyp {
+        ATYP_IPV4 => {
+            if rest.len() < 4 + 2 {
+                return Err(Socks5Error::UnexpectedEof);
+            }
+            let mut octets = [0u8; 4];
+            octets.copy_from_slice(&rest[..4]);
+            let port = u16::from_be_bytes([rest[4], rest[5]]);
+            Ok((SocksAddr::IPv4(octets, port), &rest[6..]))
+        }
+        ATYP_DOMAIN => {
+            if rest.is_empty() {
+                return Err(Socks5Error::UnexpectedEof);
+            }
+            let len = rest[0] as usize;
+            if rest.len() < 1 + len + 2 {
+                return Err(Socks5Error::UnexpectedEof);
+            }
+            let domain = String::from_utf8(rest[1..1 + len].to_vec())
+                .map_err(|e| Socks5Error::MalformedMessage(format!("invalid domain: {e}")))?;
+            let port = u16::from_be_bytes([rest[1 + len], rest[1 + len + 1]]);
+            Ok((SocksAddr::Domain(domain, port), &rest[1 + len + 2..]))
+        }
+        ATYP_IPV6 => {
+            if rest.len() < 16 + 2 {
+                return Err(Socks5Error::UnexpectedEof);
+            }
+            let mut octets = [0u8; 16];
+            octets.copy_from_slice(&rest[..16]);
+            let port = u16::from_be_bytes([rest[16], rest[17]]);
+            Ok((SocksAddr::IPv6(octets, port), &rest[18..]))
+        }
+        _ => Err(Socks5Error::UnsupportedAddressType(atyp)),
+    }
+}
+
 /// Parse a SOCKS5 CONNECT request synchronously.
 ///
 /// Returns `(target, remaining)` on success. Exposed for fuzzing.
@@ -155,41 +197,7 @@ pub fn parse_connect_request(buf: &[u8]) -> Result<(SocksAddr, &[u8]), Socks5Err
     }
     let atyp = buf[3];
 
-    let (addr, rest) = match atyp {
-        ATYP_IPV4 => {
-            if buf.len() < 4 + 4 + 2 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let mut octets = [0u8; 4];
-            octets.copy_from_slice(&buf[4..8]);
-            let port = u16::from_be_bytes([buf[8], buf[9]]);
-            (SocksAddr::IPv4(octets, port), &buf[10..])
-        }
-        ATYP_DOMAIN => {
-            if buf.len() < 5 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let len = buf[4] as usize;
-            if buf.len() < 5 + len + 2 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let domain_bytes = &buf[5..5 + len];
-            let domain = String::from_utf8(domain_bytes.to_vec())
-                .map_err(|e| Socks5Error::MalformedMessage(format!("invalid domain: {e}")))?;
-            let port = u16::from_be_bytes([buf[5 + len], buf[5 + len + 1]]);
-            (SocksAddr::Domain(domain, port), &buf[5 + len + 2..])
-        }
-        ATYP_IPV6 => {
-            if buf.len() < 4 + 16 + 2 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let mut octets = [0u8; 16];
-            octets.copy_from_slice(&buf[4..20]);
-            let port = u16::from_be_bytes([buf[20], buf[21]]);
-            (SocksAddr::IPv6(octets, port), &buf[22..])
-        }
-        _ => return Err(Socks5Error::UnsupportedAddressType(atyp)),
-    };
+    let (addr, rest) = parse_socks_addr(atyp, &buf[4..])?;
 
     Ok((addr, rest))
 }
@@ -213,41 +221,7 @@ pub fn parse_socks5_request(buf: &[u8]) -> Result<(Socks5Command, SocksAddr, &[u
     }
     let atyp = buf[3];
 
-    let (addr, rest) = match atyp {
-        ATYP_IPV4 => {
-            if buf.len() < 4 + 4 + 2 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let mut octets = [0u8; 4];
-            octets.copy_from_slice(&buf[4..8]);
-            let port = u16::from_be_bytes([buf[8], buf[9]]);
-            (SocksAddr::IPv4(octets, port), &buf[10..])
-        }
-        ATYP_DOMAIN => {
-            if buf.len() < 5 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let len = buf[4] as usize;
-            if buf.len() < 5 + len + 2 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let domain_bytes = &buf[5..5 + len];
-            let domain = String::from_utf8(domain_bytes.to_vec())
-                .map_err(|e| Socks5Error::MalformedMessage(format!("invalid domain: {e}")))?;
-            let port = u16::from_be_bytes([buf[5 + len], buf[5 + len + 1]]);
-            (SocksAddr::Domain(domain, port), &buf[5 + len + 2..])
-        }
-        ATYP_IPV6 => {
-            if buf.len() < 4 + 16 + 2 {
-                return Err(Socks5Error::UnexpectedEof);
-            }
-            let mut octets = [0u8; 16];
-            octets.copy_from_slice(&buf[4..20]);
-            let port = u16::from_be_bytes([buf[20], buf[21]]);
-            (SocksAddr::IPv6(octets, port), &buf[22..])
-        }
-        _ => return Err(Socks5Error::UnsupportedAddressType(atyp)),
-    };
+    let (addr, rest) = parse_socks_addr(atyp, &buf[4..])?;
 
     Ok((command, addr, rest))
 }

@@ -2,6 +2,7 @@ use std::net::IpAddr;
 
 use base64::Engine;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use zeroize::Zeroizing;
 
 use crate::error::HttpError;
 use eggress_core::{BoxStream, TargetAddr, TargetHost};
@@ -11,6 +12,15 @@ const MAX_HEAD_SIZE: usize = 32 * 1024;
 
 /// Maximum number of header lines.
 const MAX_HEADER_LINES: usize = 128;
+
+/// Maximum decoded length for a Basic auth username or password field.
+const MAX_AUTH_FIELD_LEN: usize = 4096;
+
+/// Maximum length for the Base64 body of a Basic auth header value.
+///
+/// Two 4096-byte fields encode to at most ~11 KiB, so a longer body cannot
+/// decode to a valid credential.
+const MAX_AUTH_ENCODED_LEN: usize = 12_288;
 
 /// Parsed CONNECT request.
 #[derive(Debug, Clone)]
@@ -255,22 +265,31 @@ pub fn parse_header_line(line: &str) -> Option<(String, String)> {
 
 /// Parse Basic authentication from a Proxy-Authorization header value.
 ///
-/// Exposed for fuzzing. Returns `None` if the value is not a Basic auth header.
+/// Exposed for fuzzing. Returns `None` if the value is not a Basic auth
+/// header, or if the credential it carries is malformed or oversized.
 pub fn parse_basic_auth(value: &str) -> Option<(String, String)> {
-    let value = value.trim();
-    if !value.starts_with("Basic ") {
+    // Shared predicate: keep in lockstep with `parse_basic_auth` in
+    // crates/eggress-protocol-websocket/src/lib.rs (same accept/reject rules).
+    let encoded = value.trim().strip_prefix("Basic ")?;
+    let encoded = encoded.trim();
+    if encoded.is_empty() || encoded.len() > MAX_AUTH_ENCODED_LEN {
         return None;
     }
 
-    let encoded = &value[6..];
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .ok()?;
-    let decoded_str = String::from_utf8(decoded).ok()?;
-    let colon_pos = decoded_str.find(':')?;
-    let username = decoded_str[..colon_pos].to_string();
-    let password = decoded_str[colon_pos + 1..].to_string();
-    Some((username, password))
+    let decoded = Zeroizing::new(String::from_utf8(decoded).ok()?);
+    let (username, password) = decoded.split_once(':')?;
+    if username.contains(['\r', '\n', '\0', '\x7f'])
+        || password.contains(['\r', '\n', '\0', '\x7f'])
+    {
+        return None;
+    }
+    if username.len() > MAX_AUTH_FIELD_LEN || password.len() > MAX_AUTH_FIELD_LEN {
+        return None;
+    }
+    Some((username.to_string(), password.to_string()))
 }
 
 /// Write an HTTP error response.
@@ -411,6 +430,36 @@ mod tests {
     #[test]
     fn test_parse_basic_auth_invalid_base64() {
         assert!(parse_basic_auth("Basic !!!invalid!!!").is_none());
+    }
+
+    #[test]
+    fn test_parse_basic_auth_rejects_overlong_field() {
+        let long = "a".repeat(MAX_AUTH_FIELD_LEN + 1);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(format!("{long}:pass"));
+        assert!(parse_basic_auth(&format!("Basic {encoded}")).is_none());
+    }
+
+    #[test]
+    fn test_parse_basic_auth_rejects_overlong_encoded_input() {
+        let encoded = "A".repeat(MAX_AUTH_ENCODED_LEN + 1);
+        assert!(parse_basic_auth(&format!("Basic {encoded}")).is_none());
+    }
+
+    #[test]
+    fn test_parse_basic_auth_rejects_non_base64_body() {
+        assert!(parse_basic_auth("Basic ####not-base64####").is_none());
+    }
+
+    #[test]
+    fn test_parse_basic_auth_rejects_missing_colon() {
+        let encoded = base64::engine::general_purpose::STANDARD.encode("usernopass");
+        assert!(parse_basic_auth(&format!("Basic {encoded}")).is_none());
+    }
+
+    #[test]
+    fn test_parse_basic_auth_rejects_control_bytes() {
+        let encoded = base64::engine::general_purpose::STANDARD.encode("user:pa\nss");
+        assert!(parse_basic_auth(&format!("Basic {encoded}")).is_none());
     }
 
     #[tokio::test]
