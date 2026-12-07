@@ -32,10 +32,7 @@ impl TlsFixture {
                     _ = stop_rx.recv() => break,
                     result = listener.accept() => result,
                 };
-                let (stream, _) = match accepted {
-                    Ok(connection) => connection,
-                    Err(_) => break,
-                };
+                let Ok((stream, _)) = accepted else { break };
                 let server_config = match &mode {
                     TlsServerMode::PerConnection {
                         certificate_pem,

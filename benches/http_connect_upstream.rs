@@ -26,10 +26,7 @@ impl UpstreamFixture {
                 tokio::select! {
                     _ = stop_clone.notified() => break,
                     accept = listener.accept() => {
-                        let (mut stream, _) = match accept {
-                            Ok(pair) => pair,
-                            Err(_) => continue,
-                        };
+                        let Ok((mut stream, _)) = accept else { continue };
                         let mut buf = [0u8; 1024];
                         let _ = stream.read(&mut buf).await;
                         let _ = stream.write_all(response).await;
