@@ -1,8 +1,10 @@
 # Eggress Architecture Overview
 
-> Maintained review index. Last verified against the 1.0.10 tree on 2026-09-30:
-> 28 workspace crates, 26 files in this directory (this overview + 25 deep
-> dives), 11 fuzz targets, 5 Criterion benches, 4 GitHub workflows.
+> Maintained review index into the deep dives below. The counts describe the
+> current tree; update them when a crate, deep dive, fuzz target, bench, or
+> workflow is added or removed. 28 workspace crates, 26 files in this directory
+> (this overview + 25 deep dives), 11 fuzz targets, 5 Criterion benches, 4
+> GitHub workflows.
 
 Eggress is a Rust-native, embeddable, multi-protocol proxy framework and CLI
 targeting at least full functional parity with Python `pproxy==2.7.9`, with every protocol family in the default build.
