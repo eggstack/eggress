@@ -9,6 +9,8 @@ pub mod error;
 pub mod forward;
 pub mod h2_connect;
 
+mod request_head;
+
 pub use connect::{
     handle_connect, http_connect, validate_credentials, ConnectRequest, HttpConnectLimits,
 };

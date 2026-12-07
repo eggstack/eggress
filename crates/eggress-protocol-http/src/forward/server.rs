@@ -1,6 +1,7 @@
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::error::HttpError;
+use crate::request_head::{read_request_head, HeaderLineBound, MAX_HEADER_LINES};
 use eggress_core::{BoxStream, TargetAddr, TargetHost};
 
 /// Limits for body copying.
@@ -336,18 +337,12 @@ pub fn determine_request_body_kind(
     }
 }
 
-/// Maximum size for the HTTP request head (request line + headers).
-const MAX_HEAD_SIZE: usize = 32 * 1024;
-
 /// Maximum size for the HTTP response head.
 const MAX_RESPONSE_HEAD_SIZE: usize = 32 * 1024;
 
 /// Bound informational responses so an upstream cannot keep the proxy in a
 /// response-head loop indefinitely.
 const MAX_INFORMATIONAL_RESPONSES: usize = 8;
-
-/// Maximum number of header lines.
-const MAX_HEADER_LINES: usize = 128;
 
 /// Bound a response chunk before converting it to a platform `usize`.
 const MAX_RESPONSE_CHUNK_SIZE: u64 = 64 * 1024 * 1024;
@@ -863,46 +858,9 @@ pub async fn forward_request_stream(stream: &mut BoxStream) -> Result<ForwardReq
 
 /// Read and parse an HTTP forward request with absolute-form target.
 async fn read_forward_request(stream: &mut BoxStream) -> Result<ForwardRequest, HttpError> {
-    let mut head_buf = Vec::with_capacity(1024);
-    let mut temp = [0u8; 1];
-    let mut header_count = 0;
-    let mut saw_request_line = false;
-
-    loop {
-        if head_buf.len() >= MAX_HEAD_SIZE {
-            return Err(HttpError::HeaderTooLarge);
-        }
-
-        let n = stream.read(&mut temp).await?;
-        if n == 0 {
-            return Err(HttpError::MalformedRequest(
-                "unexpected EOF reading request".into(),
-            ));
-        }
-
-        head_buf.push(temp[0]);
-
-        // Check for end of headers
-        if head_buf.len() >= 4 {
-            let len = head_buf.len();
-            if &head_buf[len - 4..] == b"\r\n\r\n" {
-                break;
-            }
-            if head_buf.len() >= 2 && &head_buf[len - 2..] == b"\r\n" {
-                // The first CRLF terminates the request line and is not a
-                // header. The final empty line is handled by the terminator
-                // check above, so only actual header lines are counted.
-                if saw_request_line {
-                    header_count += 1;
-                } else {
-                    saw_request_line = true;
-                }
-                if header_count > MAX_HEADER_LINES {
-                    return Err(HttpError::TooManyHeaders);
-                }
-            }
-        }
-    }
+    // Single-byte reads are served from the `BufReader` installed by
+    // `forward_request`; `read_request_head` explains why that matters.
+    let head_buf = read_request_head(stream, HeaderLineBound::Exceeded(MAX_HEADER_LINES)).await?;
 
     let head_str = String::from_utf8_lossy(&head_buf);
     let mut lines = head_str.split("\r\n");

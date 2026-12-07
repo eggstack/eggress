@@ -1,17 +1,12 @@
 use std::net::IpAddr;
 
 use base64::Engine;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use zeroize::Zeroizing;
 
 use crate::error::HttpError;
+use crate::request_head::{read_request_head, HeaderLineBound, MAX_HEADER_LINES};
 use eggress_core::{BoxStream, TargetAddr, TargetHost};
-
-/// Maximum size for the HTTP request head (request line + headers).
-const MAX_HEAD_SIZE: usize = 32 * 1024;
-
-/// Maximum number of header lines.
-const MAX_HEADER_LINES: usize = 128;
 
 /// Maximum decoded length for a Basic auth username or password field.
 const MAX_AUTH_FIELD_LEN: usize = 4096;
@@ -89,49 +84,9 @@ pub async fn handle_connect(
 
 /// Read and parse an HTTP CONNECT request from the stream.
 async fn read_connect_request(stream: &mut BoxStream) -> Result<ConnectRequest, HttpError> {
-    // NOTE (O-02): single-byte `read` calls here are served from the
-    // `BufReader` installed by `handle_connect`, not as one syscall per byte,
-    // and stopping exactly at `\r\n\r\n` preserves pipelined post-head bytes.
-    // A chunked rewrite must use fill_buf/consume semantics to avoid
-    // over-reading into the tunneled body; left as-is deliberately.
-    let mut head_buf = Vec::with_capacity(1024);
-    let mut temp = [0u8; 1];
-    let mut header_count = 0;
-    let mut saw_request_line = false;
-
-    loop {
-        if head_buf.len() >= MAX_HEAD_SIZE {
-            return Err(HttpError::HeaderTooLarge);
-        }
-
-        let n = stream.read(&mut temp).await?;
-        if n == 0 {
-            return Err(HttpError::MalformedRequest(
-                "unexpected EOF reading request".into(),
-            ));
-        }
-
-        head_buf.push(temp[0]);
-
-        // Check for end of headers (\r\n\r\n)
-        if head_buf.len() >= 4 {
-            let len = head_buf.len();
-            if &head_buf[len - 4..] == b"\r\n\r\n" {
-                break;
-            }
-            // Also count individual \r\n for header line limits
-            if head_buf.len() >= 2 && &head_buf[len - 2..] == b"\r\n" {
-                if saw_request_line {
-                    header_count += 1;
-                } else {
-                    saw_request_line = true;
-                }
-                if header_count >= MAX_HEADER_LINES {
-                    return Err(HttpError::TooManyHeaders);
-                }
-            }
-        }
-    }
+    // Single-byte reads are served from the `BufReader` installed by
+    // `handle_connect`; `read_request_head` explains why that matters.
+    let head_buf = read_request_head(stream, HeaderLineBound::Reached(MAX_HEADER_LINES)).await?;
 
     let head_str = String::from_utf8_lossy(&head_buf);
     let mut lines = head_str.split("\r\n");
@@ -310,6 +265,7 @@ async fn write_error_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::request_head::MAX_HEAD_SIZE;
 
     #[test]
     fn test_parse_authority_ipv4() {
