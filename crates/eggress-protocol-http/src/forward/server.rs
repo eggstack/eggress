@@ -266,7 +266,7 @@ pub enum RequestBodyKind {
 /// Validates:
 /// - Content-Length values (reject conflicting, accept equal duplicates)
 /// - Transfer-Encoding (reject TE + CL, require chunked to be final)
-/// - Only "chunked" transfer coding is supported in Phase 1
+/// - Only "chunked" transfer coding is supported
 pub fn determine_request_body_kind(
     headers: &[(String, String)],
 ) -> Result<RequestBodyKind, HttpError> {
@@ -303,7 +303,7 @@ pub fn determine_request_body_kind(
 
     // Validate Transfer-Encoding
     if !transfer_encodings.is_empty() {
-        // TE + CL is rejected in Phase 1
+        // TE + CL is rejected
         if !content_lengths.is_empty() {
             return Err(HttpError::TransferEncodingWithContentLength);
         }
@@ -320,7 +320,7 @@ pub fn determine_request_body_kind(
             }
         }
 
-        // Only "chunked" is supported in Phase 1
+        // Only "chunked" is supported
         for coding in &transfer_encodings {
             if !coding.eq_ignore_ascii_case("chunked") {
                 return Err(HttpError::UnsupportedTransferEncoding(coding.clone()));
@@ -433,7 +433,7 @@ pub fn build_origin_request(request: &ForwardRequest) -> String {
         req.push_str(&format!("{}: {}\r\n", name, value));
     }
 
-    // Ensure Connection: close for Phase 1 (no persistent forwarding)
+    // Ensure Connection: close; forwarding never reuses the connection
     if !filtered
         .iter()
         .any(|(n, _)| n.eq_ignore_ascii_case("Connection"))
@@ -1495,7 +1495,7 @@ mod tests {
         );
     }
 
-    // ===== Phase 2: HTTP framing and connection-state invariants =====
+    // ===== HTTP framing and connection-state invariants =====
 
     #[test]
     fn test_te_plus_cl_rejected_not_forwarded() {
@@ -1731,7 +1731,7 @@ mod tests {
         assert_eq!(req_chunked.body_kind(), RequestBodyKind::Chunked);
     }
 
-    // ===== Phase 2 gap coverage: invariants 6–9 =====
+    // ===== Additional framing invariants =====
 
     #[tokio::test]
     async fn test_copy_request_body_premature_eof() {

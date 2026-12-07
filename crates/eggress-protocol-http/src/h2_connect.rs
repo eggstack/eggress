@@ -585,7 +585,7 @@ impl H2ConnectionPool {
     fn try_acquire_entry(&self) -> Option<Arc<H2ConnectionEntry>> {
         let now = self.now_ticks();
         let idle_timeout = self.idle_timeout.as_nanos().min(u64::MAX as u128) as u64;
-        // Snapshot Arcs out of the pool first (O-04): try_acquire is atomic,
+        // Snapshot Arcs out of the pool first: try_acquire is atomic,
         // so there is no need to hold the pool mutex while probing entries.
         let entries: Vec<Arc<H2ConnectionEntry>> = self
             .entries

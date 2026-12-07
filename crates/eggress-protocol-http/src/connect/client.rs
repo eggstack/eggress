@@ -277,8 +277,8 @@ impl AsyncWrite for BufferedStream {
 
 /// Read one CONNECT response head and return its status code.
 ///
-/// Response parsing intentionally remains local to Eggress (Phase 5
-/// Outcome B): the public `HttpConnectLimits::max_headers_bytes` accounts
+/// Response parsing intentionally remains local to Eggress: the public
+/// `HttpConnectLimits::max_headers_bytes` accounts
 /// the complete response head while reading, whereas
 /// `eggfetch-http-connect 0.2.0`'s `ConnectResponseLimits` separates a
 /// per-line cap from an aggregate header-field-bytes sum that excludes the
@@ -944,10 +944,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_response_header_without_colon_accepted_outcome_b_pin() {
-        // Outcome B pin: the local response parser counts header lines
+        // Contract pin: the local response parser counts header lines
         // without requiring `name: value` shape, while the upstream
         // `read_connect_response_head` rejects colon-less lines as
-        // `MalformedHeader`. This acceptance must survive the migration.
+        // `MalformedHeader`.
         let target = TargetAddr {
             host: TargetHost::Domain("example.com".into()),
             port: 80,
@@ -967,7 +967,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_response_long_single_header_line_accepted_outcome_b_pin() {
-        // Outcome B pin: `max_headers_bytes` accounts the total head, with
+        // Contract pin: `max_headers_bytes` accounts the total head, with
         // no per-line cap. A single 20 KiB header line fits the default
         // 32 KiB total but would exceed the upstream per-line default
         // (8192 B), so delegation would newly reject it.
