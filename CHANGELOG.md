@@ -65,12 +65,14 @@ published release.
 ### Dependencies
 
 - `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620).
+- `serde_json` 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
+- `pin-project-lite` 0.2.19; 0.2.17 was yanked upstream.
 - `eggup` 0.2.2 with `zip` 9, `url` 2.5.9, `wnaf` 0.14.1.
 
 ### Notes
 
 - No tag, publication, or version-tag change accompanies this entry. Both
   publish workflows fire on a `v*` tag; pushing one is a release action.
-- `cargo audit` reports two allowed warnings at this commit: `chrono`
-  unmaintained (tracked RUSTSEC-2026-0543) and `pin-project-lite` 0.2.17
-  yanked.
+- `cargo audit` reports one allowed warning at this commit: `chrono`
+  unmaintained (tracked RUSTSEC-2026-0543). The `pin-project-lite` yank recorded
+  earlier in this entry is resolved by the 0.2.19 bump.
