@@ -6,522 +6,218 @@ description: Which suite to run for a given change, what is opt-in or serial, an
 # Testing Conventions
 
 ## When to use
-Use when writing tests, debugging test failures, or understanding test infrastructure.
+Use when writing tests, debugging test failures, or choosing which suite a change needs.
+The command-level inventory lives in `docs/TESTING.md`; the policy that decides what must
+run is `docs/CI_STATUS.md`. This file is the map of what exists and the rules that are easy
+to get wrong.
 
-## Test layers
+## The gate
 
-### Unit tests
-In each crate's `src/` files. Test individual functions and types.
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+```
 
-### Integration tests
-In `crates/eggress-runtime/tests/`:
-- `startup.rs` — listener bind, readiness, negative paths
-- `routing.rs` — rule matching, fallback, direct routes
-- `retry_fallback.rs` — retry/fallback semantics across upstreams and groups
-- `scheduler_runtime.rs` — scheduler behavior under runtime conditions
-- `health.rs` — health state machine, probe reconciliation
-- `admin.rs` — admin endpoints, route explanation
-- `reload.rs` — config reload behavior
-- `shutdown.rs` — graceful drain, force-cancel, admin-during-drain
-- `pac_static.rs` — PAC generation, static content, reload freshness
-- `udp.rs` — association lifecycle, echo, bind conflict
-- `udp_upstream.rs` — SOCKS5 upstream relay, shutdown, metrics
-- `upstream_protocols.rs` — HTTP CONNECT, SOCKS4, SOCKS5, stream-native WS/Raw/H2 chain tests, and
-  unsupported-combo (HTTP/SOCKS4/Shadowsocks/Trojan + UDP) rejection
-- Compatibility listener coverage should exercise H2 multiplexing and fixed-target
-  WS/WSS locally, plus source-IP auth reuse/expiry and `--sys` rollback with
-  `MockCommandRunner`; do not use public-internet fixtures.
-- `multihop_tcp.rs` — multi-hop TCP chain scenarios
-- `shadowsocks_tcp.rs` / `shadowsocks_udp.rs` — Shadowsocks TCP relay and UDP paths
-- `trojan.rs`, `tls.rs`, `transparent.rs`, `unix_socket.rs` — per-listener/transport integration
-- `reverse_runtime.rs` / `reverse_interop.rs` / `reverse_soak.rs` — reverse proxy runtime, gated interop, gated soak
-- `lifecycle_invariants.rs` — runtime lifecycle invariants
-- `observability.rs` — metrics, admin, observability correctness
-- `security_invariants.rs` — security constraints and invariants
-- `performance_smoke.rs` — automated Tier 1 performance/leak smoke (not ignored)
-- `load.rs` — `#[ignore]` load/stress tests (run with `-- --ignored`)
+While iterating, run the narrowest test that covers the change. Never substitute
+`--all-features`: it compiles the test-only `insecure-quic` feature and changes what is
+under test.
+
+## What is opt-in, and what is serial
+
+| Suite | Gate |
+|---|---|
+| Differential vs pproxy | `EGRESS_REQUIRE_EXTERNAL_INTEROP=1` |
+| Shadowsocks interop | `EGRESS_REQUIRE_SHADOWSOCKS_INTEROP=1` |
+| Differential harness | `EGRESS_RUN_PPROXY_DIFFERENTIAL=1` |
+| Oracle scenarios | `EGRESS_PPROXY_CERTIFY=1` |
+| Load | `EGRESS_REQUIRE_LOAD=1` + `-- --ignored` |
+| Reverse soak | `EGRESS_REQUIRE_SOAK=1` |
+| Embed OpenSSH regression | `EGRESS_REQUIRE_OPENSSH_TESTS=1` + the `ssh,pproxy-compat` slice |
+| pproxy performance | `EGRESS_REQUIRE_PPROXY_PERF=1` |
+
+- External suites install and launch outside implementations. Run them only when the claim
+  changed, and run them serially: `-- --test-threads=1`. A skipped optional test is not
+  evidence of a pass.
+- The oracle is resolved from `$EGRESS_ORACLE_PYTHON`, then `$EGRESS_PYTHON_BIN`, then
+  discovery. `.venv-oracle` and `.venv-pproxy-279` already exist at the repository root.
+- `EGRESS_SSH_TEST_PASSWORD` enables password-success coverage in the SSH fixture. Never
+  commit or print that value.
+- Benchmarks are informational, never a CI threshold. Record host, toolchain and profile
+  for any before/after comparison.
+
+## Test layers and where they live
+
+### Runtime integration (`crates/eggress-runtime/tests/`)
+
+`startup`, `routing`, `retry_fallback`, `scheduler_runtime`, `health`, `admin`, `reload`,
+`shutdown`, `pac_static`, `udp`, `udp_upstream`, `upstream_protocols`, `multihop_tcp`,
+`shadowsocks_tcp`, `shadowsocks_udp`, `trojan`, `tls`, `transparent`, `unix_socket`,
+`reverse_runtime`, `reverse_interop`, `reverse_soak`, `lifecycle_invariants`,
+`observability`, `security_invariants`, `performance_smoke`, `load`.
+
+Compatibility-listener coverage exercises H2 multiplexing and fixed-target WS/WSS locally,
+plus source-IP auth reuse and expiry and `--sys` rollback with `MockCommandRunner`. Never
+use public-internet fixtures.
 
 ### Property tests (proptest)
-Round-trip and invariant tests using `proptest`. Lives in per-crate `tests/` directories:
-- `crates/eggress-protocol-socks/tests/codec_properties.rs` — SOCKS codec round-trips
-- `crates/eggress-protocol-http/tests/connect_properties.rs` — HTTP CONNECT round-trips
-- `crates/eggress-protocol-trojan/tests/request_properties.rs` — Trojan request round-trips
-- `crates/eggress-routing/tests/properties.rs` — route match consistency
 
-Property tests generate random inputs and assert invariants hold. Use `proptest!` macro
-with `#[proptest]` attribute. Strategies should generate valid-but-random protocol inputs.
+`eggress-protocol-socks/tests/codec_properties.rs`,
+`eggress-protocol-http/tests/connect_properties.rs`,
+`eggress-protocol-trojan/tests/request_properties.rs`,
+`eggress-routing/tests/properties.rs`. Strategies generate valid-but-random protocol input;
+assertions are round-trip or invariant properties, never fixed expectations.
 
-### Fuzz testing
-Fuzz harnesses live in `fuzz/fuzz_targets/` (standalone workspace, libfuzzer-sys based):
-- `uri_parse.rs` — URI parser fuzz target
-- `socks5_udp_datagram.rs` — SOCKS5 UDP datagram codec fuzz target
-- `socks5_handshake.rs` — SOCKS5 method negotiation + CONNECT / UDP_ASSOCIATE request parsers
-- `http_connect_response.rs` — HTTP CONNECT status line, authority, header, basic-auth parsers
-- `trojan_request.rs` — Trojan password hash + request encoder
-- `trojan_accept.rs` — Trojan server-side accept parser
-- `shadowsocks_frame.rs` — Shadowsocks address decoder
-- `toml_config.rs` — TOML config parse + compile
-- `websocket_handshake.rs` — WebSocket error + tunnel construction
-- `h2_connect_authority.rs` — H2 CONNECT authority + header + basic-auth parsers
-- `route_match.rs` — Route matcher evaluation with constructed routers and requests
+### Fuzz targets (`fuzz/fuzz_targets/`)
 
-Run with `cargo fuzz run <target>`. Each parser also has a `fuzz_smoke.rs`
-seed-corpus test in its crate's `tests/` (socks, URI, HTTP, Trojan,
-WebSocket, Shadowsocks, config) exercising fixed deterministic inputs
-without requiring `cargo-fuzz`. Each asserts no panic, exception, or
-unbounded allocation.
+`uri_parse`, `socks5_udp_datagram`, `socks5_handshake`, `http_connect_response`,
+`trojan_request`, `trojan_accept`, `shadowsocks_frame`, `toml_config`,
+`websocket_handshake`, `h2_connect_authority`, `route_match`.
 
-The reverse handshake (`eggress-protocol-reverse`) has no dedicated fuzz target; coverage comes from the reverse runtime tests in `crates/eggress-runtime/tests/reverse_runtime.rs`.
+`fuzz/` is a standalone workspace. Each covered parser also has a deterministic `fuzz_smoke`
+seed-corpus test in its crate, which needs no `cargo-fuzz`. The reverse handshake has no
+fuzz target; its coverage comes from `reverse_runtime`. Smoke-compile with
+`cargo check --manifest-path fuzz/Cargo.toml --bins`.
 
-Fuzz targets can also be smoke-compiled without `cargo-fuzz`:
-```bash
-cargo check --manifest-path fuzz/Cargo.toml --bins
-cargo test --manifest-path fuzz/Cargo.toml --no-run
-```
+### Benchmarks (`benches/`)
 
-### Benchmarks
-Criterion benchmarks live in `benches/`:
-- `tcp_relay.rs` — end-to-end TCP relay throughput through the `eggress-relay` engine (1KB/64KB/1MB relay + steady-state + `copy_bidirectional` baseline; informational, not a CI gate)
-- `udp_relay.rs` — actual local UDP relay flows
-- `route_match.rs` — route matching latency
-- `tls_setup.rs` — TLS construction
-- `http_connect_upstream.rs` — HTTP CONNECT upstream open latency (no auth, basic auth, 407 rejection)
+`tcp_relay`, `udp_relay`, `route_match`, `tls_setup`, `http_connect_upstream`.
 
-Run with `cargo bench --workspace`.
+### Load, soak and performance smoke
 
-### Load tests
-`#[ignore]`-annotated tests for stress/load scenarios, additionally gated on
-`EGRESS_REQUIRE_LOAD=1`:
-- `crates/eggress-runtime/tests/load.rs` — run with `EGRESS_REQUIRE_LOAD=1 cargo test -p eggress-runtime --test load -- --ignored`
+- `eggress-runtime/tests/load.rs` — `#[ignore]`, plus `EGRESS_REQUIRE_LOAD=1`.
+- `eggress-runtime/tests/performance_smoke.rs` — Tier 1, not ignored: relay smoke, FD leak,
+  task cleanup. `python/tests/test_performance_smoke.py` covers binding overhead and GIL.
+- `eggress-runtime/tests/reverse_soak.rs` — Tier 2, `EGRESS_REQUIRE_SOAK=1`.
+- `scripts/perf/run_local_baseline.sh`, `run_soak.sh`, `run_pproxy_comparison.sh`.
 
-### Performance smoke tests
-Tier 1 performance and leak detection tests (automated, not `#[ignore]`):
-- `crates/eggress-runtime/tests/performance_smoke.rs` — TCP/UDP relay smoke, FD leak check, task cleanup
-- `python/tests/test_performance_smoke.py` — Python binding overhead, GIL release
+### Per-crate suites worth knowing
 
-### Reverse soak tests
-Tier 2 soak tests gated behind `EGRESS_REQUIRE_SOAK=1`:
-- `crates/eggress-runtime/tests/reverse_soak.rs` — 30s sustained load, reconnect churn, auth failure churn
-
-### Performance scripts
-- `scripts/perf/run_local_baseline.sh` — Tier 1 runner
-- `scripts/perf/run_soak.sh` — Tier 2 soak runner (requires EGRESS_REQUIRE_SOAK=1)
-- `scripts/perf/run_pproxy_comparison.sh` — Tier 3 pproxy comparison (requires EGRESS_REQUIRE_PPROXY_PERF=1)
-
-### Protocol-crate tests
-Protocol-specific tests live alongside the implementation:
-- `crates/eggress-protocol-trojan/src/tcp.rs` — hash, `encode_trojan_request()`
-  layout (domain/IPv4/IPv6), domain-length validation (1-255), and a synthetic
-  TLS happy-path test that calls `trojan_connect()` directly and asserts the
-  server-observed request bytes
-
-### SSH interoperability tests
-
-`crates/eggress-transport-ssh/tests/openssh.rs` uses a temporary local OpenSSH
-server and is the required evidence for the `ssh` feature (default-on). It covers
-public-key auth, direct TCP echo, concurrent cached channels, chained SSH hops
-(`openssh_nested_ssh_consumes_selected_prefix`),
-remote Unix sockets, remote TCP forwarding, invalid-password redaction, and
-explicit reconnect. Password-success coverage is enabled only when
-`EGRESS_SSH_TEST_PASSWORD` is set to the fixture user's password; never commit
-or print that value.
-
-```bash
-cargo test -p eggress-transport-ssh --test openssh -- --nocapture
-```
-
-The public embed boundary has an additional regression fixture in
-`crates/eggress-embed/tests/ssh.rs`. It proves pproxy SSH transports bytes
-through `OutboundConnector`, invalid credentials remain fail-closed and
-redacted, and native TOML rejects an untrusted host key:
-
-```bash
-EGRESS_REQUIRE_OPENSSH_TESTS=1 cargo test -p eggress-embed --locked \
-  --no-default-features --features ssh,pproxy-compat \
-  --test ssh -- --nocapture
-```
-
-CI installs `openssh-server` before this gate. Without the required-mode
-environment variable, a machine genuinely lacking `sshd` or `ssh-keygen` may
-skip the fixture; any later setup or readiness failure remains fatal.
-
-The H2 route fixture in `crates/eggress-runtime/tests/upstream_protocols.rs`
-includes `nested_h2_consumes_selected_prefix` and
-`h2_hop_zero_same_policy_reuses_physical_connection`. Executor unit tests in
-`crates/eggress-outbound/src/hops.rs` count successful H2 handshakes for
-`h2_hop_zero_local_bind_is_not_pooled`,
-`h2_hop_zero_insecure_is_not_pooled`, and
-`nested_h2_does_not_cross_reuse_prefixes`; run them with
-`cargo test -p eggress-outbound --lib`.
-
-### UDP-specific tests
-- `crates/eggress-udp/tests/socks5_upstream.rs` — upstream relay scenarios
-- `crates/eggress-udp/tests/standalone_udp.rs` — standalone relay modes
-- `crates/eggress-udp/tests/udp_integration.rs` — association lifecycle integration
-- `crates/eggress-runtime/tests/udp_upstream.rs` — runtime UDP upstream
-
-### Interoperability tests
-- `crates/eggress-cli/tests/interoperability_curl.rs` — curl-based
-- `crates/eggress-cli/tests/interoperability_pproxy.rs` — gated pproxy 2.7.9 TCP and PacketCipher UDP checks across all four modern AEAD methods
-- `crates/eggress-cli/tests/interoperability_trojan.rs` — trojan interop
-- `crates/eggress-cli/tests/advanced_transport_interop.rs` — advanced transport interop
-
-### Differential tests
-- `crates/eggress-cli/tests/differential_pproxy.rs` — gated differential tests against pproxy (`EGRESS_REQUIRE_EXTERNAL_INTEROP=1`)
-- `crates/eggress-cli/tests/pproxy_differential.rs` — optional reusable differential parity harness (`EGRESS_RUN_PPROXY_DIFFERENTIAL=1`)
-- `crates/eggress-cli/tests/interoperability_shadowsocks.rs` — gated Shadowsocks interop tests against maintained `ssserver`/`sslocal`; cover standard TCP/UDP framing and method-specific salts
-- `crates/eggress-cli/tests/oracle.rs` — scenario-driven oracle harness (31 scenarios, `EGRESS_PPROXY_CERTIFY=1`)
-
-Gated tests require environment variables and external tools. See `docs/DIFFERENTIAL_TESTING.md` for prerequisites, environment variables, and running instructions.
-
-### Differential test harness
-
-The reusable harness lives in `eggress_testkit::differential` (protocol-agnostic) and provides:
-- `differential_gate_enabled()` / `require_differential_gate()` — Gate check via `EGGRESS_RUN_PPROXY_DIFFERENTIAL=1`
-- `find_python_binary()` — Auto-detects Python with pproxy (3.11/3.12/3.13)
-- `start_pproxy_server()` / `start_pproxy_server_with_auth()` / `start_pproxy_with_args()` — pproxy process management
-- `ProcessGuard` — RAII cleanup for child processes
-- `wait_for_port()` / `assert_port_ready()` — Readiness checks
-- `read_with_timeout()` — Timeout-based TCP read (avoids half-close issues)
-- `start_udp_echo()` — UDP echo server
-- `build_socks5_udp_packet()` / `extract_udp_payload()` / `recv_udp_response()` — UDP helpers
-- `compare_tcp_echo()` / `compare_udp_echo()` / `assert_coarse_failure_equivalence()` — Comparison primitives
-
-Protocol-specific helpers (SOCKS5/HTTP/SOCKS4 client helpers, eggress server helpers) live in the test file since they depend on `eggress-core` types.
-
-Black-box probe tests document pproxy behavior for ambiguous scenarios (refused replies, auth success shape, chained failure, UDP relay lifetime).
-
-### CLI tests
-- `crates/eggress-cli/tests/cli_tests.rs` — argument parsing
-- `crates/eggress-cli/tests/cli_exit_codes.rs` — structured exit code verification
-- `crates/eggress-cli/tests/pproxy_run_process.rs` — pproxy run subprocess lifecycle
-- `crates/eggress-cli/tests/pproxy_translation_golden.rs` — pproxy URI → TOML golden tests
-- `crates/eggress-cli/tests/reply_order.rs` — deferred success reply ordering
-- `crates/eggress-cli/tests/pproxy_cli.rs` — compat CLI surface
-- `crates/eggress-cli/tests/pproxy_binary.rs` — standalone binary behavior
-- `crates/eggress-cli/tests/integration.rs` — end-to-end CLI integration
-- `crates/eggress-cli/tests/feature_boundary_negative.rs` — feature-gate negative paths
-- `crates/eggress-cli/tests/version.rs` / `release_contract.rs` — version output and release archive/checksum contract (covers the `update` path)
-
-For strict pproxy CLI changes, keep a compact table-driven matrix for every
-frozen flag covering arity, repetition/default behavior, parse category, and
-whether startup was reached. Exercise standalone `pproxy`, `eggress pproxy
-run`, and `python -m pproxy` for shared action flags (`--help`, `--version`)
-and value-taking options. Use local fixtures for `--test`; assert remotes are
-checked in declaration order and no listener is bound.
+- UDP: `eggress-udp/tests/{socks5_upstream,standalone_udp,udp_integration}.rs` and
+  `eggress-runtime/tests/udp_upstream.rs`.
+- CLI: `cli_tests`, `cli_exit_codes`, `pproxy_run_process`, `pproxy_translation_golden`,
+  `reply_order`, `pproxy_cli`, `pproxy_binary`, `integration`, `feature_boundary_negative`,
+  `version`, `release_contract`. For strict pproxy CLI changes keep a compact table-driven
+  matrix over every frozen flag: arity, repetition and default behaviour, parse category,
+  and whether startup was reached. Exercise standalone `pproxy`, `eggress pproxy run` and
+  `python -m pproxy` for `--help` and `--version`; assert remotes are checked in declaration
+  order and that no listener is bound.
+- Interoperability: `interoperability_curl`, `interoperability_pproxy`,
+  `interoperability_trojan`, `advanced_transport_interop`.
+- Embed: `start_stop`, `proxy_traffic`, `reload`, `reload_convergence`, `metrics_status`,
+  `error_redaction`, `public_api`, `outbound_detailed`, and `ssh` (OpenSSH-backed
+  `OutboundConnector` regression). Listener-free unit coverage lives in `eggress-outbound`:
+  `cargo test -p eggress-outbound --no-default-features --features udp,pproxy-compat,toml`.
+- SSH: `eggress-transport-ssh/tests/openssh.rs` is the required evidence for the `ssh`
+  feature — public-key auth, echo, concurrent cached channels, chained hops, remote Unix
+  sockets and TCP forwarding, redaction, reconnect. CI installs `openssh-server`; a machine
+  genuinely without `sshd` or `ssh-keygen` may skip, but a later setup failure stays fatal.
+- H2 reuse: `upstream_protocols` carries `nested_h2_consumes_selected_prefix` and
+  `h2_hop_zero_same_policy_reuses_physical_connection`; `eggress-outbound/src/hops.rs` unit
+  tests count handshakes for `h2_hop_zero_local_bind_is_not_pooled`,
+  `h2_hop_zero_insecure_is_not_pooled` and `nested_h2_does_not_cross_reuse_prefixes`.
 
 ## Test utilities (`eggress-testkit`)
-- Echo server, half-close server
-- Temporary port allocator
-- UDP echo server and SOCKS5 UDP test server (`testkit` module in `eggress-udp`)
-- pproxy oracle runner (`pproxy_oracle` module) — start/supervise real pproxy processes
-- eggress runner (`eggress_runner` module) — start eggress from TOML or CLI args
-- Fixture servers (`fixtures` module) — TCP/UDP echo, HTTP origin, HTTP CONNECT upstream, SOCKS4/5 upstream, TLS echo
-- Differential case model (`case_model` module) — `PproxyCase`, `CaseOutcome`, comparison helpers
-- Optional parity report generator (`report` module) — diagnostic JSON and markdown from manifest + test results; generated reports are not current public claims
-- Oracle harness (`oracle` module) — scenario registry, JSON report generation, gate functions (`EGRESS_PPROXY_CERTIFY`)
 
-### Oracle infrastructure
+Echo and half-close servers, temporary port allocation, UDP echo and SOCKS5 UDP servers
+(`testkit` in `eggress-udp`), pproxy oracle runner (`pproxy_oracle`), eggress runner
+(`eggress_runner`, from TOML or CLI args), fixture servers (`fixtures`: TCP/UDP echo, HTTP
+origin, HTTP CONNECT upstream, SOCKS4/5 upstream, TLS echo), differential case model
+(`case_model`), and the optional parity report generator (`report` — generated reports are
+never current public claims).
 
-The oracle harness under `eggress-testkit/src/oracle/` provides:
+The differential harness in `eggress_testkit::differential` provides gate checks
+(`differential_gate_enabled`, `require_differential_gate`), Python discovery
+(`find_python_binary`), pproxy process management (`start_pproxy_server*`,
+`start_pproxy_with_args`, `ProcessGuard`), readiness helpers (`wait_for_port`,
+`assert_port_ready`), `read_with_timeout`, UDP helpers (`start_udp_echo`,
+`build_socks5_udp_packet`, `extract_udp_payload`, `recv_udp_response`) and comparison
+primitives (`compare_tcp_echo`, `compare_udp_echo`, `assert_coarse_failure_equivalence`).
+Protocol-specific client helpers stay in the test file because they depend on
+`eggress-core` types.
 
-- **`mod.rs`** — Module root, gate checks (`EGRESS_PPROXY_CERTIFY`), timeout constants
-- **`scenario.rs`** — hardcoded oracle scenarios (backward compatibility; no TOML files needed)
-- **`schema.rs`** — TOML scenario schema (version 1), loader, validator. Maps scenarios to composition-matrix IDs
-- **`observations.rs`** — `ProxyObservation` semantic capture model: bound addresses, exit codes, connection results, protocol replies, bytes transferred, auth results, timing, cleanup status. `compare_observations()` produces structured comparison results
-- **`probes.rs`** — Reusable protocol client probes: `socks5_tcp_connect`, `socks5_tcp_connect_auth`, `socks5_connect_refused`, `socks5_auth_failure`, `http_connect`, `http_connect_refused`, `http_forward_get`, `http_forward_post`, `socks4_connect`, `socks4a_connect`. Each returns `ProbeResult`
-- **`supervisor.rs`** — `SupervisedProcess` with process-group ownership (Unix), bounded stdout/stderr capture, artifact retention (logs saved on drop), `ReadinessProbe` enum (TcpPort, StdoutPattern, FixedDelay, FileExists), structured `ProcessExit`
-- **`profile.rs`**: 2-profile scenario filtering: Differential (requires pproxy), Platform (OS-specific or privileged). Structural scenarios are unprofiled. Gate env vars: `EGRESS_PPROXY_CERTIFY`, `EGRESS_PPROXY_PLATFORM`
-- **`report.rs`** — JSON and Markdown report generation with manifest consistency checks and profile filtering
+### Oracle infrastructure (`eggress-testkit/src/oracle/`)
 
-TOML scenario files live under `crates/eggress-testkit/tests/oracle/scenarios/`. Schema validation tests run without pproxy:
-
-```bash
-cargo test -p eggress-testkit --test oracle_scenario_files
-cargo test -p eggress-testkit --lib oracle
-```
-
-## Running tests
-```bash
-# Full suite
-cargo test --workspace
-
-# Specific subsystem
-cargo test -p eggress-runtime udp
-cargo test -p eggress-udp socks5_upstream
-
-# Property tests
-cargo test -p eggress-protocol-socks --test codec_properties
-cargo test -p eggress-routing --test properties
-
-# Fuzz smoke tests
-cargo test -p eggress-protocol-socks --test fuzz_smoke
-
-# Benchmarks
-cargo bench --workspace
-
-# Load tests (ignored by default, requires the gate env var)
-EGRESS_REQUIRE_LOAD=1 cargo test -p eggress-runtime --test load -- --ignored
-
-# SSR/legacy compatibility tests
-cargo test -p eggress-protocol-shadowsocks legacy
-cargo test -p eggress-protocol-shadowsocks --features legacy-crypto legacy
-cargo test -p eggress-pproxy-compat --features legacy-crypto,daemon
-cargo test -p eggress-protocol-shadowsocks --features pproxy-legacy compat
-cargo test -p eggress-pproxy-compat ssr
-
-# Gated differential/interop tests (requires external tools)
-EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_pproxy -- --ignored
-EGRESS_REQUIRE_SHADOWSOCKS_INTEROP=1 cargo test -p eggress-cli --test interoperability_shadowsocks -- --ignored
-EGRESS_RUN_PPROXY_DIFFERENTIAL=1 cargo test -p eggress-cli --test pproxy_differential -- --ignored
-
-# Scenario-driven oracle harness (gated, requires pproxy==2.7.9)
-EGRESS_PPROXY_CERTIFY=1 cargo test -p eggress-cli --test oracle -- --ignored
-
-# Python tests (repo-root venv; pytest.ini forces --import-mode=importlib)
-.venv/bin/python -m pytest python/tests/test_pproxy_phase4_contract.py -v
-.venv/bin/python -m pytest python/tests/test_pproxy_dropin.py -v
-.venv/bin/python -m pytest python/tests/test_pproxy_differential.py -v
-.venv/bin/python -m pytest python/tests/test_pproxy_compat.py -v
-.venv/bin/python -m pytest python/tests/test_pproxy_redaction.py -v
-.venv/bin/python -m pytest python/tests/test_pproxy_concurrency.py -v
-.venv/bin/python -m pytest python/tests/test_performance_smoke.py -v
-.venv/bin/python -m pytest python/tests/test_protocol_cipher.py -v
-.venv/bin/python -m pytest python/tests tests/compat -q  # all Python tests
-
-# Clean-wheel top-level namespace smoke (requires the opt-in compat
-# distribution installed in the same environment: pip install --no-deps ./python-pproxy-compat)
-python -c 'import pproxy, pproxy.server, pproxy.proto, pproxy.cipher, pproxy.plugin'
-python -c 'import pproxy.__doc__, pproxy.__main__, pproxy.cipherpy, pproxy.sysproxy, pproxy.verbose'
-python -m pproxy --version
-
-# Optional pproxy oracle tests (requires pproxy==2.7.9)
-cargo test -p eggress-testkit pproxy_oracle -- --ignored
-
-# Final pproxy parity manifest validation
-python3 scripts/validate_pproxy_parity_manifest.py \
-  docs/parity/pproxy_capability_manifest.toml
-python3 scripts/validate_pproxy_parity_manifest.py --strict docs/parity/pproxy_capability_manifest.toml
-
-# Composition matrix validation
-python3 scripts/validate_pproxy_parity_manifest.py \
-  docs/parity/pproxy_capability_manifest.toml \
-  --check-matrix docs/parity/composition_matrix.toml
-
-# Fuzz targets (requires cargo-fuzz)
-cargo fuzz run uri_parse
-cargo fuzz run socks5_udp_datagram
-cargo fuzz run socks5_handshake
-cargo fuzz run http_connect_response
-cargo fuzz run trojan_request
-cargo fuzz run route_match
-
-# With output
-cargo test --workspace -- --nocapture
-```
-
-For HTTP forward-proxy changes, also run `cargo test -p
-eggress-protocol-http` and `cargo test -p eggress-server`. The focused safety
-coverage rejects `Expect`, forwards bounded informational responses, rejects
-`101`, and bounds body upload. For an installed Python artifact, run
-`python scripts/release_artifact_smoke.py` from a clean environment; it must
-exercise both the `eggress` and top-level `pproxy` imports and a port-0
-start/readiness/shutdown cycle.
+`mod.rs` (gates, timeouts), `scenario.rs` (hardcoded scenarios), `schema.rs` (TOML v1 schema,
+loader, validator, composition-matrix mapping), `observations.rs` (`ProxyObservation` and
+`compare_observations`), `probes.rs` (protocol client probes returning `ProbeResult`),
+`supervisor.rs` (`SupervisedProcess`, process groups, bounded capture, `ReadinessProbe`),
+`profile.rs` (Differential and Platform profiles) and `report.rs`. Scenario files live in
+`eggress-testkit/tests/oracle/scenarios/`; schema validation runs without pproxy.
 
 ## Writing new tests
-- Use `#[tokio::test]` for async tests
-- Use the testkit for server/client fixtures
-- Use `tempfile` for config files
-- Prefer integration tests over unit tests for behavioral coverage
-- Test both success and failure paths
-- Test negative paths (bind conflict, invalid config, oversized identity)
-- For property tests: use `proptest!` macro, define strategies for valid inputs,
-  assert round-trip or invariant properties
-- For fuzz targets: add seed inputs to `fuzz_smoke.rs` tests for CI coverage
-- For load tests: annotate with `#[ignore]` and document the scenario
 
-## Embed API tests
+- `#[tokio::test]` for async; `tempfile` for config files; testkit fixtures for servers.
+- Prefer an integration test over a unit test for behavioural coverage, and cover the
+  negative path — bind conflict, invalid config, oversized identity — not just the success.
+- Property test: `proptest!` with strategies for valid input, asserting round-trip or
+  invariance.
+- Fuzz target: add seed input to the crate's `fuzz_smoke` test so CI covers it without
+  `cargo-fuzz`.
+- Load test: annotate `#[ignore]`, document the scenario, and gate it on its environment
+  variable.
+- Assert on observable behaviour, not on the shape of the implementation; a test that
+  mirrors the code fails when the code is refactored and catches nothing.
 
-The `eggress-embed` crate has integration tests in `crates/eggress-embed/tests/`:
+## pproxy compatibility evidence
 
-- `start_stop.rs` — blocking/async start and shutdown, multiple listeners, config errors
-- `proxy_traffic.rs` — SOCKS5 TCP echo through embed API, port-0 discovery
-- `reload.rs` — reload generation increment, invalid config, bind change rejection
-- `reload_convergence.rs` — file/string/native reload equivalence via canonical `apply_compiled_config`
-- `metrics_status.rs` — Prometheus counters, status fields, metrics after session
-- `error_redaction.rs` — no credentials in error messages, error categories
-- `public_api.rs` — public API surface stability
-- `ssh.rs` — OpenSSH-backed `OutboundConnector` regression (requires `EGRESS_REQUIRE_OPENSSH_TESTS=1` with `ssh,pproxy-compat`)
-- `outbound_detailed.rs` — typed `connect_tcp_detailed` matrix via the
-  `eggress_embed::outbound` facade (no string
-  parsing for categories; credential-safe Display/Debug/source)
-
-Run: `cargo test -p eggress-embed`
-
-Listener-free outbound unit coverage (construction, classifier, HttpOnly
-rewrite, UDP lifecycle) lives in `eggress-outbound`:
-`cargo test -p eggress-outbound --no-default-features --features udp,pproxy-compat,toml`.
-
-Tests use local TCP echo servers (no public internet required).
-
-## Python tests
-
-Python tests exercise the PyO3 bindings and pproxy compatibility layer:
-
-- `python/tests/test_pproxy_dropin.py` — PPProxyService, CompatibilityReport, start_pproxy tests
-- `python/tests/test_pproxy_phase4_contract.py` — phase-4 API contract coverage
-- `python/tests/test_pproxy_differential.py` — optional differential parity structural tests (gated)
-- `python/tests/test_pproxy_compat.py` — pproxy translation helpers
-- `python/tests/test_pproxy_redaction.py` — credential redaction in repr/diagnostics
-- `python/tests/test_pproxy_concurrency.py` — concurrent start/shutdown safety
-- `python/tests/test_performance_smoke.py` — Python binding overhead, GIL release
-- `python/tests/test_wheel_import_smoke.py` — wheel import verification
-- `python/tests/test_proxy_connection.py` — native sync/async outbound stream behavior and no temporary listener regression
-- `python/tests/test_connection.py` — Connection contract and lifecycle tests (signatures, attributes, state machine, close semantics, resource ownership, context manager, GIL release)
-- `python/tests/test_connection_behavioral.py` — Connection behavioral tests (SOCKS5 proxy echo, multiple protocols, failure scenarios, concurrent lifecycle, resource cleanup, GIL release)
-- `python/tests/test_server_lifecycle.py` — Server lifecycle tests covering construction, start/stop, async, context managers, observability, reload, error tracking, resource management, concurrent sessions, thread safety, multi-server coexistence, TLS, auth, chains, UDP, IPv6, loop affinity, GIL release, FD leak detection, and pproxy examples
-- `python/tests/test_protocol_cipher.py` — protocol objects, cipher objects, and plugin bridge tests
-- `python/tests/test_asyncio_semantic.py` — asyncio semantic compatibility covering loop affinity, bridge lifecycle, cancellation, close ordering, contextvars, exception chaining, debug mode, interpreter safety, version compatibility, stress/race behavior, representative pproxy async patterns, and manifest/doc agreement
-
-The development dependency set includes `pytest-asyncio`; install it before
-running the async plugin and asyncio-semantic tests.
-
-Run:
-```bash
-.venv/bin/python -m pytest python/tests -v
-```
-
-For installed-wheel verification, use `--import-mode=importlib` and a clean
-environment so source-tree imports cannot mask missing native extension or
-packaging errors:
+Evidence is tracked in `docs/parity/pproxy_capability_manifest.toml` and summarised in
+`docs/parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md`. Status vocabulary: `matched`,
+`supported_difference`, `platform_limited`, `intentional_non_parity`, `gap`. Evidence is
+structural, paired differential, or external interop; an eggress-to-egress roundtrip is
+regression evidence only. The older strict manifest is historical provenance.
 
 ```bash
-.venv/bin/python -m pytest --import-mode=importlib python/tests -q
-.venv/bin/python -m pytest --import-mode=importlib python/tests/test_proxy_connection.py python/tests/test_wheel_import_smoke.py -q
-```
-
-## pproxy compatibility harness
-
-Compatibility evidence is tracked in `docs/parity/pproxy_capability_manifest.toml`
-and summarized in `docs/parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md`. The
-active manifest status vocabulary is `matched`, `supported_difference`,
-`platform_limited`, `intentional_non_parity`, and `gap`. Evidence is classified
-as source/oracle structural, paired pproxy differential, or external
-interoperability; an Eggress-to-Eggress roundtrip is regression evidence only.
-The older strict manifest is historical provenance, not an active claim.
-
-### pproxy compat unit tests
-- `crates/eggress-pproxy-compat/src/tests.rs` — protocol aliases, diagnostics, credential redaction
-- `crates/eggress-pproxy-compat/src/uri.rs` — URI chain parsing (`__` separators, semicolon/comma rejection, per-hop validation; native tokens delegate to `ProtocolSpec::parse_name`, compat-only table stays explicit)
-- `crates/eggress-pproxy-compat/src/translate/` — chain translation (multi-hop TOML generation, unsupported protocol diagnostics; `entry`/`intermediates`/`native`/`toml_render` renderers)
-- `crates/eggress-pproxy-compat/tests/uri_syntax_equivalence.rs` — cross-parser shared-syntax corpus and intentional grammar differences
-- Diagnostics tests: `cargo test -p eggress-pproxy-compat diagnostics`
-- Exit codes tests: `cargo test -p eggress-pproxy-compat exit_codes`
-
-### Fixtures
-- `tests/compat/fixtures/pproxy_uri_corpus.toml` — canonical pproxy URI input corpus
-- `tests/compat/fixtures/pproxy_cli_cases/*.toml` — per-case CLI translation golden files
-
-### Subprocess testing patterns
-- `pproxy_run_process.rs` spawns eggress as a child process via `Command::new("cargo")` with `run --bin eggress`
-- Use `assert_cmd` or raw `std::process::Command` with timeout-based assertions
-- Capture stdout/stderr for exit code and output validation
-- Clean up child processes via `Drop` guards or explicit `kill()`
-
-### Active manifest validation
-
-The validator enforces the frozen 2.7.9 source contract, required fields,
-status/tier vocabulary, evidence strength, diagnostics for warning-bearing
-entries, and explicit rationale for intentional non-parity. It also checks
-that the composition matrix remains valid. The active status vocabulary is
-`matched`, `supported_difference`, `platform_limited`,
-`intentional_non_parity`, and `gap`.
-
-Run the manifest validation suite:
-```bash
-python3 scripts/validate_pproxy_parity_manifest.py --strict \
-  docs/parity/pproxy_capability_manifest.toml
-python3 scripts/validate_pproxy_parity_manifest.py \
-  docs/parity/pproxy_capability_manifest.toml \
+python3 scripts/validate_pproxy_parity_manifest.py --strict docs/parity/pproxy_capability_manifest.toml
+python3 scripts/validate_pproxy_parity_manifest.py docs/parity/pproxy_capability_manifest.toml \
   --check-matrix docs/parity/composition_matrix.toml
 cargo test -p eggress-testkit --lib canonical_manifest
 ```
 
-The maintained public matrix is reviewed manually; no aggregate report is a
-current compatibility claim. Final closure references are maintained in
-`docs/parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md` and
-`docs/parity/PPROXY_CLOSURE_SCENARIOS.md`. The external pproxy oracle is
-optional and is not a hosted-CI gate.
+Unit coverage: `eggress-pproxy-compat/src/tests.rs` (aliases, diagnostics, redaction),
+`src/uri.rs` (chain parsing: `__` separators, semicolon and comma rejection, per-hop
+validation), `src/translate/` (multi-hop TOML generation, unsupported-protocol diagnostics).
+Fixtures: `tests/compat/fixtures/pproxy_uri_corpus.toml` and
+`tests/compat/fixtures/pproxy_cli_cases/*.toml`. Subprocess tests spawn a child and assert
+on exit code, stdout and stderr, cleaning up through a `Drop` guard.
 
-## Python API contract tests
+## Python tests
 
-The pproxy API contract is a machine-readable inventory of every public symbol
-in pproxy 2.7.9, with signatures, class hierarchies, async classifications,
-and behavioral probes.
+`python/tests/` covers the bindings and the compat layer: `test_pproxy_dropin`,
+`test_pproxy_phase4_contract`, `test_pproxy_differential` (gated), `test_pproxy_compat`,
+`test_pproxy_redaction`, `test_pproxy_concurrency`, `test_performance_smoke`,
+`test_wheel_import_smoke`, `test_proxy_connection`, `test_connection`,
+`test_connection_behavioral`, `test_server_lifecycle`, `test_protocol_cipher`,
+`test_asyncio_semantic`, `test_asyncio_bridge_convergence`.
 
-### Contract files
+Always run pytest from the repository root: `pytest.ini` forces
+`--import-mode=importlib` so `python/eggress` cannot shadow the built `_eggress` extension.
+`pytest-asyncio` is required for the async tests.
 
-| File | Purpose |
-|------|---------|
-| `python/compat/pproxy_api_contract.json` | Generated API contract (105 symbols) |
-| `python/compat/classification.json` | Tier classification for each symbol |
-| `python/compat/behavioral_probe_results.json` | Dynamic behavior probe results |
-| `python/compat/extract_api.py` | Contract extractor script |
-| `python/compat/behavioral_probes.py` | Behavioral probe runner |
-| `python/compat/classification.py` | Classification mapper |
-| `tests/compat/test_pproxy_api_contract.py` | 59 contract validation tests |
-
-### Running
-
-```bash
-# Regenerate contract (requires pproxy==2.7.9; the prebuilt
-# .venv-pproxy-279 at repo root already has it)
-.venv-pproxy-279/bin/python python/compat/extract_api.py
-
-# Run behavioral probes
-.venv-pproxy-279/bin/python python/compat/behavioral_probes.py
-
-# Run classification
-.venv-pproxy-279/bin/python python/compat/classification.py
-
-# Run contract validation tests
-.venv/bin/python -m pytest tests/compat/test_pproxy_api_contract.py -v
-```
-
-### Classification tiers
-
-- `exact_target`: must match directly
-- `adapted_target`: same use case via compatibility wrapper
-- `unsupported_release_blocker`: required for drop-in parity
-- `intentional_non_parity`: with explicit rationale
-- `internal_observed`: publicly reachable but not stable API
-
-## Compatibility closure
-
-Compatibility is governed by the active manifest and practical matrix,
-with the compact paired scenarios in `docs/parity/PPROXY_CLOSURE_SCENARIOS.md`.
-The legacy strict-manifest/comparator modules remain in the testkit only as
-historical diagnostic tooling; they are not active release claims or required
-for routine CI.
-
-When compatibility evidence changes, run the active manifest and matrix
-validators, the canonical-manifest test, and the relevant paired pproxy or
-external interoperability suite. Skipped optional or external tests are not
-evidence of a pass.
+The pproxy API contract is a machine-readable inventory of every public symbol in pproxy
+2.7.9: `python/compat/pproxy_api_contract.json` (105 symbols), `classification.json`,
+`behavioral_probe_results.json`, with `extract_api.py`, `behavioral_probes.py` and
+`classification.py` regenerating them, validated by
+`tests/compat/test_pproxy_api_contract.py`. Regeneration needs pproxy 2.7.9; `.venv-pproxy-279`
+already has it. Tiers: `exact_target`, `adapted_target`, `unsupported_release_blocker`,
+`intentional_non_parity`, `internal_observed`.
 
 ## Convergence tests
 
-- `crates/eggress-embed/tests/reload_convergence.rs` — file/string/native
-  reload equivalence via canonical `apply_compiled_config` (routing accept,
-  upstream/H2, health, listener reject, malformed, metrics, admin/status).
-- `crates/eggress-pproxy-compat/tests/native_equivalence.rs` — direct native
-  vs TOML-render/reparse equivalence + identical warnings/unsupported +
-  outbound chain match + credential redaction.
-- `crates/eggress-pproxy-compat/tests/uri_syntax_equivalence.rs` — shared
-  URI lexical corpus vs intentional grammar differences (empty hosts,
-  default ports, percent-decoding, compat-only `+in`/reverse/plugin/fragment/
-  fixed-target forms). Shared lexing lives in `eggress-uri::syntax`;
+- `eggress-embed/tests/reload_convergence.rs` — file, string and native reload equivalence
+  through `apply_compiled_config`: routing, upstream/H2, health, listener reject, malformed,
+  metrics, admin status.
+- `eggress-pproxy-compat/tests/native_equivalence.rs` — native versus rendered TOML
+  reparse, identical warnings, outbound chain match, credential redaction.
+- `eggress-pproxy-compat/tests/uri_syntax_equivalence.rs` — shared lexical corpus versus
+  intentional grammar differences. Shared lexing lives in `eggress-uri::syntax`; the
   grammars stay separate.
-- `python/tests/test_asyncio_bridge_convergence.py` — shared
-  AsyncBridge/CloseWaiter contracts across AsyncConnection/outbound
-  (no direct `run_in_executor` outside bridge + documented plugin exception).
+- `python/tests/test_asyncio_bridge_convergence.py` — shared `AsyncBridge`/`CloseWaiter`
+  contracts, with no direct `run_in_executor` outside the bridge.
+
+## Pointers
+
+- `docs/TESTING.md` — command-level inventory and the test-selection rule.
+- `docs/CI_STATUS.md` — what is required, optional, and gated.
+- `docs/DIFFERENTIAL_TESTING.md` — differential prerequisites and environment.
+- `docs/parity/` — the compatibility contract.
