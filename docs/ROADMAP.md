@@ -240,13 +240,17 @@ comments plus 117 phase banners in Rust source, three generations of architectur
 stale verification stamps, 25 broken relative links, and 12 skills that no standard loader can
 discover because they carry no YAML frontmatter.
 
-Two milestones are registered and **not authorized for handoff**:
+Both milestones are **conditionally closed**:
 
 - [RQ-M001](../plans/implementation/repository-quality/001-rust-code-consolidation-and-comment-hygiene.md) —
-  code consolidation, idiom, and comment hygiene. Behaviour-preserving only; the sole
-  API-affecting item (`FromStr::Err` for `ProtocolSpec`) is gated on a release decision.
+  code consolidation, idiom, and comment hygiene
+  ([closure record](../plans/closure/repository-quality/001-status.md)). Behaviour-preserving only. Nine of
+  ten work packages landed; the sole API-affecting item (`FromStr::Err` for `ProtocolSpec`)
+  stays gated on a release decision.
 - [RQ-M002](../plans/implementation/repository-quality/002-documentation-skill-and-agent-artifact-truth.md) —
-  documentation, skill, and agent-artifact truth. No `crates/` change.
+  documentation, skill, and agent-artifact truth
+  ([closure record](../plans/closure/repository-quality/002-status.md)). No `crates/` change. Six of seven
+  work packages landed; the skill filename stays gated on an external loader decision.
 
 Both are independent of each other and of the 1.0.13 publication gate, and neither authorizes a
 version bump, tag, or publication. The roadmap is
