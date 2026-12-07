@@ -12,8 +12,9 @@ UDP association management, relay, upstream forwarding, and standalone relay mod
 | `assoc.rs` | `UdpAssociation` and `UdpAssociationMeta`: ownership, lifecycle, client pinning |
 | `registry.rs` | `UdpAssociationRegistry`: bounded global/per-listener association tracking |
 | `relay.rs` | `udp_relay_loop`: main SOCKS5-UDP-ASSOCIATE relay path; `RelayCleanupGuard` |
-| `standalone.rs` | `standalone_udp_relay`: pproxy-compatible standalone UDP relay |
-| `standalone_shadowsocks.rs` | `shadowsocks_standalone_udp_relay`: standalone AEAD-encrypted UDP relay (feature-gated) |
+| `standalone_scaffold.rs` | `Session` + `StandaloneWire`: the shared accept/reap/pump driver both standalone relays run on — response channel, flow table, reaper tick, flow lifecycle, and the four receive loops |
+| `standalone.rs` | `standalone_udp_relay`: pproxy-compatible standalone UDP relay (wire adapter only) |
+| `standalone_shadowsocks.rs` | `shadowsocks_standalone_udp_relay`: standalone AEAD-encrypted UDP relay, wire adapter only (feature-gated) |
 | `flow.rs` | `UdpFlowKey`, `UdpFlowKind`, `TargetFlowEntry`, `ClientFlowState`; per-target flow management |
 | `direct.rs` | `UdpTargetFlow`: connected UDP socket per target for direct forwarding; `resolve_target` / `select_resolved_addr` apply `allow_private_egress` to the answers of the single lookup |
 | `hop.rs` | `UdpHopStack`, `UdpHop`: transport-neutral encode/decode for nested datagrams |
@@ -256,7 +257,7 @@ default).
 ## Reviewer Gotchas
 
 1. **`validate_target` vs `validate_standalone_target`**: `validate_target` is stricter (always rejects loopback). Relay/standalone paths use `validate_standalone_target` which respects `allow_private_egress`.
-2. **Duplicate helpers**: `socks_to_target_addr`, `target_to_socks_addr`, `socks_addr_equivalent` are duplicated across `relay.rs`, `flow.rs`, `standalone.rs`.
+2. **Duplicate helpers**: `socks_to_target_addr`, `target_to_socks_addr`, `socks_addr_equivalent` still exist twice, as public functions in `flow.rs` and as private copies in `relay.rs`. The standalone relays share the `flow.rs` versions.
 3. **`RelayCleanupGuard`** prevents permanent slot exhaustion from aborted/panicked relay tasks.
 4. **Response channel bounded at 256**: overflow drops silently with `record_dropped_response_channel_full()`.
 5. **Standalone has no client pinning**: any client address can send to any target.

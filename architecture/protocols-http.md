@@ -9,9 +9,10 @@ proxy-usable HTTP from other protocols by method/response shape.
 
 | File | Role | Key lines |
 |---|---|---|
-| `connect/server.rs` | `handle_connect`: bounded CONNECT head, Basic auth constant-time compare, 200/407 | `MAX_HEAD_SIZE` (:10), `MAX_HEADER_LINES` (:13), `handle_connect` (:35), `parse_authority` (:177), `parse_basic_auth` (:259) |
+| `request_head.rs` | `read_request_head`: the byte-at-a-time request-head loop both request paths run, with `HeaderLineBound` carrying the one-line difference between them | `MAX_HEAD_SIZE` (:12), `MAX_HEADER_LINES` (:15), `HeaderLineBound` (:25), `read_request_head` (:53) |
+| `connect/server.rs` | `handle_connect`: bounded CONNECT head, Basic auth constant-time compare, 200/407 | `handle_connect` (:40), `read_connect_request` (:86), `parse_authority` (:142), `parse_basic_auth` (:225) |
 | `connect/client.rs` | `http_connect`: CONNECT authority/request via `eggfetch-http-connect`, local byte-preserving reply parse; `validate_credentials` rejects control chars | `HttpConnectLimits`, `validate_credentials`, `http_connect`, `parse_status_code` (compat helper); private: `connect_target` (Eggress validation adapter), `build_connect_request`, `map_connect_error`, `parse_status_from_bytes`, `read_response_status` (intentionally local, Outcome B) |
-| `forward/server.rs` | Absolute-to-origin form, hop-by-hop filter, body framing, chunk caps, informational bound | `BodyCopyLimits` (:7), `determine_request_body_kind` (:269), `filter_hop_by_hop` (:399), `forward_response` (:648), `parse_header_line` (:1086) |
+| `forward/server.rs` | Absolute-to-origin form, hop-by-hop filter, body framing, chunk caps, informational bound | `BodyCopyLimits` (:7), `determine_request_body_kind` (:270), `filter_hop_by_hop` (:394), `forward_response` (:642), `forward_request` (:841), `parse_header_line` (:1042) |
 | `h2_connect.rs` | H2 CONNECT client/server/relay; `H2ConnectionPool`/`H2PoolRegistry` keyed by endpoint + SHA-256 cred hash; `H2_PROTOCOL_METRICS` | `h2_connect_relay` (:169), `H2PoolKey` (:443), `H2ConnectionPool` (:552), `h2_connect_client_pooled_in_registry` (:885) |
 | `detect.rs` | `HttpDetector`: confidence 100 for methods, 95 for responses | `HttpDetector` (:7), `HTTP_METHODS` (:9) |
 | `error.rs` | `HttpError` with `status_code()` mapping | `HttpError` (:3), `status_code` (:82) |
