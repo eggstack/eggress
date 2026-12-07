@@ -8,7 +8,7 @@
 use crate::health;
 use crate::lease;
 use crate::model::{
-    RouteActionSpec, RouteDecision, RouteError, RouteRequest, RouteService, SelectedRoute,
+    RouteActionSpec, RouteDecision, RouteError, RouteRequest, RouteService, RuleId, SelectedRoute,
     SelectionReason, UpstreamGroupId, DEFAULT_RULE_ID,
 };
 use crate::rule::CompiledRule;
@@ -18,6 +18,21 @@ pub struct Router {
     pub(crate) default_action: RouteActionSpec,
     pub(crate) groups:
         std::collections::HashMap<UpstreamGroupId, std::sync::Arc<crate::upstream::UpstreamGroup>>,
+}
+
+/// Attribute a configured action to the rule that produced it.
+fn decision_for(action: &RouteActionSpec, rule: &RuleId) -> RouteDecision {
+    match action {
+        RouteActionSpec::Direct => RouteDecision::Direct { rule: rule.clone() },
+        RouteActionSpec::UpstreamGroup(group) => RouteDecision::UpstreamGroup {
+            rule: rule.clone(),
+            group: group.clone(),
+        },
+        RouteActionSpec::Reject(reason) => RouteDecision::Reject {
+            rule: rule.clone(),
+            reason: reason.clone(),
+        },
+    }
 }
 
 impl Router {
@@ -47,34 +62,10 @@ impl Router {
     pub fn decide(&self, request: &RouteRequest) -> RouteDecision {
         for rule in &self.rules {
             if rule.matcher.matches(request) {
-                return match &rule.action {
-                    RouteActionSpec::Direct => RouteDecision::Direct {
-                        rule: rule.id.clone(),
-                    },
-                    RouteActionSpec::UpstreamGroup(group) => RouteDecision::UpstreamGroup {
-                        rule: rule.id.clone(),
-                        group: group.clone(),
-                    },
-                    RouteActionSpec::Reject(reason) => RouteDecision::Reject {
-                        rule: rule.id.clone(),
-                        reason: reason.clone(),
-                    },
-                };
+                return decision_for(&rule.action, &rule.id);
             }
         }
-        match &self.default_action {
-            RouteActionSpec::Direct => RouteDecision::Direct {
-                rule: (*DEFAULT_RULE_ID).clone(),
-            },
-            RouteActionSpec::UpstreamGroup(group) => RouteDecision::UpstreamGroup {
-                rule: (*DEFAULT_RULE_ID).clone(),
-                group: group.clone(),
-            },
-            RouteActionSpec::Reject(reason) => RouteDecision::Reject {
-                rule: (*DEFAULT_RULE_ID).clone(),
-                reason: reason.clone(),
-            },
-        }
+        decision_for(&self.default_action, &DEFAULT_RULE_ID)
     }
 
     pub fn rules(&self) -> &[CompiledRule] {

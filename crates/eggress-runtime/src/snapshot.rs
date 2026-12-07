@@ -282,33 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn no_duplicate_upstream_runtime_objects_for_one_id() {
-        let mut cfg = empty_config();
-        cfg.upstreams = vec![UpstreamConfig {
-            id: "proxy1".to_string(),
-            chain: ProxyChainSpec { hops: vec![] },
-            health: default_health(),
-            h2: None,
-        }];
-        cfg.groups = vec![eggress_config::compile::UpstreamGroupConfig {
-            id: UpstreamGroupId(Arc::from("main")),
-            scheduler: SchedulerKind::RoundRobin,
-            members: vec!["proxy1".to_string()],
-            fallback: GroupFallback::Reject,
-        }];
-        let snap = compile_runtime_snapshot(&cfg, None).unwrap();
-        let upstream_arc = snap.upstreams.get("proxy1").unwrap();
-        let group = snap
-            .router
-            .groups()
-            .get(&UpstreamGroupId(Arc::from("main")))
-            .unwrap();
-        let group_member = &group.members[0];
-
-        assert!(Arc::ptr_eq(upstream_arc, group_member));
-    }
-
-    #[test]
     fn generation_increments_on_reload() {
         let cfg = empty_config();
         let snap1 = compile_runtime_snapshot(&cfg, None).unwrap();

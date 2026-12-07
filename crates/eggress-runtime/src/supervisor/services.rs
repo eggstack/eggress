@@ -82,6 +82,31 @@ pub(crate) fn apply_compatibility_proxy(
     ))
 }
 
+/// Race a service's `run()` future against supervisor cancellation.
+///
+/// On cancellation the service's own token is cancelled and the run result is
+/// treated as success, matching the inline `select!` blocks this replaces.
+/// Error reporting stays at the call site so every service preserves its exact
+/// message, level and fields.
+#[cfg(feature = "reverse")]
+async fn run_until_cancelled<E>(
+    run: impl std::future::Future<Output = Result<(), E>>,
+    cancel: &CancellationToken,
+    service_cancel: &CancellationToken,
+    on_error: impl FnOnce(E),
+) {
+    let result = tokio::select! {
+        r = run => r,
+        _ = cancel.cancelled() => {
+            service_cancel.cancel();
+            Ok(())
+        }
+    };
+    if let Err(e) = result {
+        on_error(e);
+    }
+}
+
 /// Spawn reverse servers and clients (feature `reverse`).
 ///
 /// Configuration is cloned from the startup-captured snapshot; routing stays
@@ -122,16 +147,10 @@ pub(crate) fn spawn_reverse_services(
             let server_cancel = server.cancel_token();
             let cancel_clone = cancel.clone();
             tasks.spawn(async move {
-                let result = tokio::select! {
-                    r = server.run() => r,
-                    _ = cancel_clone.cancelled() => {
-                        server_cancel.cancel();
-                        Ok(())
-                    }
-                };
-                if let Err(e) = result {
+                run_until_cancelled(server.run(), &cancel_clone, &server_cancel, |e| {
                     tracing::error!(error = %e, "pproxy backward server error");
-                }
+                })
+                .await;
             });
             continue;
         }
@@ -181,16 +200,10 @@ pub(crate) fn spawn_reverse_services(
 
         let cancel_clone = cancel.clone();
         tasks.spawn(async move {
-            let result = tokio::select! {
-                r = server.run() => r,
-                _ = cancel_clone.cancelled() => {
-                    server_cancel.cancel();
-                    Ok(())
-                }
-            };
-            if let Err(e) = result {
+            run_until_cancelled(server.run(), &cancel_clone, &server_cancel, |e| {
                 tracing::error!(error = %e, "reverse server error");
-            }
+            })
+            .await;
         });
     }
 
@@ -234,16 +247,10 @@ pub(crate) fn spawn_reverse_services(
                 let client_id = rc_cfg.id.clone();
                 let server_addr = rc_cfg.server_addr;
                 tasks.spawn(async move {
-                    let result = tokio::select! {
-                        r = client.run() => r,
-                        _ = cancel_clone.cancelled() => {
-                            client_cancel.cancel();
-                            Ok(())
-                        }
-                    };
-                    if let Err(e) = result {
+                    run_until_cancelled(client.run(), &cancel_clone, &client_cancel, |e| {
                         tracing::error!(error = %e, client_id = %client_id, server = %server_addr, conn = conn_idx, "pproxy backward client error");
-                    }
+                    })
+                    .await;
                 });
                 continue;
             }
@@ -286,16 +293,10 @@ pub(crate) fn spawn_reverse_services(
             let server_addr = rc_cfg.server_addr;
 
             tasks.spawn(async move {
-                let result = tokio::select! {
-                    r = client.run() => r,
-                    _ = cancel_clone.cancelled() => {
-                        client_cancel.cancel();
-                        Ok(())
-                    }
-                };
-                if let Err(e) = result {
+                run_until_cancelled(client.run(), &cancel_clone, &client_cancel, |e| {
                     tracing::error!(error = %e, client_id = %client_id, server = %server_addr, conn = conn_idx, "reverse client error");
-                }
+                })
+                .await;
             });
         }
     }

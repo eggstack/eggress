@@ -12,13 +12,12 @@ pub fn load_and_validate(path: &str) -> Result<RuntimeConfig, ConfigError> {
     validate_and_compile_toml(&contents)
 }
 
-/// Parse, validate, and compile a TOML config string in memory.
+/// Parse a TOML config string and run the shared validation prefix.
 ///
-/// This is the shared boundary for compatibility startup paths that produce
-/// TOML in-process rather than reading a file on disk. The canonical config
-/// validation boundary is identical to file-backed startup: parse, version
-/// check, validate, compile.
-pub fn validate_and_compile_toml(toml_str: &str) -> Result<RuntimeConfig, ConfigError> {
+/// Both in-memory compile entry points reject unsupported schema versions and
+/// fold every validation error into one [`ConfigError::validation`] value
+/// before compiling, so they agree by construction.
+fn parse_and_validate(toml_str: &str) -> Result<model::ConfigFile, ConfigError> {
     let config: model::ConfigFile = toml::from_str(toml_str)?;
     if let Some(version) = config.version {
         if version != 1 {
@@ -29,6 +28,17 @@ pub fn validate_and_compile_toml(toml_str: &str) -> Result<RuntimeConfig, Config
         let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
         ConfigError::validation("config", &messages.join("; "))
     })?;
+    Ok(config)
+}
+
+/// Parse, validate, and compile a TOML config string in memory.
+///
+/// This is the shared boundary for compatibility startup paths that produce
+/// TOML in-process rather than reading a file on disk. The canonical config
+/// validation boundary is identical to file-backed startup: parse, version
+/// check, validate, compile.
+pub fn validate_and_compile_toml(toml_str: &str) -> Result<RuntimeConfig, ConfigError> {
+    let config = parse_and_validate(toml_str)?;
     compile::compile_config(&config)
 }
 
@@ -51,16 +61,7 @@ pub fn load_and_validate_with_warnings(
 pub fn validate_and_compile_toml_with_warnings(
     toml_str: &str,
 ) -> Result<(RuntimeConfig, Vec<ConfigWarning>), ConfigError> {
-    let config: model::ConfigFile = toml::from_str(toml_str)?;
-    if let Some(version) = config.version {
-        if version != 1 {
-            return Err(ConfigError::UnsupportedVersion(version));
-        }
-    }
-    validate::validate_config(&config).map_err(|errors| {
-        let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
-        ConfigError::validation("config", &messages.join("; "))
-    })?;
+    let config = parse_and_validate(toml_str)?;
     let mut warnings = validate::validate_config_security(&config);
     if config.version.is_none() {
         warnings.push(ConfigWarning {

@@ -76,13 +76,9 @@ impl PyEggressService {
     fn start(&self, py: Python<'_>) -> PyResult<PyEggressHandle> {
         let outcome = py
             .detach(|| {
-                // Lock only while detached; release it before blocking startup.
-                let svc = {
-                    let mut inner = self.inner.lock().map_err(|_| ())?;
-                    let svc = inner.take();
-                    drop(inner);
-                    svc
-                };
+                // Take only while detached; the helper releases the lock before
+                // blocking startup.
+                let svc = self.take_service()?;
                 Ok::<_, ()>(svc.map(|svc| svc.start_blocking()))
             })
             .map_err(|_| EggressError::new_err("service lock poisoned"))?;
@@ -113,13 +109,9 @@ impl PyEggressService {
         );
         let outcome = py
             .detach(|| {
-                // Lock only while detached; release it before blocking startup.
-                let svc = {
-                    let mut inner = self.inner.lock().map_err(|_| ())?;
-                    let svc = inner.take();
-                    drop(inner);
-                    svc
-                };
+                // Take only while detached; the helper releases the lock before
+                // blocking startup.
+                let svc = self.take_service()?;
                 Ok::<_, ()>(svc.map(|svc| svc.start_blocking_with_compatibility_hooks(hooks)))
             })
             .map_err(|_| EggressError::new_err("service lock poisoned"))?;
@@ -129,6 +121,22 @@ impl PyEggressService {
         Ok(PyEggressHandle {
             inner: Mutex::new(Some(handle)),
         })
+    }
+}
+
+/// Plain `impl`, deliberately outside the `#[pymethods]` block above so this
+/// stays a Rust-only helper instead of a Python method.
+impl PyEggressService {
+    /// Lock and take the service out of its slot.
+    ///
+    /// Callers run this only inside `py.detach`, and the guard is dropped
+    /// before the caller blocks on startup. `Err(())` means the mutex was
+    /// poisoned; `Ok(None)` means another caller already took the service.
+    fn take_service(&self) -> Result<Option<eggress_embed::EggressService>, ()> {
+        let mut inner = self.inner.lock().map_err(|_| ())?;
+        let svc = inner.take();
+        drop(inner);
+        Ok(svc)
     }
 }
 

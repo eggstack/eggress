@@ -18,6 +18,15 @@ pub enum ReloadResult {
     Failed { error: String },
 }
 
+/// Whether an optional listener sub-config is present on exactly one side.
+///
+/// A presence change is restart-required because the running accept loop was
+/// built from startup-captured listener state; each caller keeps its own
+/// reason text, so the message stays site-specific.
+fn presence_changed<T>(old: &Option<T>, new: &Option<T>) -> bool {
+    old.is_some() != new.is_some()
+}
+
 /// What is and isn't reloaded on SIGHUP:
 ///
 /// **Reloaded (hot-swap, no downtime):**
@@ -213,86 +222,74 @@ pub(crate) fn classify_listeners(
         }
         // Auth material group: compare presence and non-secret fields plus
         // resolved secret presence. Values themselves are never logged.
-        match (&old.auth, &new.auth) {
-            (None, None) => {}
-            (Some(_), None) | (None, Some(_)) => {
+        if presence_changed(&old.auth, &new.auth) {
+            return Err(format!(
+                "listener auth presence changed for '{}'; restart required",
+                old.name
+            ));
+        }
+        if let (Some(old_a), Some(new_a)) = (&old.auth, &new.auth) {
+            if old_a.auth_type != new_a.auth_type
+                || old_a.username != new_a.username
+                || old_a.password != new_a.password
+                || old_a.password_env != new_a.password_env
+            {
                 return Err(format!(
-                    "listener auth presence changed for '{}'; restart required",
+                    "listener auth material changed for '{}'; restart required",
                     old.name
                 ));
-            }
-            (Some(old_a), Some(new_a)) => {
-                if old_a.auth_type != new_a.auth_type
-                    || old_a.username != new_a.username
-                    || old_a.password != new_a.password
-                    || old_a.password_env != new_a.password_env
-                {
-                    return Err(format!(
-                        "listener auth material changed for '{}'; restart required",
-                        old.name
-                    ));
-                }
             }
         }
         // TLS material group: certificate/key/ALPN feed the per-connection
         // TLS acceptor built from startup state.
-        match (&old.tls, &new.tls) {
-            (None, None) => {}
-            (Some(_), None) | (None, Some(_)) => {
+        if presence_changed(&old.tls, &new.tls) {
+            return Err(format!(
+                "listener TLS presence changed for '{}'; restart required",
+                old.name
+            ));
+        }
+        if let (Some(old_t), Some(new_t)) = (&old.tls, &new.tls) {
+            if old_t.cert_pem != new_t.cert_pem
+                || old_t.key_pem != new_t.key_pem
+                || old_t.alpn != new_t.alpn
+            {
                 return Err(format!(
-                    "listener TLS presence changed for '{}'; restart required",
+                    "listener TLS material changed for '{}'; restart required",
                     old.name
                 ));
-            }
-            (Some(old_t), Some(new_t)) => {
-                if old_t.cert_pem != new_t.cert_pem
-                    || old_t.key_pem != new_t.key_pem
-                    || old_t.alpn != new_t.alpn
-                {
-                    return Err(format!(
-                        "listener TLS material changed for '{}'; restart required",
-                        old.name
-                    ));
-                }
             }
         }
         // Shadowsocks/Trojan group: cloned into per-connection inbound config.
-        match (&old.shadowsocks, &new.shadowsocks) {
-            (None, None) => {}
-            (Some(_), None) | (None, Some(_)) => {
+        if presence_changed(&old.shadowsocks, &new.shadowsocks) {
+            return Err(format!(
+                "listener shadowsocks presence changed for '{}'; restart required",
+                old.name
+            ));
+        }
+        if let (Some(old_s), Some(new_s)) = (&old.shadowsocks, &new.shadowsocks) {
+            if old_s.method != new_s.method
+                || old_s.password != new_s.password
+                || old_s.auth_prefix != new_s.auth_prefix
+                || old_s.plugins != new_s.plugins
+            {
                 return Err(format!(
-                    "listener shadowsocks presence changed for '{}'; restart required",
+                    "listener shadowsocks configuration changed for '{}'; restart required",
                     old.name
                 ));
-            }
-            (Some(old_s), Some(new_s)) => {
-                if old_s.method != new_s.method
-                    || old_s.password != new_s.password
-                    || old_s.auth_prefix != new_s.auth_prefix
-                    || old_s.plugins != new_s.plugins
-                {
-                    return Err(format!(
-                        "listener shadowsocks configuration changed for '{}'; restart required",
-                        old.name
-                    ));
-                }
             }
         }
-        match (&old.trojan, &new.trojan) {
-            (None, None) => {}
-            (Some(_), None) | (None, Some(_)) => {
+        if presence_changed(&old.trojan, &new.trojan) {
+            return Err(format!(
+                "listener trojan presence changed for '{}'; restart required",
+                old.name
+            ));
+        }
+        if let (Some(old_t), Some(new_t)) = (&old.trojan, &new.trojan) {
+            if old_t.password != new_t.password || old_t.fallback != new_t.fallback {
                 return Err(format!(
-                    "listener trojan presence changed for '{}'; restart required",
+                    "listener trojan configuration changed for '{}'; restart required",
                     old.name
                 ));
-            }
-            (Some(old_t), Some(new_t)) => {
-                if old_t.password != new_t.password || old_t.fallback != new_t.fallback {
-                    return Err(format!(
-                        "listener trojan configuration changed for '{}'; restart required",
-                        old.name
-                    ));
-                }
             }
         }
         // Connection-behavior group.
