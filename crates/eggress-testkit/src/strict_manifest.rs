@@ -74,9 +74,9 @@ pub const ALLOWED_CERTIFICATION_SCOPES: &[&str] =
 /// Milestone order for "current milestone" checking.
 const MILESTONE_ORDER: &[&str] = &["A", "B", "C", "D", "E", "F"];
 
-/// Current release milestone — records at or below this milestone
-/// with non-terminal status are flagged. Set to "C" for the A–C
-/// corrective closure pass.
+/// Current release milestone — records at or below this milestone with a
+/// non-terminal status are flagged. Advancing it is a manifest edit: move it
+/// together with the records it is compared against.
 const CURRENT_MILESTONE: &str = "C";
 
 /// Terminal statuses that do not represent unresolved progress.
@@ -1050,7 +1050,6 @@ pub fn write_strict_report(
 }
 
 #[cfg(test)]
-#[allow(clippy::all)]
 mod tests {
     use super::*;
 

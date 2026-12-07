@@ -591,7 +591,6 @@ pub fn validate_canonical_manifest_file(
 }
 
 #[cfg(test)]
-#[allow(clippy::all)]
 mod tests {
     use super::*;
 
@@ -1502,9 +1501,7 @@ mod tests {
 
     #[test]
     fn find_canonical_manifest_path_returns_some() {
-        let path = find_canonical_manifest_path();
-        if path.is_some() {
-            let p = path.unwrap();
+        if let Some(p) = find_canonical_manifest_path() {
             assert!(
                 p.ends_with("pproxy_capability_manifest.toml"),
                 "path should end with manifest filename"
@@ -1538,7 +1535,7 @@ mod tests {
             if cap.category == "protocol" || cap.category == "uri" {
                 // Extract the protocol name from the capability ID
                 // e.g. "protocol.ws_runtime" -> "ws", "uri.scheme_wss" -> "wss"
-                let proto = cap.id.split('.').last().unwrap_or("");
+                let proto = cap.id.rsplit('.').next().unwrap_or("");
                 let proto = proto.strip_prefix("scheme_").unwrap_or(proto);
                 let proto = proto.strip_suffix("_runtime").unwrap_or(proto);
 
@@ -1560,7 +1557,7 @@ mod tests {
 
         for cap in &manifest.capability {
             if cap.category == "protocol" && cap.python == "complete" {
-                let proto = cap.id.split('.').last().unwrap_or("");
+                let proto = cap.id.rsplit('.').next().unwrap_or("");
                 let proto = proto.strip_prefix("scheme_").unwrap_or(proto);
                 let proto = proto.strip_suffix("_runtime").unwrap_or(proto);
 

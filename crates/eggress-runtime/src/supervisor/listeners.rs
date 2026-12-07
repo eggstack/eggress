@@ -37,7 +37,6 @@ use crate::platform::{check_capability, PlatformCapability};
 /// Prepared Unix-domain listener state (named replacement for the former
 /// 11-tuple in `run()`).
 #[cfg(unix)]
-#[allow(dead_code)]
 pub(crate) struct PreparedUnixListener {
     pub(crate) name: String,
     pub(crate) listener: eggress_server::listener::unix::UnixListener,
@@ -48,13 +47,11 @@ pub(crate) struct PreparedUnixListener {
     pub(crate) tls: Option<Arc<rustls::ServerConfig>>,
     pub(crate) shadowsocks: Option<eggress_config::model::ShadowsocksListenerConfig>,
     pub(crate) trojan: Option<eggress_config::model::ListenerTrojanConfig>,
-    pub(crate) udp: Option<eggress_config::compile::CompiledListenerUdpConfig>,
     pub(crate) udp_service: Option<Arc<dyn eggress_server::UdpService>>,
 }
 
 /// Prepared transparent listener state (named replacement for the former
 /// 11-tuple in `run()`).
-#[allow(dead_code)]
 pub(crate) struct PreparedTransparentListener {
     pub(crate) name: String,
     pub(crate) listener: eggress_server::listener::transparent::TransparentListener,
@@ -65,7 +62,6 @@ pub(crate) struct PreparedTransparentListener {
     pub(crate) tls: Option<Arc<rustls::ServerConfig>>,
     pub(crate) shadowsocks: Option<eggress_config::model::ShadowsocksListenerConfig>,
     pub(crate) trojan: Option<eggress_config::model::ListenerTrojanConfig>,
-    pub(crate) udp: Option<eggress_config::compile::CompiledListenerUdpConfig>,
     pub(crate) udp_service: Option<Arc<dyn eggress_server::UdpService>>,
 }
 
@@ -193,7 +189,6 @@ pub(crate) async fn prepare_listener_set(
                             tls: prepared_tls.clone(),
                             shadowsocks: lcfg.shadowsocks.clone(),
                             trojan: lcfg.trojan.clone(),
-                            udp: lcfg.udp.clone(),
                             udp_service: make_udp_service(
                                 state_ref,
                                 routing,
@@ -288,7 +283,6 @@ pub(crate) async fn prepare_listener_set(
                         tls: prepared_tls.clone(),
                         shadowsocks: lcfg.shadowsocks.clone(),
                         trojan: lcfg.trojan.clone(),
-                        udp: lcfg.udp.clone(),
                         udp_service: make_udp_service(
                             state_ref,
                             routing,

@@ -5,17 +5,19 @@
 //! baseline surfaced synchronously before readiness remain synchronous here;
 //! nothing is hidden behind detached tasks.
 
-#[allow(unused_imports)]
+// Every consumer of these imports is gated on `operations` (which `reverse`
+// implies), so an unconfigured build has nothing to use them for.
+#[cfg(feature = "operations")]
 use std::sync::Arc;
 
-#[allow(unused_imports)]
+#[cfg(feature = "operations")]
 use tokio_util::sync::CancellationToken;
-#[allow(unused_imports)]
+#[cfg(feature = "operations")]
 use tokio_util::task::TaskTracker;
 
-#[allow(unused_imports)]
+#[cfg(feature = "operations")]
 use super::state::RuntimeState;
-#[allow(unused_imports)]
+#[cfg(feature = "operations")]
 use crate::error::RuntimeError;
 
 /// Select the local HTTP/SOCKS5 listener for `--sys` (SOCKS5 preferred).

@@ -498,8 +498,6 @@ pub struct H2ConnectionEntry {
     // the response, so this lock never blocks a Tokio worker on I/O.
     sender: Arc<Mutex<h2::client::SendRequest<Bytes>>>,
     conn_handle: tokio::task::JoinHandle<Result<(), h2::Error>>,
-    #[allow(dead_code)]
-    created_at: Instant,
     last_used: AtomicU64,
     active_streams: AtomicU64,
     retired: AtomicBool,
@@ -629,7 +627,6 @@ impl H2ConnectionPool {
         let entry = Arc::new(H2ConnectionEntry {
             sender: Arc::clone(&sender),
             conn_handle,
-            created_at: Instant::now(),
             last_used: AtomicU64::new(self.now_ticks()),
             active_streams: AtomicU64::new(1),
             retired: AtomicBool::new(false),

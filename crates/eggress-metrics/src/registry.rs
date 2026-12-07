@@ -27,6 +27,8 @@ use super::labels::{
 use super::shadowsocks::BridgedShadowsocksSnapshot;
 use super::udp::BridgedUdpSnapshot;
 
+// The Shadowsocks session gauges below are read only on the `extended` path,
+// so a reduced-feature build has no reader for those fields.
 #[allow(dead_code)]
 pub struct MetricsRegistry {
     pub(crate) registry: Registry,

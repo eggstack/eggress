@@ -43,7 +43,6 @@ pub(crate) use udp_runtime::compute_advertise_ip;
 #[cfg(feature = "extended")]
 pub(crate) use udp_runtime::prepare_shadowsocks_udp_relay;
 
-#[allow(dead_code)]
 pub struct ServiceSupervisor {
     pub(crate) config_path: Option<String>,
     pub(crate) state: Arc<RuntimeState>,
@@ -346,7 +345,6 @@ impl ServiceSupervisor {
 
     /// Override the TLS client config used for upstream connections (e.g., Trojan).
     /// Intended for test-only use (e.g., insecure TLS for self-signed certs).
-    #[allow(dead_code)]
     pub fn with_tls_client_config(mut self, config: std::sync::Arc<rustls::ClientConfig>) -> Self {
         self.tls_client_config = Some(config);
         self
