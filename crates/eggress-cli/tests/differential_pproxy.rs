@@ -1871,7 +1871,7 @@ async fn probe_pproxy_udp_unsupported_route() {
     let _ = pproxy_child.wait();
 }
 
-// ===== Helpers for Phase 12 Workstream 6 tests =====
+// ===== Helpers for the differential cases below =====
 
 async fn wait_ready(state: &eggress_runtime::RuntimeState) {
     use std::sync::atomic::Ordering;
@@ -1915,7 +1915,7 @@ async fn start_eggress_from_toml_running(
     (listener_addr, token, jh)
 }
 
-// ===== Phase 12 Workstream 6: Probe Tests =====
+// ===== Probe tests =====
 
 /// Probe: Does pproxy distribute connections across multiple remote args?
 ///
@@ -2160,7 +2160,7 @@ async fn probe_pproxy_chain_two_hops() {
     }
 }
 
-// ===== Phase 12 Workstream 6: Differential Tests =====
+// ===== Differential tests =====
 
 /// Both eggress and pproxy connect to a refused target.
 ///
@@ -3848,7 +3848,7 @@ async fn read_http_response(stream: &mut tokio::net::TcpStream) -> Result<String
     Ok(String::from_utf8_lossy(&buf).to_string())
 }
 
-// ===== Phase 19 Gap Closure: Additional HTTP CONNECT Cases =====
+// ===== Additional HTTP CONNECT cases =====
 
 /// Start a TCP echo server that delays its first response by the given duration.
 ///
@@ -4240,7 +4240,7 @@ async fn differential_http_connect_fragmented_upstream_payload() {
     compare_tcp_echo("pproxy", &pproxy_result, "eggress", &eggress_result);
 }
 
-// ===== Phase 19 Gap Closure: Additional HTTP Forward-Proxy Cases =====
+// ===== Additional HTTP forward-proxy cases =====
 
 /// Origin responds with Connection: close — both proxies should close the
 /// client connection after the response.
@@ -4472,7 +4472,7 @@ password = "pass"
     }
 }
 
-// ===== Phase 19 Gap Closure: Additional SOCKS4/4a Cases =====
+// ===== Additional SOCKS4/4a cases =====
 
 /// SOCKS4 with user ID propagation — verifies the user ID is transmitted
 /// in the SOCKS4 request and the connection succeeds.
@@ -4755,7 +4755,7 @@ async fn differential_socks4_truncated_request() {
     // should handle truncated input without crashing.
 }
 
-// ===== Phase 19 Gap Closure: Additional SOCKS5 Cases =====
+// ===== Additional SOCKS5 cases =====
 
 /// SOCKS5 with malformed address type.
 ///
@@ -5004,7 +5004,7 @@ async fn differential_socks5_server_half_close() {
     compare_tcp_echo("pproxy", &pproxy_result, "eggress", &eggress_result);
 }
 
-// ===== Phase 20: Standalone UDP Differential Tests =====
+// ===== Standalone UDP differential tests =====
 
 /// Build a SOCKS5 UDP datagram targeting a domain name.
 fn build_socks5_udp_packet_domain(target_host: &str, target_port: u16, payload: &[u8]) -> Vec<u8> {

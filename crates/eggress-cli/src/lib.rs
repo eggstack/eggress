@@ -552,8 +552,8 @@ mod production_registry_tests {
         );
     }
 
-    /// Maintenance Phase 3: freeze the shared `pproxy --test` target
-    /// contract consumed by both the CLI (`pproxy --test`,
+    /// Freeze the shared `pproxy --test` target contract consumed by both
+    /// the CLI (`pproxy --test`,
     /// `eggress upstream test`) and the Python `run_pproxy_test()` helper
     /// (which calls `parse_pproxy_test_target` + `run_upstream_test`
     /// directly). Agreement is by construction (same code), pinned here with

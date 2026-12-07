@@ -496,7 +496,7 @@ impl HopHandler for SshHopHandler {
                 hop_index,
                 policy: sessions.policy(),
             };
-            // Format once (O-03); previously each branch formatted separately.
+            // Format once; every branch below reuses this string.
             let target_host = target.host.to_string();
             let cached_allowed = hop_index == 0 && hop.local_bind.is_none();
             let result = match (target.port == 0, cached_allowed) {

@@ -171,7 +171,7 @@ impl MatchExpr {
             MatchExpr::Not(inner) => !inner.matches(request),
             MatchExpr::HostExact(expected) => match &request.target.host {
                 // Fast path for domain targets: case-insensitive compare
-                // without heap-allocating a normalized copy per rule (O-02).
+                // without heap-allocating a normalized copy per rule.
                 // `expected` is stored normalized (lowercase, no trailing
                 // dot) at compile time.
                 TargetHost::Domain(domain) => {
@@ -184,7 +184,7 @@ impl MatchExpr {
                 }
             },
             MatchExpr::HostSuffix(suffix) => match &request.target.host {
-                // Suffix constants are normalized once at compile (O-01), so
+                // Suffix constants are normalized once at compile, so
                 // domain targets match allocation-free via the case-insensitive
                 // suffix helper; IP literals keep canonicalization for
                 // IPv4-mapped/hex equivalence.

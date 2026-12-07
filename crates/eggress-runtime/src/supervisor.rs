@@ -284,11 +284,11 @@ impl ServiceSupervisor {
 
     /// Legacy source-compatible startup shim.
     ///
-    /// Restored so pre-Phase-3 callers of
+    /// Restored so callers of the older
     /// `start_from_config_with_options(RuntimeConfig, Option<String>,
-    /// CompatibilityOptions)` keep compiling. Converts the legacy DTO via
-    /// [`CompatibilityRuntimeHooks::from_legacy_options`] and delegates to the
-    /// canonical Phase 3 startup path without duplicating supervisor
+    /// CompatibilityOptions)` signature keep compiling. Converts the legacy DTO
+    /// via [`CompatibilityRuntimeHooks::from_legacy_options`] and delegates to
+    /// the canonical startup path without duplicating supervisor
     /// initialization:
     ///
     /// ```text
@@ -474,9 +474,9 @@ impl ServiceSupervisor {
                 tracing::warn!("no listeners configured; the proxy will not accept connections");
             }
 
-            // Phase 1: private listener-preparation ownership (listeners.rs).
-            // The facade pre-builds the typed reuse handle; runtime only
-            // threads it into inbound authentication (no pproxy arg parsing).
+            // Listener preparation is private to `listeners.rs`. The facade
+            // pre-builds the typed reuse handle; runtime only threads it into
+            // inbound authentication (no pproxy arg parsing).
             let compatibility_auth_reuse = compatibility_hooks
                 .as_ref()
                 .and_then(|hooks| hooks.auth_reuse.clone());
@@ -1045,9 +1045,9 @@ impl ServiceSupervisor {
                 });
             }
 
-            // Phase 1: compatibility operations ownership (services.rs).
-            // --sys selection/application stays pre-readiness and pre-accept;
-            // native startup (None) never mutates OS state.
+            // Compatibility operations are owned by `services.rs`. --sys
+            // selection/application stays pre-readiness and pre-accept; native
+            // startup (None) never mutates OS state.
             #[cfg(feature = "operations")]
             {
                 compatibility_system_proxy = services::apply_compatibility_proxy(
@@ -1438,15 +1438,13 @@ impl ServiceSupervisor {
                 });
             }
 
-            // Phase 1: auxiliary-service ownership (services.rs).
-            // Reverse servers/clients spawn from startup-captured snapshot;
-            // routing remains an authorization gate.
+            // Reverse servers/clients spawn in `services.rs` from the
+            // startup-captured snapshot; routing remains an authorization gate.
             #[cfg(feature = "reverse")]
             services::spawn_reverse_services(&snapshot, &routing, &state_ref, &tasks, &cancel);
 
-            // Phase 1: auxiliary-service ownership (services.rs).
-            // Admin pre-bind stays synchronous before readiness so bind
-            // failures remain startup errors.
+            // Admin pre-bind stays synchronous before readiness (in
+            // `services.rs`) so bind failures remain startup errors.
             #[cfg(feature = "operations")]
             services::prebind_and_spawn_admin(
                 admin_config.clone(),
@@ -1458,10 +1456,10 @@ impl ServiceSupervisor {
             )
             .await?;
 
-            // Phase 1: readiness/signal run-loop ownership (signals.rs).
-            // Readiness publishes at the same point (after signal handling
-            // installed); SIGHUP stays file-backed only via the canonical
-            // reload transaction.
+            // The readiness/signal run loop lives in `signals.rs`. Readiness
+            // publishes at the same point (after signal handling is installed);
+            // SIGHUP stays file-backed only via the canonical reload
+            // transaction.
             signals::run_signal_loop(
                 &readiness,
                 &cancel,

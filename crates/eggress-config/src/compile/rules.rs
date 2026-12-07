@@ -110,7 +110,7 @@ pub(crate) fn compile_matcher(
             && !rule.any.unwrap_or(false)
         {
             // Normalize once at compile so per-request matching does not
-            // re-normalize this constant (O-01).
+            // re-normalize this constant.
             return Ok(eggress_routing::MatchExpr::HostSuffix(Arc::from(
                 eggress_routing::normalize_host_for_exact(suffix).as_str(),
             )));

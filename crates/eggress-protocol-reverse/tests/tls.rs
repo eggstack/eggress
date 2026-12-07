@@ -1,9 +1,8 @@
 //! Native reverse TLS/mTLS integration tests.
 //!
-//! Covers Phase 4 Workstream 2 acceptance: server-authenticated TLS, mutual
-//! TLS policy, SNI verification, reconnect after transient failure, and
-//! cancellation during handshakes. Plaintext behavior is covered by the
-//! existing `integration.rs` suite.
+//! Covers server-authenticated TLS, mutual TLS policy, SNI verification,
+//! reconnect after transient failure, and cancellation during handshakes.
+//! Plaintext behavior is covered by the existing `integration.rs` suite.
 
 use eggress_protocol_reverse::client::{ReverseClient, ReverseClientConfig};
 use eggress_protocol_reverse::server::{ReverseServer, ReverseServerConfig};

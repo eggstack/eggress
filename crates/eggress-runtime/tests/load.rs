@@ -194,7 +194,7 @@ direct = true
 }
 
 // ---------------------------------------------------------------------------
-// Phase 50: Slowloris-style handshake test — send data one byte at a time
+// Slowloris-style handshake: send data one byte at a time
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
@@ -323,7 +323,7 @@ direct = true
 }
 
 // ---------------------------------------------------------------------------
-// Phase 50: Auth failure burst — rapid auth failures against SOCKS5 with auth
+// Auth failure burst: rapid auth failures against SOCKS5 with auth
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
@@ -474,7 +474,7 @@ direct = true
 }
 
 // ---------------------------------------------------------------------------
-// Phase 50: UDP association churn — rapid create/destroy UDP associations
+// UDP association churn: rapid create/destroy UDP associations
 // ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]

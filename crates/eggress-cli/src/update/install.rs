@@ -6,11 +6,9 @@
 //! pair intact. Privilege is never escalated — unwritable destinations fail
 //! with a remediation message before anything is downloaded.
 //!
-//! Archive extraction and pair replacement used to live here (`extract_archive`
-//! shelling out to `tar`/PowerShell, `replace_pair` with bespoke backups).
-//! Delivery M003 deleted that generic machinery in favor of Eggup's qualified
-//! extraction and multi-artifact transaction; this module keeps only the
-//! Eggress-specific path policy.
+//! Archive extraction and pair replacement are not implemented here: Eggup
+//! owns qualified extraction and the multi-artifact transaction. This module
+//! keeps only the Eggress-specific path policy.
 
 use std::path::{Path, PathBuf};
 

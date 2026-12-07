@@ -1143,8 +1143,8 @@ mod tests {
             "test_pproxy_concurrency.py",
             "test_server_lifecycle.py",
             "test_pproxy_oracle.py",
-            // Phase 36 group aliases: represent evidence that is verified by an
-            // external command rather than an in-tree test function.
+            // Group aliases: evidence verified by an external command rather
+            // than by an in-tree test function.
             "deny_audit_gate",
             "python_wheel_ci_workflow",
         ];

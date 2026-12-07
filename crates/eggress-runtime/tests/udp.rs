@@ -1166,8 +1166,8 @@ enabled = true
 // ── Standalone UDP relay integration tests ──────────────────────────────
 //
 // These tests exercise the standalone pproxy-compatible UDP relay directly
-// (without a SOCKS5 TCP control channel), validating the cases required by
-// the Phase 23 plan item 23.11.
+// (without a SOCKS5 TCP control channel), validating the standalone relay
+// end to end.
 
 use std::sync::Arc;
 

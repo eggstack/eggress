@@ -586,7 +586,7 @@ direct = true
     echo_jh.abort();
 }
 
-// ===== Additional interoperability tests (Phase 21.11) =====
+// ===== Additional interoperability cases =====
 
 /// Send through SOCKS5 to a domain-name target (SOCKS5 ATYP=0x03).
 async fn send_through_socks5_domain(

@@ -2084,12 +2084,12 @@ enabled = true
 // ---------------------------------------------------------------------------
 // 16. Failed-handshake lifecycle against the real MetricsRegistry
 //
-// This is a concrete regression for the post-Phase-1 acceptance criteria:
+// This is a concrete regression for the acceptance criteria:
 // once a session is started through the real server/runtime path, the
 // corresponding active/total/failure counters must balance after the
 // connection terminates — even when the handshake itself fails.
 //
-// Phase 1 proved the structural balance with a test-only metrics double
+// An earlier test-only metrics double proved the structural balance
 // (RecordingMetrics). This test exercises the actual
 // `eggress_metrics::MetricsRegistry` through the existing runtime path so
 // the concrete Prometheus output is pinned.

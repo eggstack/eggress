@@ -30,9 +30,9 @@ fn assert_runtime_equivalent(
     assert_eq!(native.upstreams.len(), via_toml.upstreams.len());
     assert_eq!(native.groups.len(), via_toml.groups.len());
     assert_eq!(native.rules.len(), via_toml.rules.len());
-    // Maintenance Phase 5: dual-mapped listener/group fields must agree
-    // (auth/TLS/UDP presence, group scheduler). Compare semantic presence,
-    // not raw TOML formatting, so omission/default distinctions are caught.
+    // Dual-mapped listener/group fields must agree (auth/TLS/UDP presence,
+    // group scheduler). Compare semantic presence, not raw TOML formatting, so
+    // omission/default distinctions are caught.
     for (index, (left, right)) in native
         .listeners
         .iter()
@@ -261,7 +261,7 @@ fn unsupported_and_warnings_identical() {
 
 #[test]
 fn listener_auth_and_multi_remote_group_equivalent() {
-    // Maintenance Phase 5: listener auth + upstream/group duality.
+    // Listener auth and upstream/group duality survive both projections.
     // Local URI with credentials must produce identical auth presence in both
     // projections; multiple remotes must agree on group scheduler/members.
     let (args, locals, chains) = case(

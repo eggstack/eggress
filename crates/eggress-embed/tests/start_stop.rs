@@ -119,8 +119,8 @@ fn unsupported_version_rejected() {
     assert!(err_msg.contains("version"));
 }
 
-// Phase 2: Idempotent shutdown — dropping the handle without calling
-// shutdown must not panic or leak resources.
+// Idempotent shutdown — dropping the handle without calling shutdown must
+// not panic or leak resources.
 #[test]
 fn drop_handle_without_explicit_shutdown_does_not_panic() {
     let config = eggress_embed::EggressConfig::from_toml_str(
@@ -145,7 +145,7 @@ protocols = ["socks5"]
     drop(handle);
 }
 
-// Phase 2: Shutdown idempotency — calling shutdown twice must not panic.
+// Shutdown idempotency — calling shutdown twice must not panic.
 #[test]
 fn double_shutdown_does_not_panic() {
     let config = eggress_embed::EggressConfig::from_toml_str(
@@ -171,7 +171,7 @@ protocols = ["socks5"]
     // The Drop impl handles cleanup if shutdown wasn't called explicitly.
 }
 
-// Phase 2: Reload and then shutdown completes cleanly
+// Reload followed by shutdown completes cleanly.
 #[test]
 fn reload_then_shutdown_completes() {
     let config = r#"

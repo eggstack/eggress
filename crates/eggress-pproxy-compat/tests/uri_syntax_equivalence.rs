@@ -1,4 +1,4 @@
-//! Phase 2 cross-parser equivalence: shared syntax, separate grammars.
+//! Cross-parser equivalence: shared syntax, separate grammars.
 //!
 //! ```text
 //! shared lexical primitives != shared grammar

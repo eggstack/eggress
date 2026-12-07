@@ -839,7 +839,7 @@ async fn udp_endpoint_no_client_or_target_address() {
     assert!(json["associations_active"].is_number());
 }
 
-// Phase 2: Admin POST body exceeding MAX_ADMIN_BODY (16KB) is rejected
+// Admin POST body exceeding MAX_ADMIN_BODY (16KB) is rejected.
 #[tokio::test]
 async fn admin_rejects_oversized_post_body() {
     let state = test_state_with_listeners();

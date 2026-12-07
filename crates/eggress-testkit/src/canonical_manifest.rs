@@ -1573,8 +1573,8 @@ mod tests {
         }
     }
 
-    /// Phase 0 contract test: flags absent from the tagged parser must not
-    /// appear as upstream capabilities in the active manifest.
+    /// Contract test: flags absent from the tagged parser must not appear as
+    /// upstream capabilities in the active manifest.
     #[test]
     fn false_gap_cli_entries_are_absent() {
         let path = match find_canonical_manifest_path() {
@@ -1673,8 +1673,8 @@ mod tests {
         );
     }
 
-    /// M006 corrective-pass contract test: a parity feature must not be
-    /// described as opt-in once the default build compiles it in.
+    /// Contract test: a parity feature must not be described as opt-in once
+    /// the default build compiles it in.
     ///
     /// `legacy-crypto` is part of `full`, so the stream-cipher inventory is
     /// present in every default native build. The Python facade still cannot
@@ -1824,8 +1824,8 @@ mod tests {
         );
     }
 
-    /// Phase 0 contract test: the maintained matrix must not resurrect
-    /// parser flags that are absent from the frozen upstream source.
+    /// Contract test: the maintained matrix must not resurrect parser flags
+    /// that are absent from the frozen upstream source.
     #[test]
     fn matrix_excludes_false_upstream_surfaces() {
         let path = match find_canonical_manifest_path() {
@@ -1856,9 +1856,9 @@ mod tests {
         }
     }
 
-    /// Phase 2 cross-check: manifest diagnostic tiers must agree with the
-    /// Rust `manifest_tier_for_category` function for every capability entry
-    /// that declares a `diagnostic` field.
+    /// Cross-check: manifest diagnostic tiers must agree with the Rust
+    /// `manifest_tier_for_category` function for every capability entry that
+    /// declares a `diagnostic` field.
     ///
     /// This prevents the "manifest tier != Rust reporter tier" drift without
     /// requiring a second full manifest in Rust source.

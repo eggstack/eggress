@@ -293,7 +293,7 @@ fn build_chain_executor_inner(
     }
 
     // Pre-build TLS configs per distinct ALPN set so we don't re-read
-    // and re-parse system roots on every handshake (O-05).
+    // and re-parse system roots on every handshake.
     let tls_wrapper_default = shared_tls_config.clone();
     let tls_wrapper_h2: Option<Arc<rustls::ClientConfig>> = if tls_override.is_none() {
         match eggress_transport_tls::default_h2_client_config() {

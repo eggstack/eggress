@@ -322,7 +322,7 @@ protocols = ["http"]
 }
 
 // ---------------------------------------------------------------------------
-// Phase 1 correctness: startup-captured listener fields are restart-required.
+// Startup-captured listener fields are restart-required.
 // The running accept loops clone these values from startup-prepared listener
 // state, so accepting them on reload would publish a snapshot generation the
 // data plane never adopts.

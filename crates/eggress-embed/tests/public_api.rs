@@ -94,8 +94,8 @@ fn relay_routing_core_representative_paths_compile() {
 
 #[test]
 fn supporting_config_runtime_paths_compile() {
-    // Maintenance Phase 4: representative downstream-shaped compile contracts
-    // for supporting surfaces (compile-time/type-level use only; no I/O).
+    // Representative downstream-shaped compile contracts for supporting
+    // surfaces (compile-time/type-level use only; no I/O).
     // `eggress-config`: canonical TOML validation/compile entry point.
     let minimal = "version = 1\n[[listeners]]\nname = \"api\"\nbind = \"127.0.0.1:0\"\nprotocols = [\"socks5\"]\n";
     let compiled: eggress_config::compile::RuntimeConfig =
@@ -131,9 +131,9 @@ fn supporting_config_runtime_paths_compile() {
 
 #[test]
 fn protocol_representative_paths_compile() {
-    // Maintenance Phase 4: small representative set from documented
-    // supported lower-level surfaces (no I/O; owning crates retain semantic
-    // tests, server/TLS/SSH/QUIC qualification stays in feature slices).
+    // Small representative set from documented supported lower-level surfaces
+    // (no I/O; owning crates retain semantic tests, server/TLS/SSH/QUIC
+    // qualification stays in feature slices).
     // HTTP/SOCKS protocol types via URI parsing.
     let http_chain =
         eggress_uri::parse_proxy_chain("http://127.0.0.1:8080").expect("http chain must parse");

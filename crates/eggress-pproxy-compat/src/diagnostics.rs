@@ -403,8 +403,8 @@ fn classify_unsupported_feature(
             "unsupported",
             Some("remove unsupported hops or use multi-r flag for alternatives"),
         ),
-        // Retain the old SSR category aliases for callers that persisted
-        // diagnostics before Phase 3. New translation uses `ssr-udp` for the
+        // Retain the legacy SSR category aliases for diagnostic records that
+        // earlier releases persisted. New translation emits `ssr-udp` for the
         // remaining unsupported SSR path.
         "ssr-listener" | "ssr-upstream" | "ssr-udp" => (
             DiagnosticCode::UnsupportedSecuritySensitiveLegacyFeature,

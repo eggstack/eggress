@@ -252,7 +252,8 @@ fn query_pf_original_destination(stream: &TcpStream) -> Result<SocketAddr, Trans
         make_pf_natlook(peer, local).ok_or(TransparentError::NoOriginalDestination)?;
 
     // Use the XNU ABI's 84-byte layout; pproxy 2.7.9's
-    // `!16s16s32xHxxHxx8xBBxB` packing is also 84 bytes and byte-equivalent (ADR-0006).
+    // `!16s16s32xHxxHxx8xBBxB` packing is also 84 bytes and byte-equivalent,
+    // so both layouts yield the same original destination.
     let ret = pf_natlook_ioctl(pf.as_raw_fd(), &mut request);
     if ret != 0 {
         let error = std::io::Error::last_os_error();
