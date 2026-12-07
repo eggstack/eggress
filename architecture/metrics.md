@@ -169,5 +169,4 @@ Verify: `cargo test -p eggress-metrics`
 ## See also
 
 - [routing.md](routing.md) -- rule evaluation, schedulers, health, lease lifecycle
-- [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) -- system-wide architecture
 - [../docs/CI_STATUS.md](../docs/CI_STATUS.md) -- CI and verification policy

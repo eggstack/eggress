@@ -16,7 +16,7 @@ Use `eggress-transport-ssh` directly when building custom SSH transport logic. M
 
 - [Workspace README](https://github.com/eggstack/eggress/blob/main/README.md)
 - [Protocols overview](https://github.com/eggstack/eggress/blob/main/docs/protocols/)
-- [Architecture](https://github.com/eggstack/eggress/blob/main/docs/ARCHITECTURE.md)
+- [Architecture](https://github.com/eggstack/eggress/blob/main/architecture/overview.md)
 - [Release process](https://github.com/eggstack/eggress/blob/main/docs/release/RELEASE_PROCESS.md)
 
 ## License

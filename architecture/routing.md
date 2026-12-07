@@ -221,5 +221,4 @@ No Cargo features gate routing functionality (all routing code is always compile
 ## See also
 
 - [metrics.md](metrics.md) -- Prometheus registry, bridge mechanics, H2 atomics source
-- [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) -- system-wide architecture
 - [../docs/CI_STATUS.md](../docs/CI_STATUS.md) -- CI and verification policy

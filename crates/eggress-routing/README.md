@@ -11,7 +11,7 @@ Use `eggress-routing` directly when building custom route-selection logic. Most 
 ## Documentation
 
 - [Workspace README](https://github.com/eggstack/eggress/blob/main/README.md)
-- [Architecture](https://github.com/eggstack/eggress/blob/main/docs/ARCHITECTURE.md)
+- [Architecture](https://github.com/eggstack/eggress/blob/main/architecture/overview.md)
 - [Config reference](https://github.com/eggstack/eggress/blob/main/docs/CONFIG_REFERENCE.md)
 - [Release process](https://github.com/eggstack/eggress/blob/main/docs/release/RELEASE_PROCESS.md)
 

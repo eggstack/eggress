@@ -527,12 +527,10 @@ then the protocol/transport of interest, then [cli.md](cli.md) /
 
 ## Related material (outside this directory)
 
-- `docs/ARCHITECTURE.md` — long-form canonical architecture narrative
 - `docs/parity/pproxy_capability_manifest.toml`,
   `docs/parity/pproxy_2_7_9_strict_manifest.toml` — compatibility contracts
 - `docs/parity/README.md` + `crates/eggress-pproxy-compat/src/tier.rs` — tier vocabulary and classification rules (`docs/PPROXY_PARITY_SPEC.md` is historical provenance only)
 - `.skills/` — task-specific agent guides (rust-proxy-dev, python-bindings,
   testing, security-dev, cli-ops, …); mirrored into `.agents/skills/` and
   `.opencode/skills/` via relative symlinks
-- Earlier per-crate notes also exist under `docs/architecture/`; treat this
-  directory as the maintained review index.
+This directory is the architecture reference; there is no second tree.

@@ -23,7 +23,7 @@ Use `eggress-runtime` directly when embedding eggress in a Rust application that
 ## Documentation
 
 - [Workspace README](https://github.com/eggstack/eggress/blob/main/README.md)
-- [Architecture](https://github.com/eggstack/eggress/blob/main/docs/ARCHITECTURE.md)
+- [Architecture](https://github.com/eggstack/eggress/blob/main/architecture/overview.md)
 - [Operations](https://github.com/eggstack/eggress/blob/main/docs/OPERATIONS.md)
 - [Release process](https://github.com/eggstack/eggress/blob/main/docs/release/RELEASE_PROCESS.md)
 

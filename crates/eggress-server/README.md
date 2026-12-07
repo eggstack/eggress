@@ -21,7 +21,7 @@ Use `eggress-server` directly when building a custom listener or protocol dispat
 ## Documentation
 
 - [Workspace README](https://github.com/eggstack/eggress/blob/main/README.md)
-- [Architecture](https://github.com/eggstack/eggress/blob/main/docs/ARCHITECTURE.md)
+- [Architecture](https://github.com/eggstack/eggress/blob/main/architecture/overview.md)
 - [Release process](https://github.com/eggstack/eggress/blob/main/docs/release/RELEASE_PROCESS.md)
 
 ## License

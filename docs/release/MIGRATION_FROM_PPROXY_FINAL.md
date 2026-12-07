@@ -32,8 +32,7 @@ support, and URI-driven configuration.
 
 **This is a release candidate (v0.1.0), not general availability.** Some
 differential tests have environmental constraints (Python 3.11 required
-for pproxy 2.7.9 interop). Review the [release notes](RELEASE_NOTES_PARITY_RC.md)
-before migrating production traffic.
+for pproxy 2.7.9 interop).
 
 ## 2. Direct Migration (1:1 CLI Commands)
 
@@ -431,7 +430,7 @@ Python 3.14. The eggress Python package itself runs on Python 3.9+.
 7. **No connection rate limiting**: No request rate limiting on any
    protocol or admin endpoint.
 
-See [SECURITY_REVIEW.md](../../SECURITY_REVIEW.md) for the full threat
+See [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) for the full threat
 model and mitigations.
 
 ## 10. Performance Expectations
@@ -920,14 +919,13 @@ If eggress does not meet your needs after migration:
 
 - [PARITY_TARGET_FREEZE.md](PARITY_TARGET_FREEZE.md) -- Frozen target versions
 - [PLATFORM_SUPPORT_MATRIX.md](PLATFORM_SUPPORT_MATRIX.md) -- Per-platform feature availability
-- [RELEASE_NOTES_PARITY_RC.md](RELEASE_NOTES_PARITY_RC.md) -- Release notes
-- [CONFIG_REFERENCE.md](../../CONFIG_REFERENCE.md) -- Full TOML configuration reference
-- [PPROXY_MIGRATION.md](../../PPROXY_MIGRATION.md) -- Original migration guide
-- [PPROXY_PARITY_SPEC.md](../../PPROXY_PARITY_SPEC.md) -- Formal parity specification
+- [CONFIG_REFERENCE.md](../CONFIG_REFERENCE.md) -- Full TOML configuration reference
+- [PPROXY_MIGRATION.md](../PPROXY_MIGRATION.md) -- Original migration guide
+- [PPROXY_PARITY_SPEC.md](../PPROXY_PARITY_SPEC.md) -- Formal parity specification
 - [PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md](../parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md) -- Feature-by-feature comparison matrix
-- [COMPATIBILITY_EVIDENCE.md](../../COMPATIBILITY_EVIDENCE.md) -- Evidence table with test commands
-- [PYTHON_BINDINGS.md](../../PYTHON_BINDINGS.md) -- Python API reference
-- [EMBED_API.md](../../EMBED_API.md) -- Rust embed API reference
-- [SECURITY_REVIEW.md](../../SECURITY_REVIEW.md) -- Threat model and mitigations
+- [COMPATIBILITY_EVIDENCE.md](../COMPATIBILITY_EVIDENCE.md) -- Evidence table with test commands
+- [PYTHON_BINDINGS.md](../PYTHON_BINDINGS.md) -- Python API reference
+- [EMBED_API.md](../EMBED_API.md) -- Rust embed API reference
+- [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) -- Threat model and mitigations
 - [EXIT_CODES.md](../cli/EXIT_CODES.md) -- CLI exit code reference
 - [PPROXY_CLI_INVENTORY.md](../cli/PPROXY_CLI_INVENTORY.md) -- Full CLI flag inventory

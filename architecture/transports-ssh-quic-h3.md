@@ -153,6 +153,8 @@ Quinn types upward.
   explicit compile-time feature even in tests.
 - `QuicClient::connect` binds `0.0.0.0:0` — ephemeral endpoint.
 - `QuicConnection::close` uses QUIC error code `0u32` (:186).
+- WebTransport, MASQUE, HTTP/3 datagrams, and QUIC 0-RTT application data
+  are not implemented here; this transport carries TCP-shaped streams only.
 
 ---
 

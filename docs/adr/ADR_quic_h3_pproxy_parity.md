@@ -19,7 +19,7 @@ connections remain explicit and warning-bearing.
 
 The remaining scope is deliberate: WebTransport, MASQUE, HTTP/3 datagrams,
 0-RTT application data, and UDP-over-QUIC stream mapping are not claimed.
-See [`docs/architecture/transport-quic.md`](../architecture/transport-quic.md)
+See [`architecture/transports-ssh-quic-h3.md`](../../architecture/transports-ssh-quic-h3.md)
 for the active design and tests.
 
 ## Historical context
