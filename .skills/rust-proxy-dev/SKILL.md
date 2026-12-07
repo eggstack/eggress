@@ -132,7 +132,7 @@ The generic chain executor in `eggress-core/src/chain.rs` folds over hops with p
   plugins) stay in `eggress-pproxy-compat`, never in the native AST.
 
 ### 5. Advanced transport considerations
-For H2, WebSocket, or raw tunnel transports, see `.skills/advanced-transports/skill.md` for specialized guidance. All intermediate-hop handlers (WS, Raw, H2) are stream-consuming — they perform handshake over the prior-hop stream provided by the chain executor. Chain entries (socks5→ws, http→ws, socks5→raw, http→raw, socks5→h2, http→h2) are classified as `drop_in`.
+For H2, WebSocket, or raw tunnel transports, see `.skills/advanced-transports/SKILL.md` for specialized guidance. All intermediate-hop handlers (WS, Raw, H2) are stream-consuming — they perform handshake over the prior-hop stream provided by the chain executor. Chain entries (socks5→ws, http→ws, socks5→raw, http→raw, socks5→h2, http→h2) are classified as `drop_in`.
 
 ## Listener types
 
@@ -161,7 +161,7 @@ Listens on a filesystem socket path for local-only deployments.
 
 ## Exit codes, diagnostics, and ops surface
 
-See `.skills/cli-ops/skill.md` for the ten stable exit codes
+See `.skills/cli-ops/SKILL.md` for the ten stable exit codes
 (`eggress-pproxy-compat::exit_codes`), `DiagnosticCode` /
 `StructuredDiagnostic`, `PproxyCheckOutput`, the native subcommands
 (`route`, `upstream test`, `pproxy translate|check|run`,
@@ -183,7 +183,7 @@ See `.skills/cli-ops/skill.md` for the ten stable exit codes
 
 For embedding eggress in another Rust process, use the `eggress-embed` crate.
 Full lifecycle plus listener-free `OutboundConnector` guidance lives in
-`.skills/embed-outbound/skill.md` (authority: `eggress-outbound`, facade:
+`.skills/embed-outbound/SKILL.md` (authority: `eggress-outbound`, facade:
 `eggress-embed::outbound`); the summary below is a pointer only.
 
 - `EggressConfig::from_toml_str()` / `from_toml_file()` — parse and validate config
@@ -290,6 +290,6 @@ Compatibility runtime notes:
 
 For Python embedding (PyO3 bindings, the `python/eggress` package, the
 `eggress.pproxy` migration helpers, packaging, and namespace rules), see
-`.skills/python-bindings/skill.md`. The `eggress` wheel ships only the
+`.skills/python-bindings/SKILL.md`. The `eggress` wheel ships only the
 `eggress` package; top-level `import pproxy` belongs to the separate
 `eggress-pproxy-compat` distribution.

@@ -9,8 +9,8 @@ description: Embedding eggress in another Rust process through `eggress-embed`, 
 Use when embedding eggress in another Rust process (`eggress-embed`) or when
 executing proxy chains without listeners (`OutboundConnector`). For listener
 sessions, see `architecture/server.md`; for protocol/transport internals, see
-`.skills/rust-proxy-dev/skill.md`; for Python embedding, see
-`.skills/python-bindings/skill.md`.
+`.skills/rust-proxy-dev/SKILL.md`; for Python embedding, see
+`.skills/python-bindings/SKILL.md`.
 
 ## Ownership rule
 `eggress-outbound` is the single implementation authority (concrete

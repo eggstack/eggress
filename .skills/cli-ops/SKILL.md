@@ -9,7 +9,7 @@ description: The native `eggress` CLI and the compat `pproxy` binary surface: fl
 Use when modifying the native `eggress` CLI, the compat `pproxy` binary
 surface, exit codes, structured diagnostics, the admin HTTP endpoints,
 Prometheus metrics, or the system-proxy integration. For the pproxy URI/flag
-translation internals, see also `.skills/rust-proxy-dev/skill.md`
+translation internals, see also `.skills/rust-proxy-dev/SKILL.md`
 (pproxy-style binary) and `architecture/pproxy-compat.md`.
 
 ## Binaries (`eggress-cli`)
@@ -99,7 +99,7 @@ Tests: `cargo test -p eggress-cli --test cli_exit_codes` and
   stable error/warning codes; wrap in `StructuredDiagnostic` for JSON output.
 - `PproxyCheckOutput` (owned by `eggress-cli::commands::pproxy`, rendered from
   compat diagnostics) drives `pproxy check --json`.
-- Redact credentials in all diagnostics (see `.skills/security-dev/skill.md`).
+- Redact credentials in all diagnostics (see `.skills/security-dev/SKILL.md`).
 
 ## Admin HTTP (`eggress-admin`)
 

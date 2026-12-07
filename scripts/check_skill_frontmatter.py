@@ -5,7 +5,7 @@ A skill loader routes a task to a skill by matching the skill's `name` and
 `description` frontmatter fields. A skill file that begins directly with an
 `# H1` has neither, so it cannot be selected by description. This validator is
 fail-closed and enforces the minimum contract for each
-`.skills/<directory>/skill.md`:
+`.skills/<directory>/SKILL.md`:
 
 - a leading `---` line and a later closing `---` line;
 - a non-empty `name:` that exactly matches the containing directory name;
@@ -15,9 +15,10 @@ fail-closed and enforces the minimum contract for each
 
 The frontmatter is read by a deliberately small line-based parser instead of
 PyYAML, which is not a guaranteed dependency of this repository. Only
-`.skills/*/skill.md` is inspected; the `.agents/skills` and
+`.skills/*/SKILL.md` is inspected; the `.agents/skills` and
 `.opencode/skills` mirrors are symlinks into `.skills` and need no separate
-validation. The file name `skill.md` is intentional and is never renamed.
+validation. `SKILL.md` is the Agent Skills convention; the twelve files were
+renamed from `skill.md` when RQ-M002's WP-G decision landed.
 
 Exit codes: 0 when every skill is clean, 1 when any problem was found, 2 on a
 usage error.
@@ -29,7 +30,7 @@ import sys
 from pathlib import Path
 
 SKILLS_DIRNAME = ".skills"
-SKILL_FILENAME = "skill.md"
+SKILL_FILENAME = "SKILL.md"
 FRONTMATTER_DELIMITER = "---"
 MAX_DESCRIPTION_LENGTH = 500
 
@@ -43,7 +44,7 @@ def repo_root() -> Path:
 
 
 def skill_paths(root: Path | None = None) -> list[Path]:
-    """Every `.skills/<directory>/skill.md` file, sorted."""
+    """Every `.skills/<directory>/SKILL.md` file, sorted."""
     root = repo_root() if root is None else root
     return sorted((root / SKILLS_DIRNAME).glob(f"*/{SKILL_FILENAME}"))
 

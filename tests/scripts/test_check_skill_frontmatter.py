@@ -47,7 +47,7 @@ def _write_skill(
             body.append(f"description: {description}")
         lines = ["---", *body, "---", ""]
     lines.append(f"# {directory}")
-    path = skill_dir / "skill.md"
+    path = skill_dir / "SKILL.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
@@ -66,14 +66,14 @@ def test_missing_frontmatter_fails(tmp_path):
     _write_skill(tmp_path, "alpha", frontmatter=False)
     problems = cf.validate(tmp_path)
     assert len(problems) == 1
-    assert problems[0].startswith(".skills/alpha/skill.md: ")
+    assert problems[0].startswith(".skills/alpha/SKILL.md: ")
     assert "missing leading '---'" in problems[0]
 
 
 def test_unterminated_frontmatter_fails(tmp_path):
     skill_dir = tmp_path / ".skills" / "alpha"
     skill_dir.mkdir(parents=True)
-    (skill_dir / "skill.md").write_text(
+    (skill_dir / "SKILL.md").write_text(
         "---\nname: alpha\ndescription: no closing delimiter\n# Alpha\n",
         encoding="utf-8",
     )
@@ -107,8 +107,8 @@ def test_duplicate_description_fails(tmp_path):
     _write_skill(tmp_path, "beta", description=shared)
     problems = cf.validate(tmp_path)
     assert len(problems) == 1
-    assert problems[0].startswith(".skills/beta/skill.md: ")
-    assert "duplicate 'description' already used by .skills/alpha/skill.md" in problems[0]
+    assert problems[0].startswith(".skills/beta/SKILL.md: ")
+    assert "duplicate 'description' already used by .skills/alpha/SKILL.md" in problems[0]
 
 
 def test_overlong_description_fails(tmp_path):
@@ -134,7 +134,7 @@ def test_main_exits_one_with_path_prefixed_problems(tmp_path, capsys):
     _write_skill(tmp_path, "alpha", frontmatter=False)
     assert cf.main([str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert out.strip().startswith(".skills/alpha/skill.md: missing leading '---'")
+    assert out.strip().startswith(".skills/alpha/SKILL.md: missing leading '---'")
 
 
 def test_repository_skills_are_clean():
