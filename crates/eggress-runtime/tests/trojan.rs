@@ -58,13 +58,12 @@ async fn start_tcp_echo() -> std::net::SocketAddr {
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -100,9 +99,8 @@ async fn http_get(addr: &str, path: &str) -> (u16, String) {
     loop {
         let mut buf = [0u8; 4096];
         match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => response.extend_from_slice(&buf[..n]),
-            Err(_) => break,
         }
     }
     let response = String::from_utf8_lossy(&response);
@@ -240,12 +238,7 @@ async fn trojan_auth_rejected() {
 
     let mut buf = [0u8; 1];
     let read_result = tokio::time::timeout(Duration::from_secs(2), tls_stream.read(&mut buf)).await;
-    match read_result {
-        Ok(Ok(0)) => {}
-        Ok(Ok(_)) => {}
-        Ok(Err(_)) => {}
-        Err(_) => {}
-    }
+    let _ = read_result;
 
     drop(tls_stream);
 }
@@ -319,15 +312,13 @@ async fn trojan_fallback_on_auth_failure() {
         }
         let mut buf = [0u8; 4096];
         match tokio::time::timeout(remaining, tls_stream.read(&mut buf)).await {
-            Ok(Ok(0)) => break,
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
             Ok(Ok(n)) => {
                 accumulated.extend_from_slice(&buf[..n]);
                 if accumulated.ends_with(b"fallback-test") {
                     break;
                 }
             }
-            Ok(Err(_)) => break,
-            Err(_) => break,
         }
     }
 

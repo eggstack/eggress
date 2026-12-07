@@ -48,13 +48,12 @@ pub async fn start_echo_server() -> (SocketAddr, tokio::task::JoinHandle<()>) {
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -113,14 +112,13 @@ pub async fn start_http_origin_server() -> (SocketAddr, tokio::task::JoinHandle<
                 let mut request_data = Vec::new();
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => return,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => {
                             request_data.extend_from_slice(&buf[..n]);
                             if request_data.windows(4).any(|w| w == b"\r\n\r\n") {
                                 break;
                             }
                         }
-                        Err(_) => return,
                     }
                 }
 

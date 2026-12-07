@@ -59,7 +59,6 @@ pub fn manifest_tier_for_category(category: &str) -> ManifestTier {
         | "system-proxy"
         | "auth-timeout" => ManifestTier::CompatibleWithWarning,
         // Unsupported: feature or operation not implemented.
-        "socks4_bind_unsupported" | "socks5_bind_unsupported" => ManifestTier::Unsupported,
         // Unknown categories default to "unsupported" to surface new gaps.
         _ => ManifestTier::Unsupported,
     }

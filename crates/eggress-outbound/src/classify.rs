@@ -100,9 +100,7 @@ pub fn classify_handshake_source(
             | eggress_protocol_http::HttpError::AuthFailed => ClassifiedKind::Auth,
             eggress_protocol_http::HttpError::ConnectionRefused => ClassifiedKind::Refused,
             eggress_protocol_http::HttpError::GatewayTimeout => ClassifiedKind::Timeout,
-            eggress_protocol_http::HttpError::BadGateway => ClassifiedKind::Protocol,
             eggress_protocol_http::HttpError::Io(io) => classify_io_kind(io.kind()),
-            eggress_protocol_http::HttpError::UnexpectedStatus(_) => ClassifiedKind::Protocol,
             _ => ClassifiedKind::Protocol,
         };
     }
@@ -118,11 +116,7 @@ pub fn classify_handshake_source(
                     | eggress_protocol_http::HttpError::AuthFailed => ClassifiedKind::Auth,
                     eggress_protocol_http::HttpError::ConnectionRefused => ClassifiedKind::Refused,
                     eggress_protocol_http::HttpError::GatewayTimeout => ClassifiedKind::Timeout,
-                    eggress_protocol_http::HttpError::BadGateway => ClassifiedKind::Protocol,
                     eggress_protocol_http::HttpError::Io(io) => classify_io_kind(io.kind()),
-                    eggress_protocol_http::HttpError::UnexpectedStatus(_) => {
-                        ClassifiedKind::Protocol
-                    }
                     _ => ClassifiedKind::Protocol,
                 }
             }
@@ -139,7 +133,6 @@ pub fn classify_handshake_source(
             eggress_protocol_socks::Socks5Error::AuthFailed => ClassifiedKind::Auth,
             eggress_protocol_socks::Socks5Error::ConnectionRefused => ClassifiedKind::Refused,
             eggress_protocol_socks::Socks5Error::Io(io) => classify_io_kind(io.kind()),
-            eggress_protocol_socks::Socks5Error::ConnectionFailed(_) => ClassifiedKind::Protocol,
             _ => ClassifiedKind::Protocol,
         };
     }
@@ -148,7 +141,6 @@ pub fn classify_handshake_source(
     if let Some(socks4) = source.downcast_ref::<eggress_protocol_socks::Socks4Error>() {
         return match socks4 {
             eggress_protocol_socks::Socks4Error::ConnectionRefused => ClassifiedKind::Refused,
-            eggress_protocol_socks::Socks4Error::ConnectionFailed => ClassifiedKind::Protocol,
             eggress_protocol_socks::Socks4Error::FailedNoIdent
             | eggress_protocol_socks::Socks4Error::FailedDifferentUser => ClassifiedKind::Auth,
             eggress_protocol_socks::Socks4Error::Io(io) => classify_io_kind(io.kind()),

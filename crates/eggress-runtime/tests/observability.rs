@@ -35,9 +35,8 @@ async fn http_get(addr: &str, path: &str) -> (u16, String) {
     loop {
         let mut buf = [0u8; 4096];
         match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => response.extend_from_slice(&buf[..n]),
-            Err(_) => break,
         }
     }
     let response = String::from_utf8_lossy(&response);
@@ -66,9 +65,8 @@ async fn http_post(addr: &str, path: &str, body: &str) -> (u16, String) {
     loop {
         let mut buf = [0u8; 4096];
         match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => response.extend_from_slice(&buf[..n]),
-            Err(_) => break,
         }
     }
     let response = String::from_utf8_lossy(&response);
@@ -94,13 +92,12 @@ async fn start_tcp_echo() -> std::net::SocketAddr {
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });

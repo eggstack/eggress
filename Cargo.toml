@@ -184,8 +184,9 @@ panic = "abort"
 [workspace.lints.clippy]
 # Every default `clippy` lint is a warning, so the `-D warnings` gate turns the
 # whole default set into an error. The entries below add the house-style lints
-# that are not in the default set; each one is here because its fix is
-# mechanical and the compiler proves it behaviour-preserving.
+# that the default set does not cover, plus one pin on a lint it does; each one
+# is here because its fix is mechanical and the compiler proves it
+# behaviour-preserving.
 all = { level = "warn", priority = -1 }
 
 # Inline format captures: `format!("{}", x)` becomes `format!("{x}")`.
@@ -195,8 +196,15 @@ redundant_closure_for_method_calls = "warn"
 # `let Some(x) = opt else { return ... }` instead of a two-arm `match` whose
 # only job is to unwrap or bail.
 manual_let_else = "warn"
-# A `&T` parameter is preferred where ownership is not taken. Zero hits today;
-# it is here to keep it that way.
+# Two arms with identical bodies are one arm. Arms with guards are only merged
+# when the guard text is identical and the patterns are disjoint.
+match_same_arms = "warn"
+# An inner item belongs at the top of the block that uses it, not between
+# statements where a reader expects control flow.
+items_after_statements = "warn"
+# `ptr_arg` is already on by default. It is restated so a clippy release that
+# moves it out of the default set cannot silently drop the check; the workspace
+# has zero hits today.
 ptr_arg = "warn"
 
 # Deliberately not enforced. These are documentation policies rather than

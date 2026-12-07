@@ -288,6 +288,8 @@ pub async fn read_auth_request<R: AsyncRead + Unpin>(
     expected_username: &str,
     expected_password: &str,
 ) -> Result<String, Socks5Error> {
+    use subtle::ConstantTimeEq;
+
     let version = reader.read_u8().await?;
     if version != AUTH_VERSION {
         return Err(Socks5Error::UnsupportedVersion(version));
@@ -309,7 +311,6 @@ pub async fn read_auth_request<R: AsyncRead + Unpin>(
 
     // Compare the raw wire bytes: lossy UTF-8 conversion would map distinct
     // invalid sequences to U+FFFD, collapsing them into the same value.
-    use subtle::ConstantTimeEq;
     let username_match: bool = username
         .as_slice()
         .ct_eq(expected_username.as_bytes())

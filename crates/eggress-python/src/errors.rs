@@ -30,11 +30,10 @@ pub(crate) fn map_error(_py: Python<'_>, err: eggress_embed::EggressError) -> Py
     let msg = err.to_string();
     match err {
         E::Config(_) => ConfigError::new_err(msg),
-        E::Runtime(_) => InternalError::new_err(msg),
+        E::Runtime(_) | E::Internal(_) => InternalError::new_err(msg),
         E::Startup(_) => StartupError::new_err(msg),
         E::Reload(_) => ReloadError::new_err(msg),
         E::Shutdown(_) => ShutdownError::new_err(msg),
         E::UnsupportedFeature { .. } => UnsupportedFeatureError::new_err(msg),
-        E::Internal(_) => InternalError::new_err(msg),
     }
 }

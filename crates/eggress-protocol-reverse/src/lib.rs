@@ -176,8 +176,9 @@ where
     // fail closed rather than skip validation entirely.
     match (expected_user, expected_pass) {
         (Some(exp_user), Some(exp_pass)) => {
-            let (user, pass) = parse_auth_str(&auth_str);
             use subtle::ConstantTimeEq;
+
+            let (user, pass) = parse_auth_str(&auth_str);
             let user_ok: bool = user.as_bytes().ct_eq(exp_user.as_bytes()).into();
             let pass_ok: bool = pass.as_bytes().ct_eq(exp_pass.as_bytes()).into();
             if !user_ok || !pass_ok {

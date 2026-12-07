@@ -53,13 +53,12 @@ async fn start_echo_server() -> (tokio::task::JoinHandle<()>, std::net::SocketAd
                 let mut buf = vec![0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => return,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 return;
                             }
                         }
-                        Err(_) => return,
                     }
                 }
             });
@@ -148,9 +147,8 @@ async fn echo_roundtrip(
     tokio::time::timeout(Duration::from_secs(5), async {
         while total < received.len() {
             match stream.read(&mut received[total..]).await {
-                Ok(0) => break,
+                Ok(0) | Err(_) => break,
                 Ok(n) => total += n,
-                Err(_) => break,
             }
         }
     })

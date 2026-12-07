@@ -337,9 +337,6 @@ protocols = ["socks5"]
                 assert_eq!(proc.addr().port(), port);
                 let _ = proc.shutdown().await;
             }
-            Err(EggressRunnerError::PortNotReady(_)) => {
-                // Expected if eggress binary is not built
-            }
             Err(EggressRunnerError::Spawn(e)) => {
                 assert!(
                     e.kind() == std::io::ErrorKind::NotFound
@@ -347,7 +344,9 @@ protocols = ["socks5"]
                     "unexpected spawn error: {e}"
                 );
             }
-            Err(_) => {}
+            Err(EggressRunnerError::PortNotReady(_)) | Err(_) => {
+                // Expected if eggress binary is not built
+            }
         }
     }
 }

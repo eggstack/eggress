@@ -32,26 +32,25 @@ pub(crate) async fn accept_socks5(
         send_connect_reply, Socks5Command, CMD_BIND, REP_COMMAND_NOT_SUPPORTED,
     };
 
+    const AUTH_NONE: u8 = 0x00;
+    const AUTH_USERNAME_PASSWORD: u8 = 0x02;
+    const AUTH_NO_ACCEPTABLE: u8 = 0xFF;
+    use tokio::io::AsyncWriteExt;
+
     let (mut reader, mut writer) = tokio::io::split(stream);
     let methods = read_method_negotiation(&mut reader)
         .await
         .map_err(|e| AcceptError::Protocol(Box::new(e)))?;
 
     // Determine method selection based on auth policy
-    const AUTH_NONE: u8 = 0x00;
-    const AUTH_USERNAME_PASSWORD: u8 = 0x02;
-    const AUTH_NO_ACCEPTABLE: u8 = 0xFF;
-
     let cached = cached_identity(auth, peer_ip);
     let selected_method = match (auth_credentials(auth), cached.is_some()) {
         (None, _) | (Some(_), true) if methods.contains(&AUTH_NONE) => AUTH_NONE,
         (Some(_), _) if methods.contains(&AUTH_USERNAME_PASSWORD) => AUTH_USERNAME_PASSWORD,
-        (None, _) => AUTH_NO_ACCEPTABLE,
-        (Some(_), _) => AUTH_NO_ACCEPTABLE,
+        (None, _) | (Some(_), _) => AUTH_NO_ACCEPTABLE,
     };
 
     // Send method selection
-    use tokio::io::AsyncWriteExt;
     writer
         .write_all(&[0x05, selected_method])
         .await

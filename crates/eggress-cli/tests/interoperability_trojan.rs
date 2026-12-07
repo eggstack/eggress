@@ -112,13 +112,12 @@ async fn start_tcp_echo() -> (std::net::SocketAddr, tokio::task::JoinHandle<()>)
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -550,6 +549,8 @@ upstream_group = "route-group"
 #[tokio::test]
 #[ignore = "requires EGRESS_REQUIRE_TROJAN_INTEROP=1"]
 async fn interop_trojan_tcp_external_client_to_eggress() {
+    use eggress_protocol_trojan::hash::password_hash;
+
     if let Err(e) = require_trojan_interop() {
         eprintln!("{e}");
         return;
@@ -596,7 +597,6 @@ direct = true
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     // Build a raw Trojan handshake and send it through TLS
-    use eggress_protocol_trojan::hash::password_hash;
     let hash = password_hash(password);
     let mut handshake = Vec::new();
     handshake.extend_from_slice(hash.as_bytes());
@@ -809,9 +809,8 @@ upstream_group = "route-group"
     while std::time::Instant::now() < deadline {
         let mut chunk = [0u8; 4096];
         match tokio::time::timeout(Duration::from_millis(500), reader.read(&mut chunk)).await {
-            Ok(Ok(0)) => break,
+            Ok(Ok(0)) | Ok(Err(_)) => break,
             Ok(Ok(n)) => buf.extend_from_slice(&chunk[..n]),
-            Ok(Err(_)) => break,
             Err(_) => continue,
         }
     }

@@ -333,7 +333,8 @@ pub(crate) fn build_intermediates(
                     );
                     reject_listener = true;
                 }
-                "http" | "https" | "socks4" | "socks4a" | "socks5" | "echo" => {}
+                "http" | "https" | "socks4" | "socks4a" | "socks5" | "echo" | "h2" | "h3"
+                | "quic" => {}
                 "httponly" => {
                     output = output.with_unsupported(
                         "unsupported-role",
@@ -344,9 +345,7 @@ pub(crate) fn build_intermediates(
                     );
                     reject_listener = true;
                 }
-                "raw" | "tunnel" if local.fixed_target.is_some() => {}
-                "h2" | "h3" | "quic" => {}
-                "ws" | "wss" if local.fixed_target.is_some() => {}
+                "raw" | "tunnel" | "ws" | "wss" if local.fixed_target.is_some() => {}
                 "ws" | "wss" => {
                     output = output.with_unsupported(
                         "listener-fixed-target",
@@ -376,12 +375,11 @@ pub(crate) fn build_intermediates(
             .iter()
             .map(|protocol| {
                 match protocol.as_str() {
-                    "https" => "http",
+                    "https" | "redir" => "http",
                     "httponly" => "httponly",
                     "socks4a" => "socks4",
                     "ss" | "shadowsocks" => "shadowsocks",
                     "ssr" => "ssr",
-                    "redir" => "http",
                     "unix" => "socks5",
                     "echo" => "echo",
                     "raw" | "tunnel" => "raw",
@@ -766,10 +764,9 @@ pub(crate) fn build_intermediates(
                 hop_unsupported = true;
             }
             match hop.scheme.as_str() {
-                "ss" | "shadowsocks" | "ssr" => {}
-                "http" | "https" | "httponly" | "socks4" | "socks4a" | "socks5" | "trojan"
-                | "direct" | "h2" | "h3" | "quic" | "quic+http" | "http+quic" | "ws" | "wss"
-                | "raw" | "tunnel" => {}
+                "ss" | "shadowsocks" | "ssr" | "http" | "https" | "httponly" | "socks4"
+                | "socks4a" | "socks5" | "trojan" | "direct" | "h2" | "h3" | "quic"
+                | "quic+http" | "http+quic" | "ws" | "wss" | "raw" | "tunnel" | "unix" => {}
                 "ssh" if cfg!(feature = "ssh") => {}
                 "ssh" => {
                     output = output.with_unsupported(
@@ -781,7 +778,6 @@ pub(crate) fn build_intermediates(
                     );
                     hop_unsupported = true;
                 }
-                "unix" => {}
                 "redir" => {
                     output = output.with_unsupported(
                         "redir-upstream",

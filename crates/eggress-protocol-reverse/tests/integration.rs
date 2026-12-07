@@ -285,11 +285,10 @@ async fn test_client_server_roundtrip() {
         let mut buf = [0u8; 1024];
         loop {
             match stream.read(&mut buf).await {
-                Ok(0) => break,
+                Ok(0) | Err(_) => break,
                 Ok(n) => {
                     stream.write_all(&buf[..n]).await.unwrap();
                 }
-                Err(_) => break,
             }
         }
     });
@@ -786,6 +785,17 @@ async fn test_drain_records_metric() {
 
 #[tokio::test]
 async fn test_client_target_connect_failure_records_error() {
+    // Custom resolver that points at an unreachable port (1) so the connect fails
+    struct BadResolver;
+    impl TargetResolver for BadResolver {
+        fn resolve(&self) -> TargetResolution {
+            TargetResolution::Connect {
+                host: "127.0.0.1".to_string(),
+                port: 1,
+            }
+        }
+    }
+
     use eggress_protocol_reverse::client::{TargetResolution, TargetResolver};
     use eggress_protocol_reverse::metrics::ReverseMetrics;
 
@@ -805,17 +815,6 @@ async fn test_client_target_connect_failure_records_error() {
     });
 
     sleep(Duration::from_millis(50)).await;
-
-    // Custom resolver that points at an unreachable port (1) so the connect fails
-    struct BadResolver;
-    impl TargetResolver for BadResolver {
-        fn resolve(&self) -> TargetResolution {
-            TargetResolution::Connect {
-                host: "127.0.0.1".to_string(),
-                port: 1,
-            }
-        }
-    }
 
     let client_config = ReverseClientConfig {
         server_addr: control_addr,
@@ -857,6 +856,15 @@ async fn test_client_target_connect_failure_records_error() {
 
 #[tokio::test]
 async fn test_client_route_rejection_records_error() {
+    struct RejectResolver;
+    impl TargetResolver for RejectResolver {
+        fn resolve(&self) -> TargetResolution {
+            TargetResolution::Reject {
+                reason: "policy: blocked".to_string(),
+            }
+        }
+    }
+
     use eggress_protocol_reverse::client::{TargetResolution, TargetResolver};
     use eggress_protocol_reverse::metrics::ReverseMetrics;
 
@@ -876,15 +884,6 @@ async fn test_client_route_rejection_records_error() {
     });
 
     sleep(Duration::from_millis(50)).await;
-
-    struct RejectResolver;
-    impl TargetResolver for RejectResolver {
-        fn resolve(&self) -> TargetResolution {
-            TargetResolution::Reject {
-                reason: "policy: blocked".to_string(),
-            }
-        }
-    }
 
     let client_config = ReverseClientConfig {
         server_addr: control_addr,

@@ -324,7 +324,6 @@ proptest! {
     #[test]
     fn protocol_matching(proto in 0u8..=5u8) {
         let protocol = match proto {
-            0 => ProtocolId::Http,
             1 => ProtocolId::Socks4,
             2 => ProtocolId::Socks5,
             _ => ProtocolId::Http,

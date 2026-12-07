@@ -184,7 +184,7 @@ fn drain_reader(
     let mut buf = [0u8; 8192];
     loop {
         match reader.read(&mut buf) {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => {
                 let chunk = String::from_utf8_lossy(&buf[..n]);
                 for line in chunk.lines() {
@@ -198,7 +198,6 @@ fn drain_reader(
                     }
                 }
             }
-            Err(_) => break,
         }
     }
 }

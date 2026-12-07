@@ -81,23 +81,22 @@ impl HttpError {
     /// Returns the appropriate HTTP status code for this error.
     pub fn status_code(&self) -> u16 {
         match self {
-            HttpError::MalformedRequest(_) => 400,
+            HttpError::MalformedRequest(_)
+            | HttpError::InvalidContentLength
+            | HttpError::ConflictingContentLength
+            | HttpError::TransferEncodingWithContentLength
+            | HttpError::UnsupportedTransferEncoding(_)
+            | HttpError::ChunkedNotFinal
+            | HttpError::InvalidCredentials => 400,
             HttpError::AuthRequired => 407,
             HttpError::AuthFailed => 403,
-            HttpError::ConnectionRefused => 502,
-            HttpError::BadGateway => 502,
+            HttpError::ConnectionRefused
+            | HttpError::BadGateway
+            | HttpError::TooManyInformationalResponses => 502,
             HttpError::GatewayTimeout => 504,
-            HttpError::HeaderTooLarge => 431,
-            HttpError::TooManyHeaders => 431,
-            HttpError::InvalidContentLength => 400,
-            HttpError::ConflictingContentLength => 400,
-            HttpError::TransferEncodingWithContentLength => 400,
-            HttpError::UnsupportedTransferEncoding(_) => 400,
-            HttpError::ChunkedNotFinal => 400,
-            HttpError::InvalidCredentials => 400,
+            HttpError::HeaderTooLarge | HttpError::TooManyHeaders => 431,
             HttpError::ExpectationFailed => 417,
             HttpError::UpgradeUnsupported => 501,
-            HttpError::TooManyInformationalResponses => 502,
             _ => 500,
         }
     }

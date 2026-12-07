@@ -175,13 +175,12 @@ async fn reverse_payload_byte_equality_eggress_loopback() {
                 let mut buf = vec![0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => return,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 return;
                             }
                         }
-                        Err(_) => return,
                     }
                 }
             });
@@ -354,13 +353,12 @@ async fn reverse_compat_pproxy_socks5_server_mode_negotiates_and_relays() {
             let mut buf = vec![0u8; 4096];
             loop {
                 match s.read(&mut buf).await {
-                    Ok(0) => return,
+                    Ok(0) | Err(_) => return,
                     Ok(n) => {
                         if s.write_all(&buf[..n]).await.is_err() {
                             return;
                         }
                     }
-                    Err(_) => return,
                 }
             }
         }

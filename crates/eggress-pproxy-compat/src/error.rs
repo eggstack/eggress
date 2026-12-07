@@ -48,8 +48,7 @@ impl CompatError {
             Self::UnsupportedFeature { feature, .. } => {
                 crate::diagnostics::classify_unsupported_feature_code(feature)
             }
-            Self::InvalidUri { .. } => DiagnosticCode::InvalidUriSyntax,
-            Self::InvalidArgs { .. } => DiagnosticCode::InvalidUriSyntax,
+            Self::InvalidUri { .. } | Self::InvalidArgs { .. } => DiagnosticCode::InvalidUriSyntax,
             Self::ConfigValidation { .. } => DiagnosticCode::InvalidChainComposition,
             Self::MissingArgument(_) => DiagnosticCode::MissingTarget,
         }

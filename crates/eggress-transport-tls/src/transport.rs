@@ -46,6 +46,8 @@ mod tests {
 
     #[tokio::test]
     async fn round_trip_tls_handshake() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         init();
         let (cert_pem, key_pem) = crate::self_signed_cert();
 
@@ -69,11 +71,12 @@ mod tests {
         let addr = listener.local_addr().unwrap();
 
         let server_handle = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
             let (stream, _) = listener.accept().await.unwrap();
             let boxed: BoxStream = Box::new(stream);
             let mut tls_stream = tls_accept(boxed, server_config).await.unwrap();
             // Echo back: read and write
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let mut buf = [0u8; 1024];
             let n = tls_stream.read(&mut buf).await.unwrap();
             tls_stream.write_all(&buf[..n]).await.unwrap();
@@ -85,7 +88,6 @@ mod tests {
             .await
             .unwrap();
 
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         tls_stream.write_all(b"hello").await.unwrap();
         let mut buf = [0u8; 1024];
         let n = tls_stream.read(&mut buf).await.unwrap();
@@ -137,6 +139,8 @@ mod tests {
 
     #[tokio::test]
     async fn plaintext_to_tls_server_fails() {
+        use tokio::io::AsyncWriteExt;
+
         init();
         let (cert_pem, key_pem) = crate::self_signed_cert();
 
@@ -161,7 +165,6 @@ mod tests {
 
         let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
         // Send raw HTTP-like bytes (not a TLS ClientHello)
-        use tokio::io::AsyncWriteExt;
         let mut tcp = tcp;
         tcp.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
             .await

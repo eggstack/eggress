@@ -291,7 +291,6 @@ async fn socks5_method_negotiate(
     match selected {
         AUTH_NONE => Ok(()),
         AUTH_USERNAME_PASSWORD if auth.is_some() => Ok(()),
-        0xFF => Err(UdpUpstreamError::SocksMethodRejected),
         _ => Err(UdpUpstreamError::SocksMethodRejected),
     }
 }

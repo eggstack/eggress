@@ -237,6 +237,36 @@ pub(crate) fn intermediates_to_config_file(
 ) -> eggress_config::model::ConfigFile {
     use eggress_config::model;
 
+    fn convert_match(match_toml: &MatchToml) -> model::MatchExprConfig {
+        use eggress_config::model;
+        if !match_toml.any_of.is_empty() {
+            let any_of = match_toml.any_of.iter().map(convert_match).collect();
+            model::MatchExprConfig::Composite(model::CompositeMatcher {
+                all: None,
+                any_of: Some(any_of),
+                not: None,
+            })
+        } else {
+            model::MatchExprConfig::Leaf(Box::new(model::LeafMatcher {
+                host_exact: None,
+                host_suffix: None,
+                host_regex: match_toml.host_regex.clone(),
+                destination_port_regex: match_toml.destination_port_regex.clone(),
+                destination_port: None,
+                destination_port_range: None,
+                destination_port_set: None,
+                destination_cidr: None,
+                source_cidr: None,
+                source_port: None,
+                listener: None,
+                protocol: None,
+                identity: None,
+                transport: match_toml.transport.clone(),
+                reverse_listener: None,
+            }))
+        }
+    }
+
     let listeners = intermediates
         .listeners
         .iter()
@@ -348,36 +378,6 @@ pub(crate) fn intermediates_to_config_file(
             fallback: Some(group.fallback.clone()),
         })
         .collect();
-
-    fn convert_match(match_toml: &MatchToml) -> model::MatchExprConfig {
-        use eggress_config::model;
-        if !match_toml.any_of.is_empty() {
-            let any_of = match_toml.any_of.iter().map(convert_match).collect();
-            model::MatchExprConfig::Composite(model::CompositeMatcher {
-                all: None,
-                any_of: Some(any_of),
-                not: None,
-            })
-        } else {
-            model::MatchExprConfig::Leaf(Box::new(model::LeafMatcher {
-                host_exact: None,
-                host_suffix: None,
-                host_regex: match_toml.host_regex.clone(),
-                destination_port_regex: match_toml.destination_port_regex.clone(),
-                destination_port: None,
-                destination_port_range: None,
-                destination_port_set: None,
-                destination_cidr: None,
-                source_cidr: None,
-                source_port: None,
-                listener: None,
-                protocol: None,
-                identity: None,
-                transport: match_toml.transport.clone(),
-                reverse_listener: None,
-            }))
-        }
-    }
 
     let rules = intermediates
         .rules

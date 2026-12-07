@@ -96,7 +96,7 @@ impl<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> A
                     }
                     return Poll::Ready(Ok(()));
                 }
-                Poll::Ready(Some(Ok(Message::Close(_)))) => {
+                Poll::Ready(Some(Ok(Message::Close(_)))) | Poll::Ready(None) => {
                     return Poll::Ready(Ok(()));
                 }
                 Poll::Ready(Some(Ok(Message::Ping(payload)))) => {
@@ -109,21 +109,16 @@ impl<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> A
                     let _ = Pin::new(&mut self.write_half).start_send(Message::Pong(payload));
                     continue;
                 }
-                Poll::Ready(Some(Ok(Message::Pong(_)))) => {
+                Poll::Ready(Some(Ok(Message::Pong(_))))
+                | Poll::Ready(Some(Ok(Message::Frame(_)))) => {
                     continue;
                 }
                 Poll::Ready(Some(Ok(Message::Text(_)))) => {
                     tracing::warn!("received text frame on WebSocket tunnel, skipping");
                     continue;
                 }
-                Poll::Ready(Some(Ok(Message::Frame(_)))) => {
-                    continue;
-                }
                 Poll::Ready(Some(Err(e))) => {
                     return Poll::Ready(Err(std::io::Error::other(e)));
-                }
-                Poll::Ready(None) => {
-                    return Poll::Ready(Ok(()));
                 }
                 Poll::Pending => {
                     return Poll::Pending;
@@ -710,16 +705,10 @@ mod tests {
             .unwrap();
 
         let mut received = Vec::new();
-        loop {
-            match stream.next().await {
-                Some(Ok(Message::Binary(data))) => {
-                    received.extend_from_slice(&data);
-                    if received.len() >= 65536 {
-                        break;
-                    }
-                }
-                Some(Ok(Message::Close(_))) => break,
-                _ => break,
+        while let Some(Ok(Message::Binary(data))) = stream.next().await {
+            received.extend_from_slice(&data);
+            if received.len() >= 65536 {
+                break;
             }
         }
         assert_eq!(&received, &payload);

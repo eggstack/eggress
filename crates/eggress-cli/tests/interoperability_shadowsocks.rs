@@ -115,13 +115,12 @@ async fn start_tcp_echo() -> (std::net::SocketAddr, tokio::task::JoinHandle<()>)
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -864,9 +863,8 @@ upstream_group = "route-group"
     while std::time::Instant::now() < deadline {
         let mut chunk = [0u8; 4096];
         match tokio::time::timeout(Duration::from_millis(300), reader.read(&mut chunk)).await {
-            Ok(Ok(0)) => break,
+            Ok(Ok(0)) | Ok(Err(_)) => break,
             Ok(Ok(n)) => buf.extend_from_slice(&chunk[..n]),
-            Ok(Err(_)) => break,
             Err(_) => continue,
         }
     }
@@ -883,6 +881,8 @@ upstream_group = "route-group"
 #[tokio::test]
 #[ignore = "requires EGRESS_REQUIRE_SHADOWSOCKS_INTEROP=1"]
 async fn interop_shadowsocks_udp_inbound_large_packet() {
+    use rand::RngCore;
+
     require_shadowsocks_interop();
 
     let (udp_echo_addr, udp_jh) = start_udp_echo().await;
@@ -921,7 +921,6 @@ direct = true
 
     let target = std::net::SocketAddr::new("127.0.0.1".parse().unwrap(), udp_echo_addr.port());
     let mut salt = vec![0u8; cipher.salt_size()];
-    use rand::RngCore;
     rand::thread_rng().fill_bytes(&mut salt);
 
     let payload = vec![0xCDu8; 8 * 1024];

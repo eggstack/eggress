@@ -94,8 +94,7 @@ impl ProtocolId {
             S::Http3 => Ok(ProtocolId::Http3),
             S::Quic => Ok(ProtocolId::Quic),
             S::WebSocket => Ok(ProtocolId::WebSocket),
-            S::Raw => Ok(ProtocolId::Raw),
-            S::Unix => Ok(ProtocolId::Raw),
+            S::Raw | S::Unix => Ok(ProtocolId::Raw),
             S::Ssh => Err(ProtocolConversionError::UpstreamOnlyTransport),
         }
     }

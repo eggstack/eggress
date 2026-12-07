@@ -149,20 +149,15 @@ impl From<CompatError> for StructuredDiagnostic {
                     suggestion: suggestion.map(String::from),
                 }
             }
-            CompatError::InvalidUri { message } => StructuredDiagnostic {
-                code: DiagnosticCode::InvalidUriSyntax,
-                feature_id: None,
-                tier: None,
-                message,
-                suggestion: None,
-            },
-            CompatError::InvalidArgs { message } => StructuredDiagnostic {
-                code: DiagnosticCode::InvalidUriSyntax,
-                feature_id: None,
-                tier: None,
-                message,
-                suggestion: None,
-            },
+            CompatError::InvalidUri { message } | CompatError::InvalidArgs { message } => {
+                StructuredDiagnostic {
+                    code: DiagnosticCode::InvalidUriSyntax,
+                    feature_id: None,
+                    tier: None,
+                    message,
+                    suggestion: None,
+                }
+            }
             CompatError::ConfigValidation { message } => StructuredDiagnostic {
                 code: DiagnosticCode::InvalidChainComposition,
                 feature_id: None,

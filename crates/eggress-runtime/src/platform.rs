@@ -195,11 +195,10 @@ fn check_linux_original_dst_ipv6() -> CapabilityStatus {
 fn check_linux_netfilter_proc(path: &str) -> CapabilityStatus {
     match std::fs::read_to_string(path) {
         Ok(content) if !content.trim().is_empty() => CapabilityStatus::Available,
-        Ok(_) => CapabilityStatus::KernelUnsupported,
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
             CapabilityStatus::MissingPrivilege
         }
-        Err(_) => CapabilityStatus::KernelUnsupported,
+        Ok(_) | Err(_) => CapabilityStatus::KernelUnsupported,
     }
 }
 

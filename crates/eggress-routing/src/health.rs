@@ -75,7 +75,6 @@ fn encode_state(state: HealthState) -> u8 {
 
 fn decode_state(value: u8) -> HealthState {
     match value {
-        0 => HealthState::Unknown,
         1 => HealthState::Healthy,
         2 => HealthState::Suspect,
         3 => HealthState::Unhealthy,
@@ -189,21 +188,7 @@ impl HealthCell {
                     HealthState::Recovering
                 }
             }
-            HealthState::Healthy => {
-                if snap.consecutive_failures >= config.failures_to_unhealthy {
-                    HealthState::Unhealthy
-                } else {
-                    HealthState::Suspect
-                }
-            }
-            HealthState::Suspect => {
-                if snap.consecutive_failures >= config.failures_to_unhealthy {
-                    HealthState::Unhealthy
-                } else {
-                    HealthState::Suspect
-                }
-            }
-            HealthState::Unknown => {
+            HealthState::Healthy | HealthState::Suspect | HealthState::Unknown => {
                 if snap.consecutive_failures >= config.failures_to_unhealthy {
                     HealthState::Unhealthy
                 } else {

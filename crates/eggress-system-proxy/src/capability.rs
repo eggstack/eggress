@@ -84,14 +84,16 @@ impl fmt::Display for SystemProxyCapabilityReport {
 pub fn check_system_proxy_capability(cap: SystemProxyCapability) -> SystemProxyStatus {
     match cap {
         SystemProxyCapability::InspectEnvironment => check_env_inspection(),
-        SystemProxyCapability::InspectMacosNetworksetup => check_tool_available("networksetup"),
-        SystemProxyCapability::ApplyMacosNetworksetup => check_tool_available("networksetup"),
-        SystemProxyCapability::InspectWindowsInternetSettings => check_windows_internet_settings(),
-        SystemProxyCapability::ApplyWindowsInternetSettings => check_windows_internet_settings(),
-        SystemProxyCapability::InspectGnomeSettings => check_tool_available("gsettings"),
-        SystemProxyCapability::ApplyGnomeSettings => check_tool_available("gsettings"),
-        SystemProxyCapability::InspectKdeSettings => check_tool_available("kwriteconfig5"),
-        SystemProxyCapability::ApplyKdeSettings => check_tool_available("kwriteconfig5"),
+        SystemProxyCapability::InspectMacosNetworksetup
+        | SystemProxyCapability::ApplyMacosNetworksetup => check_tool_available("networksetup"),
+        SystemProxyCapability::InspectWindowsInternetSettings
+        | SystemProxyCapability::ApplyWindowsInternetSettings => check_windows_internet_settings(),
+        SystemProxyCapability::InspectGnomeSettings | SystemProxyCapability::ApplyGnomeSettings => {
+            check_tool_available("gsettings")
+        }
+        SystemProxyCapability::InspectKdeSettings | SystemProxyCapability::ApplyKdeSettings => {
+            check_tool_available("kwriteconfig5")
+        }
     }
 }
 
@@ -158,8 +160,7 @@ fn check_tool_available_unix(tool: &str) -> SystemProxyStatus {
 
     match Command::new("which").arg(tool).output() {
         Ok(output) if output.status.success() => SystemProxyStatus::Available,
-        Ok(_) => SystemProxyStatus::ToolMissing,
-        Err(_) => SystemProxyStatus::ToolMissing,
+        Ok(_) | Err(_) => SystemProxyStatus::ToolMissing,
     }
 }
 

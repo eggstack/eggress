@@ -49,9 +49,8 @@ fn start_echo_server() -> std::net::SocketAddr {
                 let mut buf = [0u8; 4096];
                 loop {
                     let n = match stream.read(&mut buf) {
-                        Ok(0) => return,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => n,
-                        Err(_) => return,
                     };
                     if stream.write_all(&buf[..n]).is_err() {
                         return;

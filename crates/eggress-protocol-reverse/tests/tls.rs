@@ -319,10 +319,8 @@ async fn reverse_mtls_rejects_client_without_cert() {
         // EOF (0 bytes) or error both prove rejection; a successful accept
         // byte would mean mTLS was not enforced.
         match read {
-            Ok(Ok(0)) => {}
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {}
             Ok(Ok(_)) => panic!("mTLS server accepted a client without a certificate"),
-            Ok(Err(_)) => {}
-            Err(_) => {}
         }
     }
 
@@ -373,10 +371,8 @@ async fn reverse_mtls_rejects_untrusted_client_ca() {
         let mut buf = [0u8; 1];
         let read = tokio::time::timeout(Duration::from_secs(3), s.read(&mut buf)).await;
         match read {
-            Ok(Ok(0)) => {}
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {}
             Ok(Ok(_)) => panic!("mTLS server accepted a client from an untrusted CA"),
-            Ok(Err(_)) => {}
-            Err(_) => {}
         }
     }
 

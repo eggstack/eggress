@@ -366,6 +366,8 @@ mod tests {
 
     #[tokio::test]
     async fn socks5_test_server_no_auth() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let server = Socks5UdpTestServer::start(Socks5TestServerConfig {
             mode: Socks5TestMode::NoAuth,
             relay_addr: None,
@@ -376,8 +378,6 @@ mod tests {
         let mut stream = tokio::net::TcpStream::connect(server.tcp_addr)
             .await
             .unwrap();
-
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         stream.write_all(&[0x05, 0x01, 0x00]).await.unwrap();
 
@@ -399,6 +399,8 @@ mod tests {
 
     #[tokio::test]
     async fn socks5_test_server_auth_failure() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let server = Socks5UdpTestServer::start(Socks5TestServerConfig {
             mode: Socks5TestMode::AuthFailure,
             relay_addr: None,
@@ -409,8 +411,6 @@ mod tests {
         let mut stream = tokio::net::TcpStream::connect(server.tcp_addr)
             .await
             .unwrap();
-
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         stream.write_all(&[0x05, 0x01, 0x02]).await.unwrap();
 

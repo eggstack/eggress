@@ -20,9 +20,14 @@ pub async fn send_tunnel_success(
                 .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 .await?;
         }
+        // These protocols have no success reply: the server starts relaying
+        // immediately (Shadowsocks and Trojan included).
         (TunnelProtocol::Http2, ReplyContext::Http2)
         | (TunnelProtocol::Http3, ReplyContext::Http3)
-        | (TunnelProtocol::WebSocket, ReplyContext::WebSocket) => {}
+        | (TunnelProtocol::WebSocket, ReplyContext::WebSocket)
+        | (TunnelProtocol::Shadowsocks, ReplyContext::Shadowsocks)
+        | (TunnelProtocol::Trojan, ReplyContext::Trojan)
+        | (TunnelProtocol::Raw, ReplyContext::Raw) => {}
         (TunnelProtocol::Socks4, ReplyContext::Socks4) => {
             eggress_protocol_socks::socks4::server::write_socks4_reply(
                 &mut pending.client,
@@ -40,13 +45,6 @@ pub async fn send_tunnel_success(
             )
             .await?;
         }
-        (TunnelProtocol::Shadowsocks, ReplyContext::Shadowsocks) => {
-            // Shadowsocks has no success reply - the server starts relaying immediately
-        }
-        (TunnelProtocol::Trojan, ReplyContext::Trojan) => {
-            // Trojan has no success reply - the server starts relaying immediately
-        }
-        (TunnelProtocol::Raw, ReplyContext::Raw) => {}
         _ => {
             return Err("mismatched protocol and reply context".into());
         }
@@ -66,7 +64,11 @@ pub async fn send_tunnel_failure(
         }
         (TunnelProtocol::Http2, ReplyContext::Http2)
         | (TunnelProtocol::Http3, ReplyContext::Http3)
-        | (TunnelProtocol::WebSocket, ReplyContext::WebSocket) => {
+        | (TunnelProtocol::WebSocket, ReplyContext::WebSocket)
+        | (TunnelProtocol::Shadowsocks, ReplyContext::Shadowsocks)
+        | (TunnelProtocol::Trojan, ReplyContext::Trojan)
+        | (TunnelProtocol::Raw, ReplyContext::Raw) => {
+            // These protocols have no failure reply - just close the connection
             pending.client.shutdown().await.ok();
         }
         (TunnelProtocol::Socks4, ReplyContext::Socks4) => {
@@ -86,17 +88,6 @@ pub async fn send_tunnel_failure(
                 &bind_addr,
             )
             .await?;
-        }
-        (TunnelProtocol::Shadowsocks, ReplyContext::Shadowsocks) => {
-            // Shadowsocks has no failure reply - just close the connection
-            pending.client.shutdown().await.ok();
-        }
-        (TunnelProtocol::Trojan, ReplyContext::Trojan) => {
-            // Trojan has no failure reply - just close the connection
-            pending.client.shutdown().await.ok();
-        }
-        (TunnelProtocol::Raw, ReplyContext::Raw) => {
-            pending.client.shutdown().await.ok();
         }
         _ => {
             return Err("mismatched protocol and reply context".into());

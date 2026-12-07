@@ -44,13 +44,12 @@ async fn start_tcp_echo() -> std::net::SocketAddr {
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -258,9 +257,8 @@ upstream_group = "tcp-upstream"
 
     // Connection should fail - either timeout, error, or zero bytes
     match result {
-        Ok(Ok(0)) => {}  // zero bytes = connection closed
-        Ok(Err(_)) => {} // read error
-        Err(_) => {}     // timeout = connection hung
+        // Zero bytes (closed), read error, or timeout all mean the connection failed.
+        Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {}
         Ok(Ok(_)) => {
             // If we got data back, the wrong password somehow worked - fail
             panic!("expected connection failure with wrong password, but got data back");
@@ -823,9 +821,8 @@ enabled = true
             let mut buf = [0u8; 8192];
             loop {
                 match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-                    Ok(0) => break,
+                    Ok(0) | Err(_) => break,
                     Ok(n) => resp.extend_from_slice(&buf[..n]),
-                    Err(_) => break,
                 }
             }
         })

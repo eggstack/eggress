@@ -187,9 +187,10 @@ fn restore_with_runner(rollback: &RollbackState, runner: &dyn CommandRunner) -> 
 impl RollbackState {
     /// Save rollback state to a JSON file.
     pub fn save(&self, path: &PathBuf) -> Result<(), String> {
+        use std::io::Write;
+
         let json = serde_json::to_string_pretty(self)
             .map_err(|e| format!("failed to serialize rollback state: {e}"))?;
-        use std::io::Write;
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]

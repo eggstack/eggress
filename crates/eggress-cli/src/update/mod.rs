@@ -657,10 +657,6 @@ mod tests {
     /// selected.
     #[test]
     fn path_tools_are_not_trusted() {
-        let root = std::env::temp_dir().join(format!("eggress-update-path-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-
         // `PATH` is process-global; restore it even if an assertion panics.
         struct PathGuard(Option<std::ffi::OsString>);
         impl Drop for PathGuard {
@@ -671,6 +667,10 @@ mod tests {
                 }
             }
         }
+
+        let root = std::env::temp_dir().join(format!("eggress-update-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
 
         write_script(
             &root.join("sha256sum"),

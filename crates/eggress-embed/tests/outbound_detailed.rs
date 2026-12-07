@@ -39,7 +39,7 @@ async fn spawn_http_status_proxy(status: u16, reason: &'static str) -> std::net:
                 let mut head = Vec::new();
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => return,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => {
                             head.extend_from_slice(&buf[..n]);
                             if head.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -49,7 +49,6 @@ async fn spawn_http_status_proxy(status: u16, reason: &'static str) -> std::net:
                                 return;
                             }
                         }
-                        Err(_) => return,
                     }
                 }
                 let response = format!(
@@ -268,7 +267,7 @@ async fn spawn_socks5_then_http407_proxy() -> std::net::SocketAddr {
                 let mut head = Vec::new();
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => return,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => {
                             head.extend_from_slice(&buf[..n]);
                             if head.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -278,7 +277,6 @@ async fn spawn_socks5_then_http407_proxy() -> std::net::SocketAddr {
                                 return;
                             }
                         }
-                        Err(_) => return,
                     }
                 }
                 let _ = stream
@@ -713,6 +711,8 @@ async fn connector_usable_after_failure() {
 #[cfg(feature = "pproxy-compat")]
 #[tokio::test]
 async fn failure_then_valid_request_leaves_connector_usable() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     let echo = spawn_echo_server().await;
     let connector = OutboundConnector::from_pproxy_uri("direct://").expect("direct connector");
     let closed = closed_loopback_port().await;
@@ -728,7 +728,6 @@ async fn failure_then_valid_request_leaves_connector_usable() {
         .await
         .expect("connector must remain usable after failure");
     assert_eq!(info.hop_count, 0);
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     stream.write_all(b"ping").await.expect("write");
     let mut buf = [0u8; 4];
     stream.read_exact(&mut buf).await.expect("read");

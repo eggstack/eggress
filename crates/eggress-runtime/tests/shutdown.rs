@@ -630,11 +630,8 @@ protocols = ["http"]
                 "if connect succeeds during shutdown, readiness must be false"
             );
         }
-        Ok(Err(_)) => {
+        Ok(Err(_)) | Err(_) => {
             // Connection refused — expected during shutdown
-        }
-        Err(_) => {
-            // Timeout — listener is no longer accepting
         }
     }
 

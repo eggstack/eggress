@@ -114,8 +114,8 @@ fn config_error_message(error: eggress_config::ConfigError) -> String {
         eggress_config::ConfigError::UnsupportedVersion(version) => {
             format!("unsupported config version: {version}")
         }
-        eggress_config::ConfigError::Validation { message, .. } => message,
-        eggress_config::ConfigError::Io(message) => message,
+        eggress_config::ConfigError::Validation { message, .. }
+        | eggress_config::ConfigError::Io(message) => message,
     }
 }
 

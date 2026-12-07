@@ -250,18 +250,12 @@ direct = true
                 if j == 0 {
                     // Non-blocking check for server response
                     let mut resp_buf = [0u8; 2];
-                    match tokio::time::timeout(Duration::from_millis(100), async {
+                    // Non-blocking probe: whether or not a response arrived yet,
+                    // continue sending the remaining bytes.
+                    let _ = tokio::time::timeout(Duration::from_millis(100), async {
                         stream.read_exact(&mut resp_buf).await
                     })
-                    .await
-                    {
-                        Ok(Ok(_)) => {
-                            // Got response, continue sending remaining bytes
-                        }
-                        _ => {
-                            // No response yet, continue
-                        }
-                    }
+                    .await;
                 }
             }
 

@@ -209,6 +209,34 @@ fn build_chain_executor_inner(
     #[cfg(not(feature = "extended"))] _shadowsocks_metrics: Option<()>,
     #[cfg(feature = "ssh")] ssh_sessions: Option<Arc<eggress_transport_ssh::SshSessionCache>>,
 ) -> ChainExecutor {
+    fn build_alpn_config(
+        alpn: Option<Vec<Vec<u8>>>,
+    ) -> Result<Arc<rustls::ClientConfig>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut builder = eggress_transport_tls::TlsClientConfigBuilder::new();
+        builder = builder.with_system_roots()?;
+        if let Some(protocols) = alpn {
+            builder = builder.with_alpn(protocols);
+        }
+        Ok(builder.build()?)
+    }
+    #[cfg(feature = "insecure-tls")]
+    fn build_insecure_alpn_config(
+        alpn: Option<Vec<Vec<u8>>>,
+    ) -> Result<Arc<rustls::ClientConfig>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut builder = eggress_transport_tls::TlsClientConfigBuilder::new();
+        builder = builder.with_system_roots()?;
+        builder = builder.with_insecure();
+        if let Some(protocols) = alpn {
+            builder = builder.with_alpn(protocols);
+        }
+        Ok(builder.build()?)
+    }
+    #[cfg(not(feature = "insecure-tls"))]
+    fn build_insecure_alpn_config(
+        _alpn: Option<Vec<Vec<u8>>>,
+    ) -> Result<Arc<rustls::ClientConfig>, Box<dyn std::error::Error + Send + Sync>> {
+        Err("insecure TLS requires the insecure-tls feature".into())
+    }
     // Build shared TLS client config for upstream hops
     let shared_tls_config = match tls_override {
         Some(config) => Some(config.clone()),
@@ -325,34 +353,6 @@ fn build_chain_executor_inner(
         };
     #[cfg(not(feature = "insecure-tls"))]
     let insecure_wrapper_h2: Option<Arc<rustls::ClientConfig>> = None;
-    fn build_alpn_config(
-        alpn: Option<Vec<Vec<u8>>>,
-    ) -> Result<Arc<rustls::ClientConfig>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut builder = eggress_transport_tls::TlsClientConfigBuilder::new();
-        builder = builder.with_system_roots()?;
-        if let Some(protocols) = alpn {
-            builder = builder.with_alpn(protocols);
-        }
-        Ok(builder.build()?)
-    }
-    #[cfg(feature = "insecure-tls")]
-    fn build_insecure_alpn_config(
-        alpn: Option<Vec<Vec<u8>>>,
-    ) -> Result<Arc<rustls::ClientConfig>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut builder = eggress_transport_tls::TlsClientConfigBuilder::new();
-        builder = builder.with_system_roots()?;
-        builder = builder.with_insecure();
-        if let Some(protocols) = alpn {
-            builder = builder.with_alpn(protocols);
-        }
-        Ok(builder.build()?)
-    }
-    #[cfg(not(feature = "insecure-tls"))]
-    fn build_insecure_alpn_config(
-        _alpn: Option<Vec<Vec<u8>>>,
-    ) -> Result<Arc<rustls::ClientConfig>, Box<dyn std::error::Error + Send + Sync>> {
-        Err("insecure TLS requires the insecure-tls feature".into())
-    }
     // Whether the caller supplied `tls_override`. Used to fail closed when
     // a per-hop `insecure=true` request would otherwise substitute an
     // Eggress-built insecure config (which discards the caller's trust

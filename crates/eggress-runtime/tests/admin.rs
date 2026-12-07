@@ -25,9 +25,8 @@ async fn http_get(addr: &str, path: &str) -> (u16, String) {
     loop {
         let mut buf = [0u8; 4096];
         match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => response.extend_from_slice(&buf[..n]),
-            Err(_) => break,
         }
     }
     let response = String::from_utf8_lossy(&response);
@@ -56,9 +55,8 @@ async fn http_post(addr: &str, path: &str, body: &str) -> (u16, String) {
     loop {
         let mut buf = [0u8; 4096];
         match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => response.extend_from_slice(&buf[..n]),
-            Err(_) => break,
         }
     }
     let response = String::from_utf8_lossy(&response);
@@ -247,6 +245,13 @@ async fn metrics_endpoint_returns_prometheus() {
 #[cfg(unix)]
 #[tokio::test]
 async fn admin_routes_reflect_reload() {
+    struct AutoShutdown(tokio_util::sync::CancellationToken);
+    impl Drop for AutoShutdown {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+
     use std::io::Write as _;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -293,12 +298,6 @@ enabled = true
 
     let mut sup = eggress_runtime::ServiceSupervisor::start(&path).unwrap();
     let token = sup.shutdown_token();
-    struct AutoShutdown(tokio_util::sync::CancellationToken);
-    impl Drop for AutoShutdown {
-        fn drop(&mut self) {
-            self.0.cancel();
-        }
-    }
     let _shutdown = AutoShutdown(token.clone());
     let state = sup.state().clone();
     let jh = tokio::task::spawn_blocking(move || sup.run());
@@ -358,6 +357,13 @@ enabled = true
 #[cfg(unix)]
 #[tokio::test]
 async fn admin_route_explain_reflects_reload() {
+    struct AutoShutdown(tokio_util::sync::CancellationToken);
+    impl Drop for AutoShutdown {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+
     use std::io::Write as _;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -404,12 +410,6 @@ enabled = true
 
     let mut sup = eggress_runtime::ServiceSupervisor::start(&path).unwrap();
     let token = sup.shutdown_token();
-    struct AutoShutdown(tokio_util::sync::CancellationToken);
-    impl Drop for AutoShutdown {
-        fn drop(&mut self) {
-            self.0.cancel();
-        }
-    }
     let _shutdown = AutoShutdown(token.clone());
     let state = sup.state().clone();
     let jh = tokio::task::spawn_blocking(move || sup.run());
@@ -470,6 +470,13 @@ enabled = true
 
 #[tokio::test]
 async fn route_explain_source_field_changes_decision() {
+    struct AutoShutdown(tokio_util::sync::CancellationToken);
+    impl Drop for AutoShutdown {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+
     use std::io::Write as _;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -504,12 +511,6 @@ enabled = true
     let _supervisor_guard = supervisor_test_guard().await;
     let mut sup = eggress_runtime::ServiceSupervisor::start(&path).unwrap();
     let token = sup.shutdown_token();
-    struct AutoShutdown(tokio_util::sync::CancellationToken);
-    impl Drop for AutoShutdown {
-        fn drop(&mut self) {
-            self.0.cancel();
-        }
-    }
     let _shutdown = AutoShutdown(token.clone());
     let state = sup.state().clone();
     let jh = tokio::task::spawn_blocking(move || sup.run());
@@ -561,6 +562,13 @@ enabled = true
 
 #[tokio::test]
 async fn route_explain_identity_field_changes_decision() {
+    struct AutoShutdown(tokio_util::sync::CancellationToken);
+    impl Drop for AutoShutdown {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+
     use std::io::Write as _;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -595,12 +603,6 @@ enabled = true
     let _supervisor_guard = supervisor_test_guard().await;
     let mut sup = eggress_runtime::ServiceSupervisor::start(&path).unwrap();
     let token = sup.shutdown_token();
-    struct AutoShutdown(tokio_util::sync::CancellationToken);
-    impl Drop for AutoShutdown {
-        fn drop(&mut self) {
-            self.0.cancel();
-        }
-    }
     let _shutdown = AutoShutdown(token.clone());
     let state = sup.state().clone();
     let jh = tokio::task::spawn_blocking(move || sup.run());
@@ -640,6 +642,13 @@ enabled = true
 
 #[tokio::test]
 async fn route_explain_invalid_source_returns_400() {
+    struct AutoShutdown(tokio_util::sync::CancellationToken);
+    impl Drop for AutoShutdown {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+
     use std::io::Write as _;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -664,12 +673,6 @@ enabled = true
     let _supervisor_guard = supervisor_test_guard().await;
     let mut sup = eggress_runtime::ServiceSupervisor::start(&path).unwrap();
     let token = sup.shutdown_token();
-    struct AutoShutdown(tokio_util::sync::CancellationToken);
-    impl Drop for AutoShutdown {
-        fn drop(&mut self) {
-            self.0.cancel();
-        }
-    }
     let _shutdown = AutoShutdown(token.clone());
     let state = sup.state().clone();
     let jh = tokio::task::spawn_blocking(move || sup.run());
@@ -866,9 +869,8 @@ async fn http_raw(addr: &str, request: &str) -> (u16, String) {
     loop {
         let mut buf = [0u8; 4096];
         match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => response.extend_from_slice(&buf[..n]),
-            Err(_) => break,
         }
     }
     let response = String::from_utf8_lossy(&response);
@@ -884,6 +886,13 @@ async fn http_raw(addr: &str, request: &str) -> (u16, String) {
 
 #[tokio::test]
 async fn admin_host_origin_and_content_type_policy_from_config() {
+    struct AutoShutdown(tokio_util::sync::CancellationToken);
+    impl Drop for AutoShutdown {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+
     use std::io::Write as _;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
@@ -914,12 +923,6 @@ allowed_hosts = ["admin.example"]
 
     let mut sup = eggress_runtime::ServiceSupervisor::start(&path).unwrap();
     let token = sup.shutdown_token();
-    struct AutoShutdown(tokio_util::sync::CancellationToken);
-    impl Drop for AutoShutdown {
-        fn drop(&mut self) {
-            self.0.cancel();
-        }
-    }
     let _shutdown = AutoShutdown(token.clone());
     let state = sup.state().clone();
     let jh = tokio::task::spawn_blocking(move || sup.run());

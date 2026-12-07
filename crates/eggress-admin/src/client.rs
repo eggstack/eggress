@@ -148,6 +148,8 @@ pub async fn route_explain(
     listener: &str,
     protocol: &str,
 ) -> Result<eggress_routing::RouteExplanation, AdminClientError> {
+    const MAX_ADMIN_RESPONSE: usize = 1024 * 1024;
+
     let endpoint = parse_admin_url(admin_url).map_err(|reason| AdminClientError::InvalidUrl {
         url: admin_url.to_string(),
         reason,
@@ -200,7 +202,6 @@ pub async fn route_explain(
     // response on some platforms, surfacing as an empty reply.
 
     // Bound the response so a compromised server cannot OOM the CLI.
-    const MAX_ADMIN_RESPONSE: usize = 1024 * 1024;
     let mut response = Vec::new();
     loop {
         let mut buf = [0u8; 4096];

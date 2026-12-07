@@ -85,13 +85,12 @@ impl PproxyProcess {
             let mut tmp = [0u8; 4096];
             loop {
                 match std::io::Read::read(&mut reader, &mut tmp) {
-                    Ok(0) => break,
+                    Ok(0) | Err(_) => break,
                     Ok(n) => {
                         if let Ok(mut guard) = stderr_clone.lock() {
                             guard.extend_from_slice(&tmp[..n]);
                         }
                     }
-                    Err(_) => break,
                 }
             }
         });
@@ -101,13 +100,12 @@ impl PproxyProcess {
             let mut tmp = [0u8; 4096];
             loop {
                 match std::io::Read::read(&mut reader, &mut tmp) {
-                    Ok(0) => break,
+                    Ok(0) | Err(_) => break,
                     Ok(n) => {
                         if let Ok(mut guard) = stdout_clone.lock() {
                             guard.extend_from_slice(&tmp[..n]);
                         }
                     }
-                    Err(_) => break,
                 }
             }
         });

@@ -1046,14 +1046,6 @@ mod tests {
     async fn test_credentials_passed_to_handler() {
         use std::sync::Arc;
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        let server_jh = tokio::spawn(async move {
-            let (_stream, _) = listener.accept().await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        });
-
         struct CapturingHandler {
             protocol: ProtocolSpec,
             captured_creds: Arc<std::sync::Mutex<Option<CredentialSpec>>>,
@@ -1079,6 +1071,14 @@ mod tests {
                 })
             }
         }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server_jh = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
 
         let captured_creds = Arc::new(std::sync::Mutex::new(None));
         let handler: Box<dyn HopHandler> = Box::new(CapturingHandler {
@@ -1314,22 +1314,6 @@ mod tests {
     async fn test_socks5_to_socks5_chain() {
         use std::sync::Arc;
 
-        let listener1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr1 = listener1.local_addr().unwrap();
-
-        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr2 = listener2.local_addr().unwrap();
-
-        let server_jh1 = tokio::spawn(async move {
-            let (_stream, _) = listener1.accept().await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        });
-
-        let server_jh2 = tokio::spawn(async move {
-            let (_stream, _) = listener2.accept().await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        });
-
         struct MultiTargetRecorder {
             protocol: ProtocolSpec,
             targets: Arc<std::sync::Mutex<Vec<TargetAddr>>>,
@@ -1355,6 +1339,22 @@ mod tests {
                 })
             }
         }
+
+        let listener1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr1 = listener1.local_addr().unwrap();
+
+        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+
+        let server_jh1 = tokio::spawn(async move {
+            let (_stream, _) = listener1.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
+
+        let server_jh2 = tokio::spawn(async move {
+            let (_stream, _) = listener2.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
 
         let targets = Arc::new(std::sync::Mutex::new(Vec::new()));
         let handler: Box<dyn HopHandler> = Box::new(MultiTargetRecorder {
@@ -1392,22 +1392,6 @@ mod tests {
     async fn test_http_to_http_chain() {
         use std::sync::Arc;
 
-        let listener1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr1 = listener1.local_addr().unwrap();
-
-        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr2 = listener2.local_addr().unwrap();
-
-        let server_jh1 = tokio::spawn(async move {
-            let (_stream, _) = listener1.accept().await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        });
-
-        let server_jh2 = tokio::spawn(async move {
-            let (_stream, _) = listener2.accept().await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        });
-
         // Handler that records all targets it receives
         struct MultiTargetRecorder {
             protocol: ProtocolSpec,
@@ -1434,6 +1418,22 @@ mod tests {
                 })
             }
         }
+
+        let listener1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr1 = listener1.local_addr().unwrap();
+
+        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+
+        let server_jh1 = tokio::spawn(async move {
+            let (_stream, _) = listener1.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
+
+        let server_jh2 = tokio::spawn(async move {
+            let (_stream, _) = listener2.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
 
         let targets = Arc::new(std::sync::Mutex::new(Vec::new()));
         let handler: Box<dyn HopHandler> = Box::new(MultiTargetRecorder {

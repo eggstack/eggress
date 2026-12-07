@@ -83,6 +83,7 @@ pub async fn trojan_accept(
     mut stream: BoxStream,
     password: &str,
 ) -> Result<(BoxStream, TrojanAcceptResult), TrojanError> {
+    use subtle::ConstantTimeEq;
     use tokio::io::AsyncReadExt;
 
     let expected_hash = password_hash(password);
@@ -97,7 +98,6 @@ pub async fn trojan_accept(
     let received_hash =
         std::str::from_utf8(&hash_buf[..56]).map_err(|_| TrojanError::AuthFailed)?;
 
-    use subtle::ConstantTimeEq;
     let hash_matches: bool = received_hash
         .as_bytes()
         .ct_eq(expected_hash.as_bytes())
@@ -584,10 +584,7 @@ mod tests {
         .await;
 
         match result {
-            Ok(Ok(0)) => {}
-            Ok(Ok(_)) => {}
-            Ok(Err(_)) => {}
-            Err(_) => {}
+            Ok(Ok(_)) | Ok(Err(_)) | Err(_) => {}
         }
 
         server_jh.await.unwrap();

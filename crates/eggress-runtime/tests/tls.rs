@@ -48,6 +48,9 @@ fn get_addrs(state: &eggress_runtime::RuntimeState) -> Vec<std::net::SocketAddr>
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tls_listener_accepts_https_connection() {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
     install_crypto();
     let (cert_pem, key_pem) = self_signed_cert();
 
@@ -104,7 +107,6 @@ key = "{}"
     let mut tls_stream = tls_result.unwrap();
 
     // Send a plain HTTP request over TLS
-    use tokio::io::AsyncWriteExt;
     tls_stream
         .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
         .await
@@ -112,7 +114,6 @@ key = "{}"
     tls_stream.flush().await.unwrap();
 
     // Read response (any outcome proves TLS worked)
-    use tokio::io::AsyncReadExt;
     let mut buf = [0u8; 1024];
     let _ = tokio::time::timeout(Duration::from_secs(3), async {
         let _ = tls_stream.read(&mut buf).await;
@@ -125,6 +126,9 @@ key = "{}"
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plaintext_to_tls_listener_fails() {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
     install_crypto();
     let (cert_pem, key_pem) = self_signed_cert();
 
@@ -163,23 +167,16 @@ key = "{}"
 
     // Send plaintext to a TLS listener - should fail
     let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
-    use tokio::io::AsyncWriteExt;
     tcp.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
         .await
         .unwrap();
 
-    use tokio::io::AsyncReadExt;
     let mut buf = [0u8; 1];
     let result =
         tokio::time::timeout(Duration::from_secs(3), async { tcp.read(&mut buf).await }).await;
 
     // Should get an error or EOF
-    match result {
-        Ok(Ok(0)) => {}
-        Ok(Ok(_)) => {}
-        Ok(Err(_)) => {}
-        Err(_) => {}
-    }
+    let _ = result;
 
     token.cancel();
     jh.await.ok();
@@ -187,6 +184,9 @@ key = "{}"
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mixed_tls_and_plaintext_listeners() {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
     install_crypto();
     let (cert_pem, key_pem) = self_signed_cert();
 
@@ -233,12 +233,10 @@ key = "{}"
     let mut tcp = tokio::net::TcpStream::connect(plaintext_addr)
         .await
         .unwrap();
-    use tokio::io::AsyncWriteExt;
     tcp.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
         .await
         .unwrap();
 
-    use tokio::io::AsyncReadExt;
     let mut buf = [0u8; 1024];
     let _ = tokio::time::timeout(Duration::from_secs(3), async {
         let _ = tcp.read(&mut buf).await;

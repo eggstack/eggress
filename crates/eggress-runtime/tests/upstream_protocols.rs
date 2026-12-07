@@ -44,13 +44,12 @@ async fn start_tcp_echo() -> std::net::SocketAddr {
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -255,14 +254,13 @@ async fn start_http_connect_proxy() -> std::net::SocketAddr {
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => return,
+                        Ok(0) | Err(_) => return,
                         Ok(n) => {
                             request.extend_from_slice(&buf[..n]);
                             if request.windows(4).any(|w| w == b"\r\n\r\n") {
                                 break;
                             }
                         }
-                        Err(_) => return,
                     }
                 }
 
@@ -1595,14 +1593,13 @@ async fn h2_connect_relay_to_http(
                     let mut temp = [0u8; 4096];
                     loop {
                         match http_stream.read(&mut temp).await {
-                            Ok(0) => return,
+                            Ok(0) | Err(_) => return,
                             Ok(n) => {
                                 response_buf.extend_from_slice(&temp[..n]);
                                 if response_buf.windows(4).any(|w| w == b"\r\n\r\n") {
                                     break;
                                 }
                             }
-                            Err(_) => return,
                         }
                     }
                     let resp_str = String::from_utf8_lossy(&response_buf);
@@ -1611,15 +1608,9 @@ async fn h2_connect_relay_to_http(
                     }
                     let (mut http_read, mut http_write) = http_stream.into_split();
                     let h2_to_http = async move {
-                        loop {
-                            match recv_stream.data().await {
-                                Some(Ok(data)) => {
-                                    if http_write.write_all(&data).await.is_err() {
-                                        break;
-                                    }
-                                }
-                                Some(Err(_)) => break,
-                                None => break,
+                        while let Some(Ok(data)) = recv_stream.data().await {
+                            if http_write.write_all(&data).await.is_err() {
+                                break;
                             }
                         }
                         let _ = http_write.shutdown().await;

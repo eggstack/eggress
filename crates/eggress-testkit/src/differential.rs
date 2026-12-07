@@ -441,10 +441,9 @@ pub async fn read_with_timeout(
             break;
         }
         match tokio::time::timeout(remaining, reader.read(&mut tmp)).await {
-            Ok(Ok(0)) => break, // EOF
+            // EOF, read error, or timeout.
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
             Ok(Ok(n)) => buf.extend_from_slice(&tmp[..n]),
-            Ok(Err(_)) => break,
-            Err(_) => break, // timeout
         }
     }
     buf

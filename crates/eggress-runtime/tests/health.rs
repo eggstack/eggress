@@ -23,9 +23,8 @@ async fn http_get(addr: &str, path: &str) -> (u16, String) {
     loop {
         let mut buf = [0u8; 4096];
         match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => response.extend_from_slice(&buf[..n]),
-            Err(_) => break,
         }
     }
     let response = String::from_utf8_lossy(&response);

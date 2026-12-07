@@ -437,6 +437,8 @@ mod tests {
 
     #[tokio::test]
     async fn insecure_connects_to_self_signed_server() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         init();
         let (cert_pem, key_pem) = crate::self_signed_cert();
 
@@ -457,10 +459,11 @@ mod tests {
         let addr = listener.local_addr().unwrap();
 
         let server_handle = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
             let (stream, _) = listener.accept().await.unwrap();
             let boxed: eggress_core::BoxStream = Box::new(stream);
             let mut tls_stream = crate::tls_accept(boxed, server_config).await.unwrap();
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let mut buf = [0u8; 1024];
             let n = tls_stream.read(&mut buf).await.unwrap();
             tls_stream.write_all(&buf[..n]).await.unwrap();
@@ -472,7 +475,6 @@ mod tests {
             .await
             .unwrap();
 
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         tls_stream.write_all(b"hello").await.unwrap();
         let mut buf = [0u8; 1024];
         let n = tls_stream.read(&mut buf).await.unwrap();

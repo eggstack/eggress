@@ -62,7 +62,7 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
             }
 
             let udp = match (l.udp_enabled, l.udp.as_ref()) {
-                (None, None) => None,
+                (None, None) | (Some(false), None) => None,
                 (None, Some(udp_cfg)) => {
                     Some(compile_listener_udp_config(udp_cfg, &protocols, &path)?)
                 }
@@ -70,7 +70,6 @@ pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfi
                 (Some(true), Some(udp_cfg)) => {
                     Some(compile_listener_udp_config(udp_cfg, &protocols, &path)?)
                 }
-                (Some(false), None) => None,
                 (Some(false), Some(udp_cfg)) => {
                     if udp_cfg.enabled.unwrap_or(true) {
                         return Err(ConfigError::validation(

@@ -429,8 +429,7 @@ pub fn compare_cli_flag(
     } else {
         let kind = match (oracle_parse_result, candidate_parse_result) {
             (Ok(_), Err(_)) | (Err(_), Ok(_)) => MismatchKind::StructuralMismatch,
-            (Err(_), Err(_)) => MismatchKind::ExactMismatch,
-            (Ok(_), Ok(_)) => MismatchKind::ExactMismatch,
+            (Err(_), Err(_)) | (Ok(_), Ok(_)) => MismatchKind::ExactMismatch,
         };
         ComparisonResult::mismatched(
             &format!("cli_flag.{flag_name}"),

@@ -614,10 +614,11 @@ impl ServiceSupervisor {
                     .map(|u| u.max_datagram_size)
                     .unwrap_or(65535);
                 tasks.spawn(async move {
-                    let mut buf = vec![0u8; max_size];
                     const ECHO_DNS_TIMEOUT: Duration = Duration::from_secs(2);
                     const ECHO_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
                     const ECHO_RECV_TIMEOUT: Duration = Duration::from_secs(5);
+
+                    let mut buf = vec![0u8; max_size];
                     let target_socket = if let Some(target) = fixed_target {
                         let lookup = async {
                             match target.host {

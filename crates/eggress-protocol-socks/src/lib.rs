@@ -86,6 +86,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_full_socks4_roundtrip() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let (addr, jh) = eggress_testkit::start_echo_server().await;
         let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_listener.local_addr().unwrap();
@@ -122,7 +124,6 @@ mod tests {
         };
         let mut conn = socks4_connect(boxed, &target, None).await.unwrap();
 
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         conn.write_all(b"hello socks4").await.unwrap();
         conn.shutdown().await.unwrap();
 
@@ -136,6 +137,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_socks4_with_user_id() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let (addr, jh) = eggress_testkit::start_echo_server().await;
         let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_listener.local_addr().unwrap();
@@ -174,7 +177,6 @@ mod tests {
             .await
             .unwrap();
 
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         conn.write_all(b"hello user").await.unwrap();
         conn.shutdown().await.unwrap();
 
@@ -188,6 +190,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_socks4a_domain_target() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let (addr, jh) = eggress_testkit::start_echo_server().await;
         let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_listener.local_addr().unwrap();
@@ -223,7 +227,6 @@ mod tests {
         };
         let mut conn = socks4_connect(boxed, &target, None).await.unwrap();
 
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         conn.write_all(b"hello domain").await.unwrap();
         conn.shutdown().await.unwrap();
 
@@ -237,6 +240,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_invalid_version_rejection() {
+        use tokio::io::AsyncWriteExt;
+
         let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_listener.local_addr().unwrap();
 
@@ -251,7 +256,6 @@ mod tests {
         });
 
         let mut stream = tokio::net::TcpStream::connect(server_addr).await.unwrap();
-        use tokio::io::AsyncWriteExt;
         stream
             .write_all(&[0x05, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
             .await
@@ -262,6 +266,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_command_rejection_bind() {
+        use tokio::io::AsyncWriteExt;
+
         let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_listener.local_addr().unwrap();
 
@@ -276,7 +282,6 @@ mod tests {
         });
 
         let mut stream = tokio::net::TcpStream::connect(server_addr).await.unwrap();
-        use tokio::io::AsyncWriteExt;
         stream
             .write_all(&[0x04, 0x02, 0x00, 0x50, 127, 0, 0, 1, b'x', 0x00])
             .await
@@ -287,6 +292,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_user_id_too_long() {
+        use tokio::io::AsyncWriteExt;
+
         let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_listener.local_addr().unwrap();
 
@@ -298,7 +305,6 @@ mod tests {
         });
 
         let mut stream = tokio::net::TcpStream::connect(server_addr).await.unwrap();
-        use tokio::io::AsyncWriteExt;
         let mut payload = vec![0x04, 0x01, 0x00, 0x50, 127, 0, 0, 1];
         payload.extend(std::iter::repeat_n(b'A', 256));
         payload.push(0x00);
@@ -331,6 +337,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_socks4_fragmented_read() {
+        use tokio::io::AsyncReadExt;
+        use tokio::io::AsyncWriteExt;
+
         let (addr, jh) = eggress_testkit::start_echo_server().await;
         let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_listener.local_addr().unwrap();
@@ -360,7 +369,6 @@ mod tests {
 
         // Send SOCKS4 request in fragments.
         let mut stream = tokio::net::TcpStream::connect(server_addr).await.unwrap();
-        use tokio::io::AsyncWriteExt;
         stream.write_all(&[0x04]).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         stream.write_all(&[0x01]).await.unwrap();
@@ -377,7 +385,6 @@ mod tests {
 
         // Read reply.
         let mut reply = [0u8; 8];
-        use tokio::io::AsyncReadExt;
         stream.read_exact(&mut reply).await.unwrap();
         assert_eq!(reply[0], 0x00);
         assert_eq!(reply[1], 90); // granted

@@ -820,10 +820,11 @@ mod tests {
 
         // Installed contents are the new candidates with executable modes.
         for name in ["eggress", "pproxy"] {
+            use std::os::unix::fs::PermissionsExt;
+
             let path = install_dir.join(name);
             let content = std::fs::read_to_string(&path).unwrap();
             assert!(content.contains("9.9.9"), "{name}: {content}");
-            use std::os::unix::fs::PermissionsExt;
             assert_eq!(
                 std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
                 0o755

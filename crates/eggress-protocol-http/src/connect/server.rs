@@ -140,6 +140,7 @@ async fn read_connect_request(stream: &mut BoxStream) -> Result<ConnectRequest, 
 ///
 /// Exposed for fuzzing. Returns [`HttpError::TargetParseError`] on malformed input.
 pub fn parse_authority(authority: &str) -> Result<TargetAddr, HttpError> {
+    const DEFAULT_CONNECT_PORT: u16 = 443;
     // Handle IPv6 bracketed addresses: [::1]:port
     if authority.starts_with('[') {
         let bracket_end = authority.find(']').ok_or_else(|| {
@@ -178,7 +179,6 @@ pub fn parse_authority(authority: &str) -> Result<TargetAddr, HttpError> {
     // Handle IPv4 or domain.
     // A missing port implies the default HTTPS port for CONNECT targets
     // (RFC 9110 §9.3.6: the authority carries host[:port]).
-    const DEFAULT_CONNECT_PORT: u16 = 443;
     let (host_str, port) = match authority.rfind(':') {
         Some(colon_pos) => {
             let port: u16 = authority[colon_pos + 1..]

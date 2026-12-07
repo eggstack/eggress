@@ -35,8 +35,7 @@ impl CipherMethod {
         match self {
             CipherMethod::Aes128Gcm => 16,
             CipherMethod::Aes192Gcm => 24,
-            CipherMethod::Aes256Gcm => 32,
-            CipherMethod::ChaCha20IetfPoly1305 => 32,
+            CipherMethod::Aes256Gcm | CipherMethod::ChaCha20IetfPoly1305 => 32,
         }
     }
 

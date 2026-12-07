@@ -775,6 +775,29 @@ password = "s3cret"
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn accepted_routing_reload_observed_by_new_connection() {
+    async fn socks5_connect_reply(
+        listener: std::net::SocketAddr,
+        target: std::net::SocketAddr,
+    ) -> [u8; 2] {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::TcpStream::connect(listener).await.unwrap();
+        stream.write_all(&[0x05, 0x01, 0x00]).await.unwrap();
+        let mut resp = [0u8; 2];
+        stream.read_exact(&mut resp).await.unwrap();
+        assert_eq!(resp, [0x05, 0x00]);
+        let ip = match target.ip() {
+            std::net::IpAddr::V4(v) => v.octets(),
+            _ => panic!("test uses IPv4"),
+        };
+        let mut req = vec![0x05, 0x01, 0x00, 0x01];
+        req.extend_from_slice(&ip);
+        req.extend_from_slice(&target.port().to_be_bytes());
+        stream.write_all(&req).await.unwrap();
+        let mut reply = [0u8; 10];
+        stream.read_exact(&mut reply).await.unwrap();
+        [reply[0], reply[1]]
+    }
+
     use std::io::Write as _;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -793,13 +816,12 @@ async fn accepted_routing_reload_observed_by_new_connection() {
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -825,29 +847,6 @@ protocols = ["socks5"]
     let run_handle = tokio::task::spawn_blocking(move || sup.run());
     wait_ready(&state).await;
     let listener_addr = { state.listener_addrs.lock().unwrap()[0].unwrap() };
-
-    async fn socks5_connect_reply(
-        listener: std::net::SocketAddr,
-        target: std::net::SocketAddr,
-    ) -> [u8; 2] {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let mut stream = tokio::net::TcpStream::connect(listener).await.unwrap();
-        stream.write_all(&[0x05, 0x01, 0x00]).await.unwrap();
-        let mut resp = [0u8; 2];
-        stream.read_exact(&mut resp).await.unwrap();
-        assert_eq!(resp, [0x05, 0x00]);
-        let ip = match target.ip() {
-            std::net::IpAddr::V4(v) => v.octets(),
-            _ => panic!("test uses IPv4"),
-        };
-        let mut req = vec![0x05, 0x01, 0x00, 0x01];
-        req.extend_from_slice(&ip);
-        req.extend_from_slice(&target.port().to_be_bytes());
-        stream.write_all(&req).await.unwrap();
-        let mut reply = [0u8; 10];
-        stream.read_exact(&mut reply).await.unwrap();
-        [reply[0], reply[1]]
-    }
 
     // Baseline: direct route reaches the echo target.
     assert_eq!(

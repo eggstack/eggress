@@ -112,13 +112,14 @@ mod tests {
 
     #[tokio::test]
     async fn ipv4_connect_success() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let server = TestServerHandle::spawn(TestServerMode::Success).await;
         let stream = tokio::net::TcpStream::connect(server.addr).await.unwrap();
         let boxed: BoxStream = Box::new(stream);
         let target = ipv4_target(server.addr);
 
         let mut conn = socks4_connect(boxed, &target, None).await.unwrap();
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         conn.write_all(b"ping").await.unwrap();
         conn.shutdown().await.unwrap();
         let mut buf = [0u8; 4];
@@ -128,13 +129,14 @@ mod tests {
 
     #[tokio::test]
     async fn domain_socks4a_success() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let server = TestServerHandle::spawn(TestServerMode::DomainSuccess).await;
         let stream = tokio::net::TcpStream::connect(server.addr).await.unwrap();
         let boxed: BoxStream = Box::new(stream);
         let target = domain_target("example.com", 80);
 
         let mut conn = socks4_connect(boxed, &target, None).await.unwrap();
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         conn.write_all(b"hello").await.unwrap();
         conn.shutdown().await.unwrap();
         let mut buf = [0u8; 5];
@@ -226,6 +228,8 @@ mod tests {
 
     #[tokio::test]
     async fn user_id_with_connect() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let server = TestServerHandle::spawn(TestServerMode::Success).await;
         let stream = tokio::net::TcpStream::connect(server.addr).await.unwrap();
         let boxed: BoxStream = Box::new(stream);
@@ -234,7 +238,6 @@ mod tests {
         let mut conn = socks4_connect(boxed, &target, Some("testuser"))
             .await
             .unwrap();
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         conn.write_all(b"uid").await.unwrap();
         conn.shutdown().await.unwrap();
         let mut buf = [0u8; 3];

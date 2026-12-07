@@ -165,8 +165,6 @@ impl FailureCategory {
     pub fn from_io_error(error: &std::io::Error) -> Self {
         match error.kind() {
             std::io::ErrorKind::ConnectionRefused => FailureCategory::ConnectionRefused,
-            std::io::ErrorKind::ConnectionReset => FailureCategory::Relay,
-            std::io::ErrorKind::TimedOut => FailureCategory::Relay,
             _ => FailureCategory::Relay,
         }
     }
@@ -205,14 +203,13 @@ async fn execute_echo(mut stream: BoxStream) -> SessionReport {
     let mut bytes = 0u64;
     loop {
         match stream.read(&mut buf).await {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => {
                 bytes += n as u64;
                 if stream.write_all(&buf[..n]).await.is_err() {
                     break;
                 }
             }
-            Err(_) => break,
         }
     }
     SessionReport::completed(
@@ -335,8 +332,8 @@ async fn open_route(
 ) -> Result<OpenedRoute, SessionOpenError> {
     let selected = config.routing.route(request).map_err(|e| match e {
         eggress_routing::RouteError::Rejected { .. } => SessionOpenError::PolicyDenied,
-        eggress_routing::RouteError::NoEligibleUpstream(_) => SessionOpenError::UpstreamUnavailable,
-        eggress_routing::RouteError::UnknownGroup(_) => SessionOpenError::UpstreamUnavailable,
+        eggress_routing::RouteError::NoEligibleUpstream(_)
+        | eggress_routing::RouteError::UnknownGroup(_) => SessionOpenError::UpstreamUnavailable,
     })?;
 
     let route = route_description(&selected);
@@ -549,6 +546,8 @@ async fn execute_http_forward(
     config: &ConnectionConfig,
     _target: Option<String>,
 ) -> SessionReport {
+    const MAX_REQUESTS_PER_CONNECTION: usize = 100;
+
     tracing::info!("forward proxy to {}", pending.target);
 
     let mut client = pending.client;
@@ -565,7 +564,6 @@ async fn execute_http_forward(
     let mut request = pending.request;
     let mut client_close = request.connection_close;
 
-    const MAX_REQUESTS_PER_CONNECTION: usize = 100;
     let mut request_count: usize = 1;
 
     loop {

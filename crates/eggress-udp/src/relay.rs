@@ -115,11 +115,7 @@ async fn handle_client_datagram(
 
     let selected = match config.routing.route(&route_request) {
         Ok(selected) => selected,
-        Err(RouteError::Rejected { .. }) => {
-            config.udp_metrics.record_dropped();
-            return Ok(());
-        }
-        Err(_) => {
+        Err(RouteError::Rejected { .. }) | Err(_) => {
             config.udp_metrics.record_dropped();
             return Ok(());
         }

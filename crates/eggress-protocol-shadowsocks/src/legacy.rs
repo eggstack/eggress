@@ -322,11 +322,14 @@ impl BlockCipher {
 
     fn block_len(&self) -> usize {
         match self {
-            Self::Aes128(_) | Self::Aes192(_) | Self::Aes256(_) => 16,
+            Self::Aes128(_)
+            | Self::Aes192(_)
+            | Self::Aes256(_)
+            | Self::Camellia128(_)
+            | Self::Camellia192(_)
+            | Self::Camellia256(_)
+            | Self::Seed(_) => 16,
             Self::Blowfish(_) | Self::Des(_) | Self::Cast5(_) | Self::Idea(_) | Self::Rc2(_) => 8,
-            Self::Camellia128(_) | Self::Camellia192(_) | Self::Camellia256(_) | Self::Seed(_) => {
-                16
-            }
         }
     }
 
@@ -584,12 +587,13 @@ enum CipherState {
 
 impl CipherState {
     fn new(method: LegacyMethod, key: &[u8], iv: &[u8]) -> Result<Self, ShadowsocksError> {
+        use md5::Digest as _;
+
         if iv.len() != method.iv_len()
             || (!matches!(method.algorithm, Algorithm::Table) && key.len() != method.key_len())
         {
             return Err(ShadowsocksError::InvalidKeyLength);
         }
-        use md5::Digest as _;
         match method.algorithm {
             Algorithm::Table => {
                 let mut encrypt = [0u8; 256];

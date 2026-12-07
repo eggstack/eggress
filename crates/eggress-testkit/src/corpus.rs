@@ -409,10 +409,8 @@ pub fn validate_corpus_manifest_mapping(path: &Path) -> Result<usize, CorpusVali
             "h2" => vec!["uri.scheme_h2"],
             "ws" | "wss" => vec!["uri.scheme_ws"],
             "raw" => vec!["uri.scheme_raw"],
-            "quic" | "h3" => vec![],
             "ssr" => vec!["uri.scheme_ssr", "protocol.ssr"],
             "ssh" => vec!["uri.scheme_ssh"],
-            "ftp" => vec![],
             _ => vec![],
         };
 

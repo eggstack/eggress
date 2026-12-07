@@ -682,12 +682,10 @@ pub(crate) fn test_upstream_connect(
         .ok_or_else(|| PyValueError::new_err("URI has no host"))?
         .to_string();
     let port = url.port().unwrap_or(match url.scheme() {
-        "socks5" => 1080,
-        "socks4" | "socks4a" => 1080,
+        "socks5" | "socks4" | "socks4a" => 1080,
         "http" => 80,
-        "https" => 443,
+        "https" | "trojan" => 443,
         "ss" => 8388,
-        "trojan" => 443,
         _ => 0,
     });
 

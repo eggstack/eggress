@@ -131,11 +131,7 @@ fn classify_single_protocol(protocol: ProtocolSpec) -> UpstreamCapabilities {
                 protocol: "Socks4".to_string(),
             },
         },
-        ProtocolSpec::Socks5 => UpstreamCapabilities {
-            tcp_connect: CapabilityResult::Supported,
-            udp_associate: CapabilityResult::Supported,
-        },
-        ProtocolSpec::Shadowsocks => UpstreamCapabilities {
+        ProtocolSpec::Socks5 | ProtocolSpec::Shadowsocks => UpstreamCapabilities {
             tcp_connect: CapabilityResult::Supported,
             udp_associate: CapabilityResult::Supported,
         },

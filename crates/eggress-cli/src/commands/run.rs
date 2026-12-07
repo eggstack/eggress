@@ -313,14 +313,14 @@ async fn serve_listener(
     authentication: eggress_server::accept::InboundAuthentication,
     metrics: Arc<dyn eggress_server::SessionMetrics>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // Back off when accept() keeps failing (e.g. fd exhaustion) so the loop
+    // does not tight-spin while the system is resource-starved.
+    const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
+
     let local_addr = listener.local_addr()?;
     tracing::info!("listening on {local_addr}");
 
     let proto_slice: Arc<[eggress_core::ProtocolId]> = protocols.into();
-
-    // Back off when accept() keeps failing (e.g. fd exhaustion) so the loop
-    // does not tight-spin while the system is resource-starved.
-    const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 
     loop {
         let conn = match listener.accept().await {

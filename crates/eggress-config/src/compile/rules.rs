@@ -27,8 +27,7 @@ pub(crate) fn compile_reject_reason(s: &str) -> Result<RejectReason, ConfigError
 
 pub(crate) fn compile_protocol(s: &str) -> Result<ProtocolId, ConfigError> {
     match s {
-        "http" => Ok(ProtocolId::Http),
-        "httponly" => Ok(ProtocolId::Http),
+        "http" | "httponly" => Ok(ProtocolId::Http),
         "socks4" => Ok(ProtocolId::Socks4),
         "socks5" => Ok(ProtocolId::Socks5),
         "shadowsocks" => Ok(ProtocolId::Shadowsocks),
@@ -455,11 +454,10 @@ pub(crate) fn compile_default_action(config: &ConfigFile) -> eggress_routing::Ro
     let default_str = config.routing.as_ref().and_then(|r| r.default.as_deref());
 
     match default_str {
-        Some("direct") => eggress_routing::RouteActionSpec::Direct,
+        Some("direct") | None => eggress_routing::RouteActionSpec::Direct,
         Some("reject") => eggress_routing::RouteActionSpec::Reject(RejectReason::Blocked),
         Some(group_id) => {
             eggress_routing::RouteActionSpec::UpstreamGroup(UpstreamGroupId(Arc::from(group_id)))
         }
-        None => eggress_routing::RouteActionSpec::Direct,
     }
 }

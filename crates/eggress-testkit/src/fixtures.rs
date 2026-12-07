@@ -29,13 +29,12 @@ impl TcpEchoServer {
                     let mut buf = [0u8; 4096];
                     loop {
                         match stream.read(&mut buf).await {
-                            Ok(0) => break,
+                            Ok(0) | Err(_) => break,
                             Ok(n) => {
                                 if stream.write_all(&buf[..n]).await.is_err() {
                                     break;
                                 }
                             }
-                            Err(_) => break,
                         }
                     }
                 });
@@ -140,14 +139,13 @@ impl HttpOriginServer {
                     let mut buf = [0u8; 4096];
                     loop {
                         match stream.read(&mut buf).await {
-                            Ok(0) => return,
+                            Ok(0) | Err(_) => return,
                             Ok(n) => {
                                 request.extend_from_slice(&buf[..n]);
                                 if request.windows(4).any(|w| w == b"\r\n\r\n") {
                                     break;
                                 }
                             }
-                            Err(_) => return,
                         }
                     }
                     let response = format!(
@@ -210,14 +208,13 @@ impl HttpConnectUpstream {
                     let mut buf = [0u8; 4096];
                     loop {
                         match stream.read(&mut buf).await {
-                            Ok(0) => return,
+                            Ok(0) | Err(_) => return,
                             Ok(n) => {
                                 request.extend_from_slice(&buf[..n]);
                                 if request.windows(4).any(|w| w == b"\r\n\r\n") {
                                     break;
                                 }
                             }
-                            Err(_) => return,
                         }
                     }
 
@@ -550,13 +547,12 @@ impl TlsEchoServer {
                     let mut buf = [0u8; 4096];
                     loop {
                         match stream.read(&mut buf).await {
-                            Ok(0) => break,
+                            Ok(0) | Err(_) => break,
                             Ok(n) => {
                                 if stream.write_all(&buf[..n]).await.is_err() {
                                     break;
                                 }
                             }
-                            Err(_) => break,
                         }
                     }
                 });

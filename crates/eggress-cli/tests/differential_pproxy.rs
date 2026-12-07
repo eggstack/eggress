@@ -3854,13 +3854,12 @@ async fn start_tcp_echo_with_delay(
                 let mut buf = [0u8; 4096];
                 loop {
                     match stream.read(&mut buf).await {
-                        Ok(0) => break,
+                        Ok(0) | Err(_) => break,
                         Ok(n) => {
                             if stream.write_all(&buf[..n]).await.is_err() {
                                 break;
                             }
                         }
-                        Err(_) => break,
                     }
                 }
             });
@@ -4391,6 +4390,8 @@ async fn differential_http_forward_unsupported_transfer_coding() {
 #[tokio::test]
 #[ignore = "requires EGRESS_REQUIRE_EXTERNAL_INTEROP=1 and pproxy"]
 async fn differential_http_forward_auth_success() {
+    use base64::Engine;
+
     skip_if_unavailable();
 
     let (origin_addr, origin_jh) = start_http_origin().await;
@@ -4409,7 +4410,6 @@ async fn differential_http_forward_auth_success() {
     );
 
     // Build request with Basic auth
-    use base64::Engine;
     let credentials = base64::engine::general_purpose::STANDARD.encode(b"user:pass");
     let request = format!(
         "GET http://127.0.0.1:{}/auth-forward HTTP/1.1\r\n\

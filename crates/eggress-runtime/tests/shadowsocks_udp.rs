@@ -263,12 +263,8 @@ all = [
     })
     .await;
 
-    match result {
-        Ok(Ok(_)) => {
-            panic!("expected no response with wrong password, but got data back");
-        }
-        Ok(Err(_)) => {}
-        Err(_) => {}
+    if let Ok(Ok(_)) = result {
+        panic!("expected no response with wrong password, but got data back");
     }
 
     drop(stream);
@@ -494,9 +490,8 @@ enabled = true
             let mut buf = [0u8; 8192];
             loop {
                 match tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
-                    Ok(0) => break,
+                    Ok(0) | Err(_) => break,
                     Ok(n) => resp.extend_from_slice(&buf[..n]),
-                    Err(_) => break,
                 }
             }
         })

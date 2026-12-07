@@ -603,6 +603,8 @@ async fn handle_pproxy_control_channel(
     tx: mpsc::Sender<QueuedChannel>,
 ) {
     if !auth.is_empty() {
+        use subtle::ConstantTimeEq;
+
         let mut received = vec![0u8; auth.len()];
         let read = tokio::time::timeout(
             Duration::from_millis(timeout_ms.max(1)),
@@ -610,7 +612,6 @@ async fn handle_pproxy_control_channel(
         )
         .await;
         // Compare in constant time; this token faces the network directly.
-        use subtle::ConstantTimeEq;
         let auth_ok =
             matches!(read, Ok(Ok(_))) && bool::from(received.as_slice().ct_eq(auth.as_slice()));
         if !auth_ok {
@@ -771,10 +772,7 @@ async fn relay_pproxy_pair(
 ) -> Result<(), ProtocolError> {
     let timeout = (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms));
     match framing {
-        PproxyBackwardFraming::Raw => {
-            relay_bidirectional_with_timeout(external, control, timeout).await
-        }
-        PproxyBackwardFraming::Socks5 => {
+        PproxyBackwardFraming::Raw | PproxyBackwardFraming::Socks5 => {
             relay_bidirectional_with_timeout(external, control, timeout).await
         }
     }
