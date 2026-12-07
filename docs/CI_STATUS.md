@@ -43,6 +43,48 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
+### Lint policy
+
+`[workspace.lints]` in the root `Cargo.toml` is the single source of lint policy.
+Every crate opts in with `[lints] workspace = true`, and `unsafe_code` is denied
+workspace-wide. The clippy baseline is `clippy::all` plus the house-style set
+below, so the gate above means "the whole chosen set is enforced", not "the
+default set happens to pass".
+
+```toml
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+uninlined_format_args = "warn"
+redundant_closure_for_method_calls = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+items_after_statements = "warn"
+ptr_arg = "warn"
+
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+```
+
+A lint is either enforced in that block or excluded there with a reason; it is
+never silenced at a call site, and the tree carries no `#[allow]` added for a
+gate. Adding a lint means landing its fixes in the same change, because the gate
+cannot go green otherwise.
+
+Excluded deliberately:
+
+- `format_push_string` (~226 sites) is a `restriction` lint whose suggested fix
+  rewrites `out.push_str(&format!(..))` as `let _ = write!(out, ..)`. The rendered
+  output is identical, so the trade is a discarded `Result` at every site for no
+  behavioural gain.
+- `redundant_continue` is not a clippy lint. Its equivalent, `needless_continue`,
+  is already part of `clippy::all`.
+
+The three documentation lints are allowed rather than left implicit: requiring an
+`# Errors` section on every fallible public function and `#[must_use]` on every
+candidate would add roughly 1,600 annotations that restate the signature, so the
+choice stays with the author.
 The Ubuntu Rust job additionally runs bounded compile-only gates for
 product-relevant optional compatibility features that the default `full`
 group intentionally leaves off. It is compile verification, not a second
