@@ -11,6 +11,7 @@ pub mod registry;
 pub mod relay;
 pub mod security;
 pub mod standalone;
+mod standalone_scaffold;
 #[cfg(feature = "shadowsocks")]
 pub mod standalone_shadowsocks;
 pub mod testkit;

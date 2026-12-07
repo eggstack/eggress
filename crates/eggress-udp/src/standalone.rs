@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::borrow::Cow;
+#[cfg(test)]
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
 
 use tokio::net::UdpSocket;
 use tokio_util::sync::CancellationToken;
@@ -9,26 +9,18 @@ use tokio_util::sync::CancellationToken;
 #[cfg(test)]
 use crate::codec::decode_packet;
 use crate::codec::UdpFraming;
-use crate::composed::open_composed_udp_upstream;
-use crate::direct::UdpTargetFlow;
 use crate::error::UdpError;
-#[cfg(feature = "shadowsocks")]
-use crate::flow::resolve_endpoint;
-use crate::flow::target_to_socks_addr;
-use crate::flow::{
-    can_use_flow, close_all_flows, local_udp_bind_addr, reap_idle_flows, socks_to_target_addr,
-    ClientFlowState, TargetFlowEntry, UdpFlowKey, UdpFlowKind,
-};
+#[cfg(test)]
+use crate::flow::{socks_to_target_addr, target_to_socks_addr};
 use crate::limits::UdpLimits;
 use crate::metrics::UdpMetrics;
-use crate::security::validate_standalone_target;
-use crate::udp_capability::{udp_capability, UdpRelayCapability};
-use crate::upstream_socks5::{open_socks5_udp_upstream, Socks5UdpUpstreamConfig};
-use eggress_core::{ClientIdentity, ProtocolId};
-use eggress_protocol_socks::socks5::server::SocksAddr;
-use eggress_routing::{
-    RouteError, RouteRequest, RouteService, SelectedRoute, SelectionReason, TransportKind,
+use crate::standalone_scaffold::{
+    response_channel, run_standalone_session, DecodedRequest, SessionParams, StandaloneWire,
+    TaskShutdown,
 };
+use eggress_core::ProtocolId;
+use eggress_protocol_socks::socks5::server::SocksAddr;
+use eggress_routing::RouteService;
 
 pub struct StandaloneUdpConfig {
     pub routing: Arc<dyn RouteService>,
@@ -38,14 +30,6 @@ pub struct StandaloneUdpConfig {
     pub generation: u64,
     pub allow_private_egress: bool,
 }
-
-struct ResponseMsg {
-    client: SocketAddr,
-    target: SocksAddr,
-    payload: Vec<u8>,
-}
-
-const RESPONSE_CHANNEL_CAPACITY: usize = 256;
 
 /// Run the standalone relay using the historical strict RFC 1928 framing.
 ///
@@ -66,26 +50,14 @@ pub async fn standalone_udp_relay_with_framing(
     framing: UdpFraming,
     cancel: CancellationToken,
 ) -> Result<(), UdpError> {
-    let mut buf = vec![0u8; config.limits.max_datagram_size];
-    let target_idle_timeout = config.limits.target_idle_timeout;
-    let mut clients: HashMap<SocketAddr, ClientFlowState> = HashMap::new();
-    let mut total_target_flows = 0usize;
-    let (response_tx, mut response_rx) =
-        tokio::sync::mpsc::channel::<ResponseMsg>(RESPONSE_CHANNEL_CAPACITY);
+    let (response_tx, mut response_rx) = response_channel();
 
     let socket_clone = socket.clone();
     let metrics_clone = config.udp_metrics.clone();
-    let response_cancel = cancel.clone();
+    let response_shutdown = TaskShutdown::Raced(cancel.clone());
     tokio::spawn(async move {
         let mut out = Vec::new();
-        loop {
-            let msg = tokio::select! {
-                _ = response_cancel.cancelled() => break,
-                msg = response_rx.recv() => match msg {
-                    Some(msg) => msg,
-                    None => break,
-                },
-            };
+        while let Some(msg) = response_shutdown.next_message(&mut response_rx).await {
             match framing.encode_reply(&msg.target, &msg.payload, &mut out) {
                 Ok(()) => match socket_clone.send_to(&out, msg.client).await {
                     Ok(bytes_written) => {
@@ -104,578 +76,71 @@ pub async fn standalone_udp_relay_with_framing(
         }
     });
 
-    // One reaper tick suffices: reap_idle_flows enforces both the per-target
-    // and per-client idle timeouts, so it must run at the shorter period.
-    let reap_period = config
-        .limits
-        .idle_timeout
-        .min(config.limits.target_idle_timeout);
-    let mut idle_tick = tokio::time::interval(reap_period);
-    idle_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let wire = FramingWire {
+        framing,
+        metrics: config.udp_metrics.clone(),
+    };
 
-    loop {
-        tokio::select! {
-            result = socket.recv_from(&mut buf) => {
-                let (n, client_addr) = result?;
-
-                let packet = &buf[..n];
-
-                let request = match framing.decode_request(packet, &config.limits) {
-                    Ok(r) => r,
-                    Err(_) => {
-                        config.udp_metrics.record_standalone_malformed();
-                        continue;
-                    }
-                };
-
-                if validate_standalone_target(&request.target, config.allow_private_egress).is_err() {
-                    config.udp_metrics.record_standalone_rejected();
-                    continue;
-                }
-
-                config.udp_metrics.record_standalone_packet_in(n as u64);
-
-                let target_addr = socks_to_target_addr(&request.target);
-                let route_request = RouteRequest {
-                    target: &target_addr,
-                    source: Some(client_addr),
-                    listener: &config.listener,
-                    inbound_protocol: ProtocolId::Socks5,
-                    identity: &ClientIdentity::Anonymous,
-                    transport: TransportKind::Udp,
-                };
-
-                let selected = match config.routing.route(&route_request) {
-                    Ok(s) => s,
-                    Err(RouteError::Rejected { .. }) | Err(_) => {
-                        config.udp_metrics.record_standalone_rejected();
-                        continue;
-                    }
-                };
-
-                // Bound client bookkeeping as well as target flows. A client
-                // that sends only rejected/unsupported packets must not be
-                // able to grow this map without limit.
-                if !clients.contains_key(&client_addr)
-                    && clients.len() >= crate::flow::max_standalone_flows(&config.limits)
-                {
-                    config.udp_metrics.record_standalone_rejected();
-                    continue;
-                }
-
-                let state = clients.entry(client_addr).or_default();
-                state.touch();
-
-                match selected {
-                    SelectedRoute::Direct {
-                        selection_reason, ..
-                    } => {
-                        if selection_reason == SelectionReason::DirectFallback {
-                            tracing::debug!(
-                                target = %request.target.host_str(),
-                                "UDP standalone using direct fallback"
-                            );
-                        }
-
-                        let key = UdpFlowKey::Direct {
-                            target: request.target.clone(),
-                        };
-                        if !can_use_flow(state, &key, total_target_flows, &config.limits) {
-                            config.udp_metrics.record_standalone_rejected();
-                            continue;
-                        }
-
-                        let was_existing = state.target_flows.contains_key(&key);
-                        let entry = match state.target_flows.entry(key) {
-                            std::collections::hash_map::Entry::Occupied(mut e) => {
-                                e.get_mut().touch();
-                                e.into_mut()
-                            }
-                            std::collections::hash_map::Entry::Vacant(e) => {
-                                match build_direct_flow(
-                                    &config,
-                                    client_addr,
-                                    &response_tx,
-                                    e.key().target().clone(),
-                                    &cancel,
-                                ).await {
-                                    Ok(entry) => e.insert(entry),
-                                    Err(e) => {
-                                        tracing::trace!(
-                                            client = %client_addr,
-                                            "failed to create direct target flow: {e}"
-                                        );
-                                        config.udp_metrics.record_standalone_rejected();
-                                        continue;
-                                    }
-                                }
-                            }
-                        };
-                        if !was_existing {
-                            total_target_flows += 1;
-                        }
-
-                        if let UdpFlowKind::Direct(ref f) = entry.flow {
-                            if f.send(request.payload).await.is_err() {
-                                config.udp_metrics.record_standalone_rejected();
-                            }
-                        } else {
-                            tracing::error!(
-                                "unexpected flow kind for Direct key"
-                            );
-                            config.udp_metrics.record_standalone_rejected();
-                        }
-                    }
-                    SelectedRoute::Upstream {
-                        upstream,
-                        chain,
-                        pending_lease,
-                        ..
-                    } => match udp_capability(&chain) {
-                        UdpRelayCapability::SupportedSocks5 => {
-                            let key = UdpFlowKey::Socks5Upstream {
-                                target: request.target.clone(),
-                                upstream_id: upstream.clone(),
-                            };
-                            if !can_use_flow(state, &key, total_target_flows, &config.limits) {
-                                config.udp_metrics.record_standalone_rejected();
-                                drop(pending_lease);
-                                continue;
-                            }
-
-                            let was_existing = state.target_flows.contains_key(&key);
-                            let entry = match state.target_flows.entry(key) {
-                                std::collections::hash_map::Entry::Occupied(mut e) => {
-                                    e.get_mut().touch();
-                                    e.into_mut()
-                                }
-                                std::collections::hash_map::Entry::Vacant(e) => {
-                                    let hop = &chain.hops[0];
-                                    let upstream_config = Socks5UdpUpstreamConfig {
-                                        upstream_id: upstream.clone(),
-                                        hop: hop.clone(),
-                                        connect_timeout: std::time::Duration::from_secs(10),
-                                        udp_bind: local_udp_bind_addr(),
-                                        control_timeout: Some(config.limits.target_idle_timeout),
-                                    };
-
-                                    match open_socks5_udp_upstream(upstream_config, None).await {
-                                        Ok(upstream_assoc) => {
-                                            let active_lease = pending_lease.established();
-                                            let target = request.target.clone();
-                                            let udp_socket = upstream_assoc.udp_socket.clone();
-                                            let relay_addr = upstream_assoc.relay_addr;
-                                            let upstream_id = upstream_assoc.upstream_id.clone();
-                                            let control_cancel = upstream_assoc.control_cancel.clone();
-                                            let control_task = upstream_assoc.control_task;
-
-                                            let flow_response_tx = response_tx.clone();
-                                            let flow_metrics = config.udp_metrics.clone();
-                                            let flow_target = target.clone();
-                                            let flow_socket = udp_socket.clone();
-                                            let flow_client = client_addr;
-                                            let flow_cancel = cancel.clone();
-
-                                            let recv_task = tokio::spawn(async move {
-                                                let mut recv_buf = [0u8; 65535];
-                                                loop {
-                                                    let result = tokio::select! {
-                                                        _ = flow_cancel.cancelled() => break,
-                                                        result = tokio::time::timeout(
-                                                            target_idle_timeout,
-                                                            flow_socket.recv_from(&mut recv_buf),
-                                                        ) => result,
-                                                    };
-                                                    let Ok(Ok((n, peer))) = result else { break };
-                                                    if peer != relay_addr {
-                                                        tracing::trace!(%peer, %relay_addr, "discarding UDP response from unexpected peer");
-                                                        continue;
-                                                    }
-                                                    let response = framing
-                                                        .decode_upstream_reply(&recv_buf[..n], &flow_target)
-                                                        .map(|(target, payload)| (target, payload.to_vec()));
-                                                    if let Some((response_target, response_payload)) = response {
-                                                        match flow_response_tx.try_send(ResponseMsg {
-                                                            client: flow_client,
-                                                            target: response_target,
-                                                            payload: response_payload,
-                                                        }) {
-                                                            Ok(()) => {}
-                                                            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                                                flow_metrics.record_dropped_response_channel_full();
-                                                                tracing::debug!("UDP response channel full; response datagram dropped");
-                                                            }
-                                                            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                                                                tracing::debug!("udp relay: response channel closed, dropping datagram");
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            });
-
-                                            config.udp_metrics.record_standalone_flow_created();
-
-                                            let flow = crate::flow::Socks5UdpTargetFlow {
-                                                target: request.target.clone(),
-                                                upstream_id,
-                                                upstream_relay_addr: relay_addr,
-                                                udp_socket,
-                                                control_cancel,
-                                                control_task,
-                                                lease: active_lease,
-                                                last_activity: Instant::now(),
-                                            };
-
-                                            e.insert(TargetFlowEntry {
-                                                flow: UdpFlowKind::Socks5Upstream(flow),
-                                                recv_task,
-                                            })
-                                        }
-                                        Err(_e) => {
-                                            config.udp_metrics.record_standalone_rejected();
-                                            drop(pending_lease);
-                                            continue;
-                                        }
-                                    }
-                                }
-                            };
-                            if !was_existing {
-                                total_target_flows += 1;
-                            }
-
-                            match &entry.flow {
-                                UdpFlowKind::Socks5Upstream(f) => {
-                                    if let Err(_e) = f.send(&request.target, request.payload).await {
-                                        config.udp_metrics.record_standalone_rejected();
-                                        continue;
-                                    }
-                                }
-                                other => {
-                                    tracing::error!(
-                                        "unexpected flow kind for Socks5Upstream key: {:?}",
-                                        std::mem::discriminant(other)
-                                    );
-                                    config.udp_metrics.record_standalone_rejected();
-                                    continue;
-                                }
-                            }
-                        }
-                        #[cfg(feature = "shadowsocks")]
-                        UdpRelayCapability::SupportedShadowsocks { method, password } => {
-                            let key = UdpFlowKey::ShadowsocksUpstream {
-                                target: request.target.clone(),
-                                upstream_id: upstream.clone(),
-                            };
-                            if !can_use_flow(state, &key, total_target_flows, &config.limits) {
-                                config.udp_metrics.record_standalone_rejected();
-                                drop(pending_lease);
-                                continue;
-                            }
-
-                            let was_existing = state.target_flows.contains_key(&key);
-                            let entry = match state.target_flows.entry(key) {
-                                std::collections::hash_map::Entry::Occupied(mut e) => {
-                                    e.get_mut().touch();
-                                    e.into_mut()
-                                }
-                                std::collections::hash_map::Entry::Vacant(e) => {
-                                    let hop = &chain.hops[0];
-                                    let upstream_addr = match resolve_endpoint(&hop.endpoint).await
-                                    {
-                                        Ok(addr) => addr,
-                                        Err(_) => {
-                                            config.udp_metrics.record_standalone_rejected();
-                                            drop(pending_lease);
-                                            continue;
-                                        }
-                                    };
-
-                                    let udp_socket = Arc::new(
-                                        match UdpSocket::bind(local_udp_bind_addr()).await {
-                                            Ok(socket) => socket,
-                                            Err(_) => {
-                                                config.udp_metrics.record_standalone_rejected();
-                                                drop(pending_lease);
-                                                continue;
-                                            }
-                                        },
-                                    );
-
-                                    let flow_response_tx = response_tx.clone();
-                                    let flow_metrics = config.udp_metrics.clone();
-                                    let flow_target = request.target.clone();
-                                    let flow_socket = udp_socket.clone();
-                                        let flow_method = method;
-                                        let flow_password: Arc<[u8]> = Arc::from(password.as_bytes());
-                                        let flow_password_ikm: Arc<[u8]> = Arc::from(
-                                            eggress_protocol_shadowsocks::CipherMethod::password_key_material(
-                                                &flow_password,
-                                            ),
-                                        );
-                                        let flow_password_ikm_for_recv = flow_password_ikm.clone();
-                                    let flow_client = client_addr;
-                                    let flow_cancel = cancel.clone();
-
-                                    let recv_task = tokio::spawn(async move {
-                                        let mut recv_buf = [0u8; 65535];
-                                        loop {
-                                            let result = tokio::select! {
-                                                _ = flow_cancel.cancelled() => break,
-                                                result = tokio::time::timeout(
-                                                    target_idle_timeout,
-                                                    flow_socket.recv_from(&mut recv_buf),
-                                                ) => result,
-                                            };
-                                            let Ok(Ok((n, _peer))) = result else { break };
-                                            if let Ok((resp_target, resp_payload)) =
-                                                eggress_protocol_shadowsocks::udp::decode_udp_packet_with_ikm(
-                                                    flow_method,
-                                                    &flow_password_ikm_for_recv,
-                                                    &recv_buf[..n],
-                                                )
-                                            {
-                                                let resp_socks_addr = target_to_socks_addr(&resp_target);
-                                                if crate::flow::socks_addr_equivalent(&resp_socks_addr, &flow_target) {
-                                                    match flow_response_tx.try_send(ResponseMsg {
-                                                        client: flow_client,
-                                                        target: resp_socks_addr,
-                                                        payload: resp_payload,
-                                                    }) {
-                                            Ok(()) => {},
-                                            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                                flow_metrics.record_dropped_response_channel_full();
-                                                tracing::debug!("UDP response channel full; response datagram dropped");
-                                            }
-                                            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                                                tracing::debug!("udp relay: response channel closed, dropping datagram");
-                                            }
-                                        }
-                                                } else {
-                                                    tracing::trace!(
-                                                        "shadowsocks upstream response target mismatch: expected {:?}, got {:?}",
-                                                        flow_target,
-                                                        resp_target
-                                                    );
-                                                }
-                                            }
-                                        }
-                                    });
-
-                                    let active_lease = pending_lease.established();
-
-                                    config.udp_metrics.record_standalone_flow_created();
-
-                                    let flow = crate::flow::ShadowsocksUdpTargetFlow {
-                                        target: request.target.clone(),
-                                        upstream_id: upstream.clone(),
-                                        upstream_addr,
-                                        udp_socket,
-                                        method,
-                                        password: flow_password,
-                                        password_ikm: flow_password_ikm,
-                                        lease: active_lease,
-                                        last_activity: Instant::now(),
-                                    };
-
-                                    e.insert(TargetFlowEntry {
-                                        flow: UdpFlowKind::ShadowsocksUpstream(flow),
-                                        recv_task,
-                                    })
-                                }
-                            };
-                            if !was_existing {
-                                total_target_flows += 1;
-                            }
-
-                            match &entry.flow {
-                                UdpFlowKind::ShadowsocksUpstream(f) => {
-                                    if let Err(_e) = f.send(&request.target, request.payload).await {
-                                        config.udp_metrics.record_standalone_rejected();
-                                        continue;
-                                    }
-                                }
-                                other => {
-                                    tracing::error!(
-                                        "unexpected flow kind for ShadowsocksUpstream key: {:?}",
-                                        std::mem::discriminant(other)
-                                    );
-                                    config.udp_metrics.record_standalone_rejected();
-                                    continue;
-                                }
-                            }
-                        }
-                        UdpRelayCapability::SupportedComposed => {
-                            let key = UdpFlowKey::Composed {
-                                target: request.target.clone(),
-                                upstream_id: upstream.clone(),
-                            };
-                            if !can_use_flow(state, &key, total_target_flows, &config.limits) {
-                                config.udp_metrics.record_standalone_rejected();
-                                drop(pending_lease);
-                                continue;
-                            }
-
-                            let active_lease = pending_lease.established();
-                            let was_existing = state.target_flows.contains_key(&key);
-                            let entry = match state.target_flows.entry(key) {
-                                std::collections::hash_map::Entry::Occupied(mut e) => {
-                                    e.get_mut().touch();
-                                    e.into_mut()
-                                }
-                                std::collections::hash_map::Entry::Vacant(e) => {
-                                    let flow = match open_composed_udp_upstream(
-                                        upstream.clone(),
-                                        (*chain).clone(),
-                                        local_udp_bind_addr(),
-                                        active_lease,
-                                    )
-                                    .await
-                                    {
-                                        Ok(flow) => flow,
-                                        Err(_) => {
-                                            config.udp_metrics.record_standalone_rejected();
-                                            continue;
-                                        }
-                                    };
-                                    let flow_socket = flow.socket.clone();
-                                    let flow_stack = flow.stack.clone();
-                                    let flow_response_tx = response_tx.clone();
-                                    let flow_metrics = config.udp_metrics.clone();
-                                    let flow_client = client_addr;
-                                    let flow_cancel = cancel.clone();
-                                    let recv_task = tokio::spawn(async move {
-                                        let mut recv_buf = [0u8; 65535];
-                                        loop {
-                                            let result = tokio::select! {
-                                                _ = flow_cancel.cancelled() => break,
-                                                result = tokio::time::timeout(
-                                                    target_idle_timeout,
-                                                    flow_socket.recv_from(&mut recv_buf),
-                                                ) => result,
-                                            };
-                                            let Ok(Ok((n, _peer))) = result else { break };
-                                            if let Ok((target, payload)) =
-                                                flow_stack.decode_response(&recv_buf[..n])
-                                            {
-                                                match flow_response_tx.try_send(ResponseMsg {
-                                                    client: flow_client,
-                                                    target: target_to_socks_addr(&target),
-                                                    payload,
-                                                }) {
-                                            Ok(()) => {},
-                                            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                                flow_metrics.record_dropped_response_channel_full();
-                                                tracing::debug!("UDP response channel full; response datagram dropped");
-                                            }
-                                            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                                                tracing::debug!("udp relay: response channel closed, dropping datagram");
-                                            }
-                                        }
-                                            }
-                                        }
-                                    });
-                                    config.udp_metrics.record_standalone_flow_created();
-                                    e.insert(TargetFlowEntry {
-                                        flow: UdpFlowKind::Composed(flow),
-                                        recv_task,
-                                    })
-                                }
-                            };
-                            if !was_existing {
-                                total_target_flows += 1;
-                            }
-
-                            if let UdpFlowKind::Composed(flow) = &mut entry.flow {
-                                if flow.send(&request.target, request.payload).await.is_err() {
-                                    config.udp_metrics.record_standalone_rejected();
-                                }
-                            } else {
-                                config.udp_metrics.record_standalone_rejected();
-                            }
-                        }
-                        UdpRelayCapability::UnsupportedProtocol { .. } => {
-                            config.udp_metrics.record_standalone_rejected();
-                            drop(pending_lease);
-                        }
-                        UdpRelayCapability::UnsupportedMultiHop => {
-                            config.udp_metrics.record_standalone_rejected();
-                            drop(pending_lease);
-                        }
-                    },
-                }
-            }
-            _ = idle_tick.tick() => {
-                total_target_flows = total_target_flows.saturating_sub(reap_idle_flows(
-                    &mut clients,
-                    &config.limits,
-                    &config.udp_metrics,
-                ));
-            }
-            _ = cancel.cancelled() => {
-                break;
-            }
-        }
-    }
-
-    total_target_flows =
-        total_target_flows.saturating_sub(close_all_flows(&mut clients, &config.udp_metrics));
-    debug_assert_eq!(total_target_flows, 0);
-
-    Ok(())
+    run_standalone_session(
+        socket,
+        Arc::new(wire),
+        response_tx,
+        SessionParams {
+            routing: config.routing,
+            metrics: config.udp_metrics,
+            limits: config.limits,
+            listener: config.listener,
+            allow_private_egress: config.allow_private_egress,
+            direct_fallback_message: "UDP standalone using direct fallback",
+            shutdown: TaskShutdown::Raced(cancel.clone()),
+        },
+        cancel,
+    )
+    .await
 }
 
-async fn build_direct_flow(
-    config: &StandaloneUdpConfig,
-    client_addr: SocketAddr,
-    response_tx: &tokio::sync::mpsc::Sender<ResponseMsg>,
-    target: SocksAddr,
-    cancel: &CancellationToken,
-) -> Result<TargetFlowEntry, UdpError> {
-    let flow = UdpTargetFlow::new(
-        target.clone(),
-        local_udp_bind_addr(),
-        config.allow_private_egress,
-    )
-    .await?;
-    let target_idle_timeout = config.limits.target_idle_timeout;
+/// SOCKS5 UDP wire layer: RFC 1928 requests and either strict or pproxy replies.
+struct FramingWire {
+    framing: UdpFraming,
+    metrics: Arc<UdpMetrics>,
+}
 
-    let flow_response_tx = response_tx.clone();
-    let flow_metrics = config.udp_metrics.clone();
-    let flow_target = target.clone();
-    let flow_socket = flow.socket.clone();
-    let flow_cancel = cancel.clone();
+impl StandaloneWire for FramingWire {
+    fn inbound_protocol(&self) -> ProtocolId {
+        ProtocolId::Socks5
+    }
 
-    let recv_task = tokio::spawn(async move {
-        let mut recv_buf = [0u8; 65535];
-        loop {
-            let result = tokio::select! {
-                _ = flow_cancel.cancelled() => break,
-                result = tokio::time::timeout(
-                    target_idle_timeout,
-                    flow_socket.recv(&mut recv_buf),
-                ) => result,
-            };
-            let Ok(Ok(n)) = result else { break };
-            let payload = recv_buf[..n].to_vec();
-            if let Err(tokio::sync::mpsc::error::TrySendError::Full(_)) =
-                flow_response_tx.try_send(ResponseMsg {
-                    client: client_addr,
-                    target: flow_target.clone(),
-                    payload,
-                })
-            {
-                flow_metrics.record_dropped_response_channel_full();
-                tracing::debug!("UDP response channel full; response datagram dropped");
-            }
-        }
-    });
+    fn decode_request<'a>(
+        &self,
+        packet: &'a [u8],
+        limits: &UdpLimits,
+    ) -> Result<DecodedRequest<'a>, ()> {
+        self.framing
+            .decode_request(packet, limits)
+            .map(|request| DecodedRequest {
+                target: request.target,
+                payload: Cow::Borrowed(request.payload),
+            })
+            .map_err(|_| ())
+    }
 
-    config.udp_metrics.record_standalone_flow_created();
+    fn decode_socks5_reply(
+        &self,
+        packet: &[u8],
+        expected: &SocksAddr,
+    ) -> Option<(SocksAddr, Vec<u8>)> {
+        self.framing
+            .decode_upstream_reply(packet, expected)
+            .map(|(target, payload)| (target, payload.to_vec()))
+    }
 
-    Ok(TargetFlowEntry {
-        flow: UdpFlowKind::Direct(flow),
-        recv_task,
-    })
+    fn record_accepted(&self, bytes: usize) {
+        self.metrics.record_standalone_packet_in(bytes as u64);
+    }
+
+    fn record_undecodable(&self) {
+        self.metrics.record_standalone_malformed();
+    }
 }
 
 #[cfg(test)]
