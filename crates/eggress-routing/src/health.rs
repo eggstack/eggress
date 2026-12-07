@@ -309,9 +309,8 @@ impl HealthManager {
 
             self.tasks.spawn_on(
                 async move {
-                    let probe = match upstream.health_probe.clone() {
-                        Some(p) => p,
-                        None => return,
+                    let Some(probe) = upstream.health_probe.clone() else {
+                        return;
                     };
 
                     loop {

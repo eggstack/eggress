@@ -229,9 +229,8 @@ uri = "socks5://user:pass@10.0.0.1:1080"
 #[test]
 fn outbound_malformed_credentialed_chain_redacts_credentials() {
     let uri = "socks5://user_a:secret_a@127.0.0.1:1080__http://user_b:secret_b@127.0.0.1:8080__";
-    let err = match eggress_embed::outbound::OutboundConnector::from_pproxy_uri(uri) {
-        Ok(_) => panic!("malformed chained input must fail"),
-        Err(err) => err,
+    let Err(err) = eggress_embed::outbound::OutboundConnector::from_pproxy_uri(uri) else {
+        panic!("malformed chained input must fail")
     };
     let rendered = format!("{err:?} {err}");
     for secret in ["user_a", "secret_a", "user_b", "secret_b"] {

@@ -633,14 +633,8 @@ impl ServiceSupervisor {
                                 },
                             }
                         };
-                        let addr = match tokio::time::timeout(ECHO_DNS_TIMEOUT, lookup).await {
-                            Ok(Ok(a)) => a,
-                            Ok(Err(())) | Err(_) => return,
-                        };
-                        let target_socket = match tokio::net::UdpSocket::bind("0.0.0.0:0").await {
-                            Ok(s) => s,
-                            Err(_) => return,
-                        };
+                        let Ok(Ok(addr)) = tokio::time::timeout(ECHO_DNS_TIMEOUT, lookup).await else { return };
+                        let Ok(target_socket) = tokio::net::UdpSocket::bind("0.0.0.0:0").await else { return };
                         if tokio::time::timeout(ECHO_CONNECT_TIMEOUT, target_socket.connect(addr))
                             .await
                             .map(|r| r.is_ok())
@@ -728,20 +722,17 @@ impl ServiceSupervisor {
                             }
                         };
 
-                        let connection_slot = match ListenerConnectionSlot::try_acquire(
+                        let Some(connection_slot) = ListenerConnectionSlot::try_acquire(
                             &listener_active,
                             connection_limit,
-                        ) {
-                            Some(slot) => slot,
-                            None => {
-                                tracing::debug!(
-                                    listener = %listener_name,
-                                    limit = connection_limit,
-                                    "dropping transparent connection: connection limit reached"
-                                );
-                                drop(stream);
-                                continue;
-                            }
+                        ) else {
+                            tracing::debug!(
+                                listener = %listener_name,
+                                limit = connection_limit,
+                                "dropping transparent connection: connection limit reached"
+                            );
+                            drop(stream);
+                            continue;
                         };
 
                         transparent_accepted.fetch_add(1, Ordering::Relaxed);
@@ -922,20 +913,16 @@ impl ServiceSupervisor {
                             }
                         };
 
-                        let connection_slot = match ListenerConnectionSlot::try_acquire(
-                            &listener_active,
-                            connection_limit,
-                        ) {
-                            Some(slot) => slot,
-                            None => {
-                                tracing::debug!(
-                                    listener = %listener_name,
-                                    limit = connection_limit,
-                                    "dropping Unix connection: connection limit reached"
-                                );
-                                drop(stream);
-                                continue;
-                            }
+                        let Some(connection_slot) =
+                            ListenerConnectionSlot::try_acquire(&listener_active, connection_limit)
+                        else {
+                            tracing::debug!(
+                                listener = %listener_name,
+                                limit = connection_limit,
+                                "dropping Unix connection: connection limit reached"
+                            );
+                            drop(stream);
+                            continue;
                         };
 
                         state
@@ -1140,10 +1127,7 @@ impl ServiceSupervisor {
                                         #[cfg(feature = "ssh")]
                                         let ssh_sessions = listener_ssh_sessions_for_connection.clone();
                                         async move {
-                                            let slot = match ListenerConnectionSlot::try_acquire(&active_streams, connection_limit) {
-                                                Some(slot) => slot,
-                                                None => return,
-                                            };
+                                            let Some(slot) = ListenerConnectionSlot::try_acquire(&active_streams, connection_limit) else { return };
                                             let target = match request.target() {
                                                 Ok(target) => target,
                                                 Err(error) => {

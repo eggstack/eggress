@@ -37,9 +37,8 @@ async fn start_tcp_echo() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -65,9 +64,8 @@ async fn start_socks5_tcp_proxy() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
             };
             tokio::spawn(async move {
                 // SOCKS5 handshake: version + nmethods + methods
@@ -133,14 +131,11 @@ async fn start_socks5_tcp_proxy() -> std::net::SocketAddr {
                 };
 
                 // Connect to target
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => {
-                        let _ = stream
-                            .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                            .await;
-                        return;
-                    }
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    let _ = stream
+                        .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                        .await;
+                    return;
                 };
 
                 // Send success reply
@@ -176,9 +171,8 @@ async fn start_socks4_tcp_proxy() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
             };
             tokio::spawn(async move {
                 // SOCKS4 connect request:
@@ -213,13 +207,10 @@ async fn start_socks4_tcp_proxy() -> std::net::SocketAddr {
                 let target_addr = format!("{}.{}.{}.{}:{}", ip[0], ip[1], ip[2], ip[3], port);
 
                 // Connect to target
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => {
-                        // SOCKS4 failure reply: vn=0, cd=91, port=0, ip=0.0.0.0
-                        let _ = stream.write_all(&[0x00, 0x5B, 0, 0, 0, 0, 0, 0]).await;
-                        return;
-                    }
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    // SOCKS4 failure reply: vn=0, cd=91, port=0, ip=0.0.0.0
+                    let _ = stream.write_all(&[0x00, 0x5B, 0, 0, 0, 0, 0, 0]).await;
+                    return;
                 };
 
                 // SOCKS4 success reply: vn=0, cd=90, port=0, ip=0.0.0.0
@@ -255,9 +246,8 @@ async fn start_http_connect_proxy() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
             };
             tokio::spawn(async move {
                 // Read HTTP request line
@@ -288,12 +278,9 @@ async fn start_http_connect_proxy() -> std::net::SocketAddr {
                 let target_addr = parts[1].to_string();
 
                 // Connect to target
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => {
-                        let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
-                        return;
-                    }
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
+                    return;
                 };
 
                 // Send 200 Connection Established
@@ -758,16 +745,12 @@ async fn start_ws_echo_server() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let ws_stream = tokio_tungstenite::accept_async(stream).await;
-                let ws_stream = match ws_stream {
-                    Ok(s) => s,
-                    Err(_) => return,
-                };
+                let Ok(ws_stream) = ws_stream else { return };
                 let (mut sink, mut source) = ws_stream.split();
                 while let Some(Ok(msg)) = source.next().await {
                     match msg {
@@ -1066,15 +1049,13 @@ async fn start_h2_connect_proxy_counted() -> (
     let accept_count = accepts.clone();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
             };
             let accept_count = accept_count.clone();
             tokio::spawn(async move {
-                let conn = match h2::server::handshake(stream).await {
-                    Ok(c) => c,
-                    Err(_) => return,
+                let Ok(conn) = h2::server::handshake(stream).await else {
+                    return;
                 };
                 accept_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 if let Err(e) = handle_h2_connect(conn).await {
@@ -1213,15 +1194,13 @@ async fn start_h2_connect_proxy_with_auth(
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
             };
             let required = owned_auth.clone();
             tokio::spawn(async move {
-                let conn = match h2::server::handshake(stream).await {
-                    Ok(c) => c,
-                    Err(_) => return,
+                let Ok(conn) = h2::server::handshake(stream).await else {
+                    return;
                 };
                 if let Err(e) = h2_connect_with_auth(conn, required.as_deref()).await {
                     eprintln!("h2 auth proxy error: {e}");
@@ -1562,15 +1541,13 @@ async fn start_h2_connect_proxy_forwarding(
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
             };
             let http_up = http_upstream_addr;
             tokio::spawn(async move {
-                let conn = match h2::server::handshake(stream).await {
-                    Ok(c) => c,
-                    Err(_) => return,
+                let Ok(conn) = h2::server::handshake(stream).await else {
+                    return;
                 };
                 if let Err(e) = h2_connect_relay_to_http(conn, http_up).await {
                     eprintln!("h2 chain relay error: {e}");
@@ -1605,9 +1582,8 @@ async fn h2_connect_relay_to_http(
                 let send_stream = send_response.send_response(response, false)?;
                 let http_up = http_upstream_addr;
                 tokio::spawn(async move {
-                    let http_stream = match tokio::net::TcpStream::connect(http_up).await {
-                        Ok(s) => s,
-                        Err(_) => return,
+                    let Ok(http_stream) = tokio::net::TcpStream::connect(http_up).await else {
+                        return;
                     };
                     let connect_req =
                         format!("CONNECT {target_str} HTTP/1.1\r\nHost: {target_str}\r\n\r\n");
@@ -2405,13 +2381,11 @@ async fn h2_upstream_goaway_recovery() {
     let h2_proxy_addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => return,
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
             };
-            let mut conn = match h2::server::handshake(stream).await {
-                Ok(c) => c,
-                Err(_) => continue,
+            let Ok(mut conn) = h2::server::handshake(stream).await else {
+                continue;
             };
             if let Some(Ok((request, mut send_response))) = conn.accept().await {
                 if *request.method() == http::Method::CONNECT {
@@ -2567,14 +2541,12 @@ async fn start_ws_echo() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
-                let ws_stream = match tokio_tungstenite::accept_async(stream).await {
-                    Ok(s) => s,
-                    Err(_) => return,
+                let Ok(ws_stream) = tokio_tungstenite::accept_async(stream).await else {
+                    return;
                 };
                 let (mut sink, mut source) = ws_stream.split();
                 while let Some(Ok(msg)) = source.next().await {
@@ -3091,14 +3063,12 @@ async fn h2_upstream_rst_stream_recovery() {
     let h2_proxy_addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
-                let mut conn = match h2::server::handshake(stream).await {
-                    Ok(c) => c,
-                    Err(_) => return,
+                let Ok(mut conn) = h2::server::handshake(stream).await else {
+                    return;
                 };
                 if let Some(Ok((request, mut send_response))) = conn.accept().await {
                     if *request.method() == http::Method::CONNECT {

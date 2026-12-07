@@ -331,9 +331,8 @@ fn classify_old_new(old_toml: &str, new_toml: &str) -> Result<(), String> {
 }
 
 fn expect_rejected(old_toml: &str, new_toml: &str, fragment: &str) {
-    let error = match classify_old_new(old_toml, new_toml) {
-        Err(reason) => reason,
-        Ok(()) => panic!("expected rejection containing '{fragment}'"),
+    let Err(error) = classify_old_new(old_toml, new_toml) else {
+        panic!("expected rejection containing '{fragment}'")
     };
     assert!(
         error.contains(fragment) && error.contains("restart required"),
@@ -787,9 +786,8 @@ async fn accepted_routing_reload_observed_by_new_connection() {
     let echo_addr = echo.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match echo.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = echo.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];

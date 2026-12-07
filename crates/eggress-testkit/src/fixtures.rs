@@ -21,9 +21,8 @@ impl TcpEchoServer {
 
         let handle = tokio::spawn(async move {
             loop {
-                let (mut stream, _) = match listener.accept().await {
-                    Ok(s) => s,
-                    Err(_) => break,
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
                 };
                 cc.fetch_add(1, Ordering::Relaxed);
                 tokio::spawn(async move {
@@ -81,9 +80,8 @@ impl UdpEchoServer {
         let handle = tokio::spawn(async move {
             let mut buf = [0u8; 65535];
             loop {
-                let (n, peer) = match socket.recv_from(&mut buf).await {
-                    Ok(v) => v,
-                    Err(_) => break,
+                let Ok((n, peer)) = socket.recv_from(&mut buf).await else {
+                    break;
                 };
                 pc.fetch_add(1, Ordering::Relaxed);
                 let _ = socket.send_to(&buf[..n], peer).await;
@@ -132,9 +130,8 @@ impl HttpOriginServer {
 
         let handle = tokio::spawn(async move {
             loop {
-                let (mut stream, _) = match listener.accept().await {
-                    Ok(s) => s,
-                    Err(_) => break,
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
                 };
                 rc.fetch_add(1, Ordering::Relaxed);
                 let body = body.clone();
@@ -204,9 +201,8 @@ impl HttpConnectUpstream {
 
         let handle = tokio::spawn(async move {
             loop {
-                let (mut stream, _) = match listener.accept().await {
-                    Ok(s) => s,
-                    Err(_) => break,
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
                 };
                 cc.fetch_add(1, Ordering::Relaxed);
                 tokio::spawn(async move {
@@ -236,12 +232,9 @@ impl HttpConnectUpstream {
 
                     let target_addr = parts[1].to_string();
 
-                    let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                        Ok(t) => t,
-                        Err(_) => {
-                            let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
-                            return;
-                        }
+                    let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                        let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
+                        return;
                     };
 
                     if stream
@@ -306,9 +299,8 @@ impl Socks5Upstream {
         let handle =
             tokio::spawn(async move {
                 loop {
-                    let (mut stream, _) = match listener.accept().await {
-                        Ok(s) => s,
-                        Err(_) => break,
+                    let Ok((mut stream, _)) = listener.accept().await else {
+                        break;
                     };
                     cc.fetch_add(1, Ordering::Relaxed);
                     tokio::spawn(async move {
@@ -368,14 +360,11 @@ impl Socks5Upstream {
                                 _ => return,
                             };
 
-                        let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                            Ok(t) => t,
-                            Err(_) => {
-                                let _ = stream
-                                    .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                                    .await;
-                                return;
-                            }
+                        let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                            let _ = stream
+                                .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                                .await;
+                            return;
                         };
 
                         if stream
@@ -439,9 +428,8 @@ impl Socks4Upstream {
 
         let handle = tokio::spawn(async move {
             loop {
-                let (mut stream, _) = match listener.accept().await {
-                    Ok(s) => s,
-                    Err(_) => break,
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
                 };
                 cc.fetch_add(1, Ordering::Relaxed);
                 tokio::spawn(async move {
@@ -472,12 +460,9 @@ impl Socks4Upstream {
 
                     let target_addr = format!("{}.{}.{}.{}:{}", ip[0], ip[1], ip[2], ip[3], port);
 
-                    let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                        Ok(t) => t,
-                        Err(_) => {
-                            let _ = stream.write_all(&[0x00, 0x5B, 0, 0, 0, 0, 0, 0]).await;
-                            return;
-                        }
+                    let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                        let _ = stream.write_all(&[0x00, 0x5B, 0, 0, 0, 0, 0, 0]).await;
+                        return;
                     };
 
                     if stream
@@ -554,15 +539,13 @@ impl TlsEchoServer {
 
         let handle = tokio::spawn(async move {
             loop {
-                let (tcp_stream, _) = match listener.accept().await {
-                    Ok(s) => s,
-                    Err(_) => break,
+                let Ok((tcp_stream, _)) = listener.accept().await else {
+                    break;
                 };
                 let acceptor = acceptor.clone();
                 tokio::spawn(async move {
-                    let mut stream = match acceptor.accept(tcp_stream).await {
-                        Ok(s) => s,
-                        Err(_) => return,
+                    let Ok(mut stream) = acceptor.accept(tcp_stream).await else {
+                        return;
                     };
                     let mut buf = [0u8; 4096];
                     loop {

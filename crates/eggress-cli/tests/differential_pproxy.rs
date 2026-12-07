@@ -241,9 +241,8 @@ async fn start_eggress_server(
     let conn_protocols: Arc<[eggress_core::ProtocolId]> = config.protocols.clone().into();
     let jh = tokio::spawn(async move {
         loop {
-            let conn = match listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = listener.accept().await else {
+                break;
             };
             let config = eggress_server::ConnectionConfig {
                 routing: Arc::new(Router::new(vec![], RouteActionSpec::Direct))
@@ -707,9 +706,8 @@ async fn differential_socks5_udp_associate() {
     let udp_jh = tokio::spawn(async move {
         let mut buf = [0u8; 4096];
         loop {
-            let (n, peer) = match udp_listener.recv_from(&mut buf).await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((n, peer)) = udp_listener.recv_from(&mut buf).await else {
+                break;
             };
             let _ = udp_listener.send_to(&buf[..n], peer).await;
         }
@@ -950,9 +948,8 @@ async fn differential_socks5_through_http_upstream() {
 
     let socks5_jh = tokio::spawn(async move {
         loop {
-            let conn = match socks5_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = socks5_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 use eggress_protocol_socks::socks5::server::{
@@ -1079,9 +1076,8 @@ async fn differential_socks5_through_socks5_upstream() {
 
     let socks5_jh = tokio::spawn(async move {
         loop {
-            let conn = match socks5_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = socks5_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 use eggress_protocol_socks::socks5::server::{
@@ -1230,9 +1226,8 @@ async fn differential_socks5_auth_failure() {
 
     let socks5_jh = tokio::spawn(async move {
         loop {
-            let conn = match socks5_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = socks5_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 use eggress_protocol_socks::socks5::server::{
@@ -1351,9 +1346,8 @@ async fn differential_http_auth_failure() {
 
     let http_jh = tokio::spawn(async move {
         loop {
-            let conn = match http_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = http_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let stream = conn.stream;
@@ -2287,9 +2281,8 @@ async fn differential_auth_failure_class() {
         let conn_protocols: Arc<[eggress_core::ProtocolId]> = config.protocols.clone().into();
         let jh = tokio::spawn(async move {
             loop {
-                let conn = match listener.accept().await {
-                    Ok(c) => c,
-                    Err(_) => break,
+                let Ok(conn) = listener.accept().await else {
+                    break;
                 };
                 let config = eggress_server::ConnectionConfig {
                     routing: Arc::new(Router::new(vec![], RouteActionSpec::Direct))
@@ -2915,9 +2908,8 @@ async fn differential_http_connect_ipv6_target() {
     let ipv6_addr = ipv6_listener.local_addr().unwrap();
     let echo_jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match ipv6_listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = ipv6_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -3133,9 +3125,8 @@ async fn differential_socks5_connect_ipv6() {
     let ipv6_addr = ipv6_listener.local_addr().unwrap();
     let echo_jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match ipv6_listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = ipv6_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -3334,9 +3325,8 @@ async fn start_http_origin() -> (std::net::SocketAddr, tokio::task::JoinHandle<(
     let addr = listener.local_addr().unwrap();
     let jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 4096];
@@ -3856,9 +3846,8 @@ async fn start_tcp_echo_with_delay(
     let addr = listener.local_addr().unwrap();
     let jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
@@ -4041,9 +4030,8 @@ async fn differential_http_connect_server_half_close() {
     let echo_addr = listener.local_addr().unwrap();
     let echo_jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -4180,9 +4168,8 @@ async fn differential_http_connect_fragmented_upstream_payload() {
     let echo_addr = listener.local_addr().unwrap();
     let echo_jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -4250,9 +4237,8 @@ async fn differential_http_forward_upstream_connection_close() {
     let origin_addr = listener.local_addr().unwrap();
     let origin_jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 4096];
@@ -4948,9 +4934,8 @@ async fn differential_socks5_server_half_close() {
     let echo_addr = listener.local_addr().unwrap();
     let echo_jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];

@@ -282,12 +282,9 @@ impl<W: StandaloneWire> Session<W> {
     }
 
     async fn handle_datagram(&mut self, packet: &[u8], client_addr: SocketAddr) {
-        let decoded = match self.wire.decode_request(packet, &self.params.limits) {
-            Ok(decoded) => decoded,
-            Err(()) => {
-                self.wire.record_undecodable();
-                return;
-            }
+        let Ok(decoded) = self.wire.decode_request(packet, &self.params.limits) else {
+            self.wire.record_undecodable();
+            return;
         };
 
         if validate_standalone_target(&decoded.target, self.params.allow_private_egress).is_err() {
@@ -511,13 +508,10 @@ impl<W: StandaloneWire> Session<W> {
                         }
                         std::collections::hash_map::Entry::Vacant(e) => {
                             let hop = &chain.hops[0];
-                            let upstream_addr = match resolve_endpoint(&hop.endpoint).await {
-                                Ok(addr) => addr,
-                                Err(_) => {
-                                    self.params.metrics.record_standalone_rejected();
-                                    drop(pending_lease);
-                                    return;
-                                }
+                            let Ok(upstream_addr) = resolve_endpoint(&hop.endpoint).await else {
+                                self.params.metrics.record_standalone_rejected();
+                                drop(pending_lease);
+                                return;
                             };
 
                             let udp_socket =
@@ -608,19 +602,16 @@ impl<W: StandaloneWire> Session<W> {
                             e.into_mut()
                         }
                         std::collections::hash_map::Entry::Vacant(e) => {
-                            let flow = match open_composed_udp_upstream(
+                            let Ok(flow) = open_composed_udp_upstream(
                                 upstream.clone(),
                                 (*chain).clone(),
                                 local_udp_bind_addr(),
                                 active_lease,
                             )
                             .await
-                            {
-                                Ok(flow) => flow,
-                                Err(_) => {
-                                    self.params.metrics.record_standalone_rejected();
-                                    return;
-                                }
+                            else {
+                                self.params.metrics.record_standalone_rejected();
+                                return;
                             };
                             let recv_task = spawn_composed_recv(
                                 flow.socket.clone(),

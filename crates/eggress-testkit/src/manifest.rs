@@ -349,14 +349,8 @@ pub fn validate_manifest(manifest: &FullManifest) -> Result<(), ValidationErrors
         }
 
         // Remaining cross-field checks require valid enum values
-        let status = match status {
-            Ok(s) => s,
-            Err(_) => continue,
-        };
-        let evidence = match evidence {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
+        let Ok(status) = status else { continue };
+        let Ok(evidence) = evidence else { continue };
 
         // compatible status → evidence must also be compatible
         if status == EgressStatus::Compatible && evidence != EvidenceLevel::Compatible {
@@ -1090,12 +1084,9 @@ mod tests {
 
     #[test]
     fn validate_real_manifest() {
-        let path = match find_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("manifest file not found, skipping");
-                return;
-            }
+        let Some(path) = find_manifest_path() else {
+            eprintln!("manifest file not found, skipping");
+            return;
         };
         eprintln!("Validating manifest at: {}", path.display());
         match validate_manifest_file(&path) {
@@ -1152,12 +1143,9 @@ mod tests {
             "python_wheel_ci_workflow",
         ];
 
-        let manifest_path = match find_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("manifest not found, skipping");
-                return;
-            }
+        let Some(manifest_path) = find_manifest_path() else {
+            eprintln!("manifest not found, skipping");
+            return;
         };
         let manifest = validate_manifest_file(&manifest_path).expect("manifest should be valid");
 
@@ -1276,12 +1264,9 @@ mod tests {
 
     #[test]
     fn compatibility_evidence_doc_matches_manifest() {
-        let manifest_path = match find_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("manifest not found, skipping");
-                return;
-            }
+        let Some(manifest_path) = find_manifest_path() else {
+            eprintln!("manifest not found, skipping");
+            return;
         };
         let manifest = validate_manifest_file(&manifest_path).expect("manifest should be valid");
 
@@ -1332,12 +1317,9 @@ mod tests {
 
     #[test]
     fn readme_pproxy_compatible_claims_match_manifest() {
-        let manifest_path = match find_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("manifest not found, skipping");
-                return;
-            }
+        let Some(manifest_path) = find_manifest_path() else {
+            eprintln!("manifest not found, skipping");
+            return;
         };
         let manifest = validate_manifest_file(&manifest_path).expect("manifest should be valid");
 
@@ -1408,12 +1390,9 @@ mod tests {
 
     #[test]
     fn parity_matrix_compatible_claims_match_manifest() {
-        let manifest_path = match find_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("manifest not found, skipping");
-                return;
-            }
+        let Some(manifest_path) = find_manifest_path() else {
+            eprintln!("manifest not found, skipping");
+            return;
         };
         let manifest = validate_manifest_file(&manifest_path).expect("manifest should be valid");
 

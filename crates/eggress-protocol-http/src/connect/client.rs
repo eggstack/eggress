@@ -1033,9 +1033,8 @@ mod tests {
             b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n".to_vec(),
         )
         .await;
-        let err = match result {
-            Err(e) => e,
-            Ok(_) => panic!("expected 407 error"),
+        let Err(err) = result else {
+            panic!("expected 407 error")
         };
         let display = format!("{err}");
         let debug = format!("{err:?}");

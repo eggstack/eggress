@@ -13,9 +13,8 @@ use super::resolve_password;
 use super::rules::compile_protocol;
 
 pub(crate) fn compile_listeners(config: &ConfigFile) -> Result<Vec<ListenerConfig>, ConfigError> {
-    let listeners = match &config.listeners {
-        Some(l) => l,
-        None => return Ok(vec![]),
+    let Some(listeners) = &config.listeners else {
+        return Ok(vec![]);
     };
 
     listeners

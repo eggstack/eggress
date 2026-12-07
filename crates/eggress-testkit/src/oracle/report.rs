@@ -420,9 +420,8 @@ fn truncate(s: &str, max_len: usize) -> String {
 }
 
 fn detect_pproxy_version() -> Option<String> {
-    let python = match std::panic::catch_unwind(crate::differential::find_python_binary) {
-        Ok(p) => p,
-        Err(_) => return None,
+    let Ok(python) = std::panic::catch_unwind(crate::differential::find_python_binary) else {
+        return None;
     };
     Command::new(&python)
         .args([

@@ -458,9 +458,8 @@ client_action = "udp_echo_roundtrip"
         if !scenarios_dir.exists() {
             return;
         }
-        let entries = match std::fs::read_dir(&scenarios_dir) {
-            Ok(e) => e,
-            Err(_) => return,
+        let Ok(entries) = std::fs::read_dir(&scenarios_dir) else {
+            return;
         };
         for entry in entries.flatten() {
             let path = entry.path();

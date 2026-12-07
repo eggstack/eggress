@@ -1763,13 +1763,18 @@ fn unhealthy_fallback_preserves_scheduler_distribution() {
 
     let first = router.select(&router.decide(&req), &req).unwrap();
     let second = router.select(&router.decide(&req), &req).unwrap();
-    let first_id = match first {
-        SelectedRoute::Upstream { upstream, .. } => upstream,
-        _ => panic!("expected upstream route"),
+    let SelectedRoute::Upstream {
+        upstream: first_id, ..
+    } = first
+    else {
+        panic!("expected upstream route")
     };
-    let second_id = match second {
-        SelectedRoute::Upstream { upstream, .. } => upstream,
-        _ => panic!("expected upstream route"),
+    let SelectedRoute::Upstream {
+        upstream: second_id,
+        ..
+    } = second
+    else {
+        panic!("expected upstream route")
     };
     assert_ne!(first_id, second_id);
 }

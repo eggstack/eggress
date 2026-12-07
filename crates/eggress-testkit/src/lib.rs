@@ -41,9 +41,8 @@ pub async fn start_echo_server() -> (SocketAddr, tokio::task::JoinHandle<()>) {
 
     let jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -74,9 +73,8 @@ pub async fn start_half_close_server() -> (SocketAddr, tokio::task::JoinHandle<(
 
     let jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut data = Vec::new();
@@ -106,9 +104,8 @@ pub async fn start_http_origin_server() -> (SocketAddr, tokio::task::JoinHandle<
 
     let jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 // Read the full request (headers + any body)

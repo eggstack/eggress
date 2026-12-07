@@ -897,15 +897,12 @@ fn main() {
 
             if Mode::Check == mode {
                 // Read existing report
-                let existing = match fs::read_to_string(&output_path) {
-                    Ok(c) => c,
-                    Err(_) => {
-                        eprintln!(
-                            "error: cannot read existing report at {}",
-                            output_path.display()
-                        );
-                        std::process::exit(1);
-                    }
+                let Ok(existing) = fs::read_to_string(&output_path) else {
+                    eprintln!(
+                        "error: cannot read existing report at {}",
+                        output_path.display()
+                    );
+                    std::process::exit(1);
                 };
 
                 let normalized_existing = normalize_timestamps(&existing);

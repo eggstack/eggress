@@ -107,15 +107,14 @@ impl Socks5UdpTestServer {
         let per_conn_bind = udp_bind.to_string();
         tokio::spawn(async move {
             loop {
-                let (stream, _peer) = match tcp_listener.accept().await {
-                    Ok(v) => v,
-                    Err(_) => continue,
+                let Ok((stream, _peer)) = tcp_listener.accept().await else {
+                    continue;
                 };
 
                 let mode = mode.clone();
-                let udp_socket = match tokio::net::UdpSocket::bind(per_conn_bind.as_str()).await {
-                    Ok(s) => s,
-                    Err(_) => continue,
+                let Ok(udp_socket) = tokio::net::UdpSocket::bind(per_conn_bind.as_str()).await
+                else {
+                    continue;
                 };
                 let tx = tx.clone();
 

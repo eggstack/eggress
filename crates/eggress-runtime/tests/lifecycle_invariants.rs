@@ -52,9 +52,8 @@ async fn start_tcp_echo() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -80,9 +79,8 @@ async fn start_socks5_upstream() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
             };
             tokio::spawn(async move {
                 let mut header = [0u8; 2];
@@ -113,14 +111,11 @@ async fn start_socks5_upstream() -> std::net::SocketAddr {
                     }
                     _ => return,
                 };
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => {
-                        let _ = stream
-                            .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                            .await;
-                        return;
-                    }
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    let _ = stream
+                        .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                        .await;
+                    return;
                 };
                 if stream
                     .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])

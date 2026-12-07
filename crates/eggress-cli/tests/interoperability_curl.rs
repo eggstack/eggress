@@ -58,9 +58,8 @@ async fn start_eggress_server(
         config.protocols.clone().into();
     let jh = tokio::spawn(async move {
         loop {
-            let conn = match listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = listener.accept().await else {
+                break;
             };
             let config = ConnectionConfig {
                 routing: Arc::new(Router::new(vec![], RouteActionSpec::Direct))

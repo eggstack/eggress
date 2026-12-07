@@ -433,9 +433,8 @@ mod tests {
 
         let proxy_jh = tokio::spawn(async move {
             loop {
-                let conn = match listener.accept().await {
-                    Ok(c) => c,
-                    Err(_) => break,
+                let Ok(conn) = listener.accept().await else {
+                    break;
                 };
                 let routing = routing.clone();
                 let config = ConnectionConfig {

@@ -260,9 +260,8 @@ fn generate_dry_run_commands(
     platform: &str,
     settings: Option<&SystemProxySettings>,
 ) -> Vec<Command> {
-    let settings = match settings {
-        Some(s) => s,
-        None => return Vec::new(),
+    let Some(settings) = settings else {
+        return Vec::new();
     };
 
     match platform {

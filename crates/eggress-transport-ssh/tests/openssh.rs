@@ -237,16 +237,15 @@ async fn openssh_password_failure_is_redacted_and_reconnect_is_explicit() {
     };
     let (echo_addr, echo_task) = start_echo().await;
     let cache = SshSessionCache::new_compatibility();
-    let error = match open_channel_with_key(
+    let Err(error) = open_channel_with_key(
         &cache,
         fixture.password_key("definitely-not-the-password"),
         fixture.addr,
         echo_addr,
     )
     .await
-    {
-        Ok(_) => panic!("invalid password unexpectedly authenticated"),
-        Err(error) => error,
+    else {
+        panic!("invalid password unexpectedly authenticated")
     };
     assert!(
         matches!(error, SshTransportError::AuthenticationFailed),

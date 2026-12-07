@@ -267,32 +267,23 @@ pub async fn handle_request(
                     );
                 }
             };
-            let target_str = match body.get("target").and_then(|v| v.as_str()) {
-                Some(s) => s,
-                None => {
-                    return build_json_response(
-                        400,
-                        serde_json::json!({"error": "missing 'target' field"}).to_string(),
-                    );
-                }
+            let Some(target_str) = body.get("target").and_then(|v| v.as_str()) else {
+                return build_json_response(
+                    400,
+                    serde_json::json!({"error": "missing 'target' field"}).to_string(),
+                );
             };
-            let listener_str = match body.get("listener").and_then(|v| v.as_str()) {
-                Some(s) => s,
-                None => {
-                    return build_json_response(
-                        400,
-                        serde_json::json!({"error": "missing 'listener' field"}).to_string(),
-                    );
-                }
+            let Some(listener_str) = body.get("listener").and_then(|v| v.as_str()) else {
+                return build_json_response(
+                    400,
+                    serde_json::json!({"error": "missing 'listener' field"}).to_string(),
+                );
             };
-            let protocol_str = match body.get("protocol").and_then(|v| v.as_str()) {
-                Some(s) => s,
-                None => {
-                    return build_json_response(
-                        400,
-                        serde_json::json!({"error": "missing 'protocol' field"}).to_string(),
-                    );
-                }
+            let Some(protocol_str) = body.get("protocol").and_then(|v| v.as_str()) else {
+                return build_json_response(
+                    400,
+                    serde_json::json!({"error": "missing 'protocol' field"}).to_string(),
+                );
             };
             let target: eggress_core::TargetAddr = match target_str.parse() {
                 Ok(t) => t,

@@ -54,9 +54,8 @@ async fn start_tcp_echo() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -82,9 +81,8 @@ async fn start_socks5_proxy() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
             };
             tokio::spawn(async move {
                 let mut header = [0u8; 2];
@@ -127,14 +125,11 @@ async fn start_socks5_proxy() -> std::net::SocketAddr {
                     _ => return,
                 };
 
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => {
-                        let _ = stream
-                            .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                            .await;
-                        return;
-                    }
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    let _ = stream
+                        .write_all(&[0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                        .await;
+                    return;
                 };
 
                 if stream
@@ -167,9 +162,8 @@ async fn start_http_proxy() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
             };
             tokio::spawn(async move {
                 let mut request = Vec::new();
@@ -198,12 +192,9 @@ async fn start_http_proxy() -> std::net::SocketAddr {
 
                 let target_addr = parts[1].to_string();
 
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => {
-                        let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
-                        return;
-                    }
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
+                    return;
                 };
 
                 if stream
@@ -236,9 +227,8 @@ async fn start_socks4_proxy() -> std::net::SocketAddr {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => continue,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
             };
             tokio::spawn(async move {
                 let mut header = [0u8; 8];
@@ -267,12 +257,9 @@ async fn start_socks4_proxy() -> std::net::SocketAddr {
 
                 let target_addr = format!("{}.{}.{}.{}:{}", ip[0], ip[1], ip[2], ip[3], port);
 
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => {
-                        let _ = stream.write_all(&[0x00, 0x5B, 0, 0, 0, 0, 0, 0]).await;
-                        return;
-                    }
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    let _ = stream.write_all(&[0x00, 0x5B, 0, 0, 0, 0, 0, 0]).await;
+                    return;
                 };
 
                 if stream
@@ -690,17 +677,15 @@ async fn socks5_to_trojan_chain() {
 
     tokio::spawn(async move {
         loop {
-            let (stream, _) = match trojan_listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = trojan_listener.accept().await else {
+                break;
             };
             let acceptor = acceptor.clone();
             let expected_hash = expected_hash.clone();
             let echo_addr = echo_addr;
             tokio::spawn(async move {
-                let tls_stream = match acceptor.accept(stream).await {
-                    Ok(s) => s,
-                    Err(_) => return,
+                let Ok(tls_stream) = acceptor.accept(stream).await else {
+                    return;
                 };
 
                 // Read the Trojan header: hash(56) + CRLF + CMD(1) + ATYP + addr + port(2) + CRLF
@@ -716,9 +701,8 @@ async fn socks5_to_trojan_chain() {
                 if buf.len() < 68 {
                     return;
                 }
-                let received_hash = match std::str::from_utf8(&buf[..56]) {
-                    Ok(h) => h,
-                    Err(_) => return,
+                let Ok(received_hash) = std::str::from_utf8(&buf[..56]) else {
+                    return;
                 };
                 if received_hash != expected_hash {
                     return; // Wrong password — drop connection (Trojan behavior)
@@ -761,9 +745,8 @@ async fn socks5_to_trojan_chain() {
 
                 // For this test, we connect directly to the echo server
                 let target_addr = format!("{}:{}", echo_addr.ip(), echo_addr.port());
-                let target = match tokio::net::TcpStream::connect(&target_addr).await {
-                    Ok(t) => t,
-                    Err(_) => return,
+                let Ok(target) = tokio::net::TcpStream::connect(&target_addr).await else {
+                    return;
                 };
 
                 let (mut cr, mut cw) = tokio::io::split(reader);

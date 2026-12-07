@@ -70,9 +70,8 @@ pub(crate) async fn accept_socks5(
     // Handle auth if required
     let mut identity = cached.unwrap_or(ClientIdentity::Anonymous);
     if selected_method == AUTH_USERNAME_PASSWORD {
-        let (username, password, _) = match auth_credentials(auth) {
-            Some(creds) => creds,
-            None => return Err(AcceptError::AuthenticationFailed),
+        let Some((username, password, _)) = auth_credentials(auth) else {
+            return Err(AcceptError::AuthenticationFailed);
         };
         match read_auth_request(&mut reader, username, password).await {
             Ok(client_username) => {

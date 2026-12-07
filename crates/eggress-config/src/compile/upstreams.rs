@@ -165,9 +165,8 @@ pub(crate) fn compile_h2_config(
 }
 
 pub(crate) fn compile_upstreams(config: &ConfigFile) -> Result<Vec<UpstreamConfig>, ConfigError> {
-    let upstreams = match &config.upstreams {
-        Some(u) => u,
-        None => return Ok(vec![]),
+    let Some(upstreams) = &config.upstreams else {
+        return Ok(vec![]);
     };
 
     upstreams
@@ -226,9 +225,8 @@ pub(crate) fn compile_upstreams(config: &ConfigFile) -> Result<Vec<UpstreamConfi
 }
 
 pub(crate) fn compile_groups(config: &ConfigFile) -> Result<Vec<UpstreamGroupConfig>, ConfigError> {
-    let groups = match &config.upstream_groups {
-        Some(g) => g,
-        None => return Ok(vec![]),
+    let Some(groups) = &config.upstream_groups else {
+        return Ok(vec![]);
     };
 
     groups

@@ -666,25 +666,22 @@ async fn execute_http_forward(
                     Ok::<_, eggress_protocol_http::HttpError>(report)
                 }
                 .await;
-                let body_report = match body_result {
-                    Ok(report) => report,
-                    Err(_) => {
-                        let _ = opened.stream.shutdown().await;
-                        let _ = client.shutdown().await;
-                        return SessionReport {
-                            protocol: None,
-                            target: last_target,
-                            route: last_route,
-                            bytes_upstream: total_bytes_upstream + head_bytes,
-                            bytes_downstream: total_bytes_downstream,
-                            outcome: SessionOutcome::ClientProtocolError,
-                            failure: Some(FailureCategory::Protocol),
-                            rule_id: last_rule_id,
-                            upstream_group: last_upstream_group,
-                            upstream_id: last_upstream_id,
-                            selection_reason: last_selection_reason,
-                        };
-                    }
+                let Ok(body_report) = body_result else {
+                    let _ = opened.stream.shutdown().await;
+                    let _ = client.shutdown().await;
+                    return SessionReport {
+                        protocol: None,
+                        target: last_target,
+                        route: last_route,
+                        bytes_upstream: total_bytes_upstream + head_bytes,
+                        bytes_downstream: total_bytes_downstream,
+                        outcome: SessionOutcome::ClientProtocolError,
+                        failure: Some(FailureCategory::Protocol),
+                        rule_id: last_rule_id,
+                        upstream_group: last_upstream_group,
+                        upstream_id: last_upstream_id,
+                        selection_reason: last_selection_reason,
+                    };
                 };
 
                 total_bytes_upstream += head_bytes + body_report.wire_bytes;

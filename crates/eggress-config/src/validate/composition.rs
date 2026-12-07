@@ -54,17 +54,14 @@ pub fn validate_config_composition(config: &ConfigFile) -> Vec<ConfigWarning> {
     let mut warnings = Vec::new();
 
     // Load the composition matrix directly (no testkit dependency)
-    let matrix = match load_composition_matrix() {
-        Some(m) => m,
-        None => {
-            warnings.push(ConfigWarning {
-                path: "composition_matrix".to_string(),
-                message: "composition matrix not found relative to the working directory; \
-                          protocol composition warnings are suppressed"
-                    .to_string(),
-            });
-            return warnings;
-        }
+    let Some(matrix) = load_composition_matrix() else {
+        warnings.push(ConfigWarning {
+            path: "composition_matrix".to_string(),
+            message: "composition matrix not found relative to the working directory; \
+                      protocol composition warnings are suppressed"
+                .to_string(),
+        });
+        return warnings;
     };
 
     // Collect listener protocols from the `protocols` field

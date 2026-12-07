@@ -385,9 +385,8 @@ async fn start_eggress_server(
     let conn_protocols: Arc<[eggress_core::ProtocolId]> = config.protocols.clone().into();
     let jh = tokio::spawn(async move {
         loop {
-            let conn = match listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = listener.accept().await else {
+                break;
             };
             let config = eggress_server::ConnectionConfig {
                 routing: Arc::new(Router::new(vec![], RouteActionSpec::Direct))
@@ -461,9 +460,8 @@ async fn start_http_origin() -> (std::net::SocketAddr, tokio::task::JoinHandle<(
     let addr = listener.local_addr().unwrap();
     let jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 4096];

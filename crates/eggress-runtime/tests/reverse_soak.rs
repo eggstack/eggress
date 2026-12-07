@@ -46,9 +46,8 @@ async fn start_echo_server() -> (tokio::task::JoinHandle<()>, std::net::SocketAd
     let addr = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => return,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
             };
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 4096];

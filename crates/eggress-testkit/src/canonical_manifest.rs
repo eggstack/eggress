@@ -1200,12 +1200,9 @@ mod tests {
 
     #[test]
     fn validate_real_canonical_manifest() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         eprintln!("Validating canonical manifest at: {}", path.display());
         match validate_canonical_manifest_file(&path) {
@@ -1237,12 +1234,9 @@ mod tests {
 
     #[test]
     fn parity_manifest_consistency() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping parity consistency test");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping parity consistency test");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1527,12 +1521,9 @@ mod tests {
     /// the Python bindings or runtime supervisor.
     #[test]
     fn python_features_manifest_consistency() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping python features consistency");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping python features consistency");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1586,12 +1577,9 @@ mod tests {
     /// upstream capabilities in the active manifest.
     #[test]
     fn false_gap_cli_entries_are_absent() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1613,12 +1601,9 @@ mod tests {
     /// Corrective-pass contract test: cli.test must not claim subprocess delegation.
     #[test]
     fn cli_test_no_stale_subprocess_wording() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1653,12 +1638,9 @@ mod tests {
     /// Corrective-pass contract test: cli.sys must not advertise a nonexistent apply CLI.
     #[test]
     fn cli_sys_no_stale_apply_cli_claim() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1690,12 +1672,9 @@ mod tests {
     /// construct the four exotic names, which is a narrower and separate fact.
     #[test]
     fn parity_features_no_stale_opt_in_wording() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1735,12 +1714,9 @@ mod tests {
     /// Corrective-pass contract test: system_proxy.apply must not claim drop_in.
     #[test]
     fn system_proxy_apply_not_cli_command() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1782,12 +1758,9 @@ mod tests {
     /// The optional compatibility distribution owns the top-level pproxy namespace.
     #[test]
     fn python_importable_package_matches_wheel_contract() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");
@@ -1837,12 +1810,9 @@ mod tests {
     /// that are absent from the frozen upstream source.
     #[test]
     fn matrix_excludes_false_upstream_surfaces() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let workspace_root = path
             .parent()
@@ -1873,12 +1843,9 @@ mod tests {
     /// requiring a second full manifest in Rust source.
     #[test]
     fn manifest_diagnostic_tiers_match_rust_reporter() {
-        let path = match find_canonical_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("canonical manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_canonical_manifest_path() else {
+            eprintln!("canonical manifest not found, skipping");
+            return;
         };
         let manifest =
             validate_canonical_manifest_file(&path).expect("canonical manifest should be valid");

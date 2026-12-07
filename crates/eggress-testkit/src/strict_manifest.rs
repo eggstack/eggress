@@ -1470,12 +1470,9 @@ mod tests {
 
     #[test]
     fn validate_real_strict_manifest() {
-        let path = match find_strict_manifest_path() {
-            Some(p) => p,
-            None => {
-                eprintln!("strict manifest not found, skipping");
-                return;
-            }
+        let Some(path) = find_strict_manifest_path() else {
+            eprintln!("strict manifest not found, skipping");
+            return;
         };
         eprintln!("Validating strict manifest at: {}", path.display());
         match validate_strict_manifest_file(&path) {

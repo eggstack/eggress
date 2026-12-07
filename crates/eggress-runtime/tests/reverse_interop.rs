@@ -168,9 +168,8 @@ async fn reverse_payload_byte_equality_eggress_loopback() {
 
     let echo_task = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match target_listener.accept().await {
-                Ok(s) => s,
-                Err(_) => return,
+            let Ok((mut stream, _)) = target_listener.accept().await else {
+                return;
             };
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 4096];

@@ -718,9 +718,8 @@ async fn test_eggress_server_pproxy_socks5_client() {
         eggress_config.protocols.clone().into();
     let eggress_jh = tokio::spawn(async move {
         loop {
-            let conn = match eggress_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = eggress_listener.accept().await else {
+                break;
             };
             let config = eggress_server::ConnectionConfig {
                 routing: Arc::new(Router::new(vec![], RouteActionSpec::Direct))
@@ -811,9 +810,8 @@ async fn test_eggress_server_pproxy_http_client() {
         eggress_config.protocols.clone().into();
     let eggress_jh = tokio::spawn(async move {
         loop {
-            let conn = match eggress_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = eggress_listener.accept().await else {
+                break;
             };
             let config = eggress_server::ConnectionConfig {
                 routing: Arc::new(Router::new(vec![], RouteActionSpec::Direct))

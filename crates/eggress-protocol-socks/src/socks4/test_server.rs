@@ -49,9 +49,8 @@ impl TestServerHandle {
 
     async fn run(listener: TcpListener, mode: TestServerMode) {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
 
             let mode = mode.clone();

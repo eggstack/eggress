@@ -681,17 +681,16 @@ mod tests {
         let counters_inner = counters.clone();
         let handle = tokio::spawn(async move {
             loop {
-                let (stream, _) = match listener.accept().await {
-                    Ok(s) => s,
-                    Err(_) => return,
+                let Ok((stream, _)) = listener.accept().await else {
+                    return;
                 };
                 let counters = counters_inner.clone();
                 let server_config = server_config.clone();
                 tokio::spawn(async move {
                     let boxed: eggress_core::BoxStream = Box::new(stream);
-                    let tls = match eggress_transport_tls::tls_accept(boxed, server_config).await {
-                        Ok(s) => s,
-                        Err(_) => return,
+                    let Ok(tls) = eggress_transport_tls::tls_accept(boxed, server_config).await
+                    else {
+                        return;
                     };
                     counters
                         .tls_accepts

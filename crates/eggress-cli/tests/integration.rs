@@ -142,9 +142,8 @@ async fn test_http_connect_to_echo() {
 
     let proxy_jh = tokio::spawn(async move {
         loop {
-            let conn = match proxy_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = proxy_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let stream = conn.stream;
@@ -204,9 +203,8 @@ async fn test_http_connect_domain_target() {
 
     let proxy_jh = tokio::spawn(async move {
         loop {
-            let conn = match proxy_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = proxy_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let stream = conn.stream;
@@ -376,9 +374,8 @@ fn spawn_socks5_server_task(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
-            let conn = match listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 use eggress_protocol_socks::socks5::server::{
@@ -468,9 +465,8 @@ fn spawn_socks4_server_task(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
-            let conn = match listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 use eggress_protocol_socks::socks4::server::{
@@ -541,9 +537,8 @@ async fn test_http_to_socks5_chain() {
 
     let http_jh = tokio::spawn(async move {
         loop {
-            let conn = match http_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = http_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let stream = conn.stream;
@@ -620,9 +615,8 @@ async fn test_socks5_to_http_chain() {
 
     let http_jh = tokio::spawn(async move {
         loop {
-            let conn = match http_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = http_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let stream = conn.stream;
@@ -655,9 +649,8 @@ async fn test_socks5_to_http_chain() {
 
     let socks5_jh = tokio::spawn(async move {
         loop {
-            let conn = match socks5_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = socks5_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 use eggress_protocol_socks::socks5::server::{
@@ -759,22 +752,20 @@ async fn test_http_forward_proxy() {
 
     let proxy_jh = tokio::spawn(async move {
         loop {
-            let conn = match proxy_listener.accept().await {
-                Ok(c) => c,
-                Err(_) => break,
+            let Ok(conn) = proxy_listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 let stream = conn.stream;
-                let (request, mut client_stream) =
-                    match eggress_protocol_http::forward_request(stream).await {
-                        Ok(r) => r,
-                        Err(_) => return,
-                    };
+                let Ok((request, mut client_stream)) =
+                    eggress_protocol_http::forward_request(stream).await
+                else {
+                    return;
+                };
                 let target = request.target.clone();
                 let connector = DirectConnector;
-                let mut upstream = match connector.connect(&target).await {
-                    Ok(s) => s,
-                    Err(_) => return,
+                let Ok(mut upstream) = connector.connect(&target).await else {
+                    return;
                 };
                 let origin_req = eggress_protocol_http::build_origin_request(&request);
                 let _ = upstream.write_all(origin_req.as_bytes()).await;

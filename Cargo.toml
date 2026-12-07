@@ -192,6 +192,9 @@ all = { level = "warn", priority = -1 }
 uninlined_format_args = "warn"
 # `|x| x.method()` becomes `Type::method` when the closure adds nothing.
 redundant_closure_for_method_calls = "warn"
+# `let Some(x) = opt else { return ... }` instead of a two-arm `match` whose
+# only job is to unwrap or bail.
+manual_let_else = "warn"
 # A `&T` parameter is preferred where ownership is not taken. Zero hits today;
 # it is here to keep it that way.
 ptr_arg = "warn"

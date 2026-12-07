@@ -478,12 +478,11 @@ async fn pproxy_connector_ssh_auth_failure_is_fail_closed_and_redacted() {
         fixture.addr.port()
     );
     let connector = eggress_embed::outbound::OutboundConnector::from_pproxy_uri(&uri).unwrap();
-    let error = match connector
+    let Err(error) = connector
         .connect_tcp(&echo_addr.ip().to_string(), echo_addr.port())
         .await
-    {
-        Ok(_) => panic!("invalid SSH credentials must not fall back to direct egress"),
-        Err(error) => error,
+    else {
+        panic!("invalid SSH credentials must not fall back to direct egress")
     };
     let rendered = format!("{error:?} {error}");
     assert!(
@@ -503,12 +502,11 @@ async fn native_toml_connector_rejects_untrusted_ssh_host_key() {
     };
     let (echo_addr, echo_task) = start_echo().await;
     let connector = eggress_embed::outbound::OutboundConnector::from_toml(&fixture.toml()).unwrap();
-    let error = match connector
+    let Err(error) = connector
         .connect_tcp(&echo_addr.ip().to_string(), echo_addr.port())
         .await
-    {
-        Ok(_) => panic!("native SSH must verify the host key"),
-        Err(error) => error,
+    else {
+        panic!("native SSH must verify the host key")
     };
     let rendered = format!("{error:?} {error}");
     assert!(

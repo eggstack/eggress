@@ -246,9 +246,8 @@ impl ReverseServer {
         config: &ReverseServerConfig,
         state: &ReverseServerState,
     ) -> Result<Option<TcpListener>, ProtocolError> {
-        let external_bind = match config.external_bind {
-            Some(addr) => addr,
-            None => return Ok(None),
+        let Some(external_bind) = config.external_bind else {
+            return Ok(None);
         };
         if !config.is_bind_allowed(external_bind) {
             state.denied_bind.fetch_add(1, Ordering::Relaxed);

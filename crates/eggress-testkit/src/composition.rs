@@ -1040,9 +1040,8 @@ mod tests {
         // Load manifest capability IDs from the canonical manifest
         let manifest_path = manifest_path_from_matrix(&matrix_path);
         let mut manifest_ids: HashSet<&str> = HashSet::new();
-        let manifest_content = match fs::read_to_string(&manifest_path) {
-            Ok(c) => c,
-            Err(_) => return, // manifest not available in this test environment
+        let Ok(manifest_content) = fs::read_to_string(&manifest_path) else {
+            return;
         };
         let manifest_value: toml::Value = match manifest_content.parse() {
             Ok(v) => v,

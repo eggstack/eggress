@@ -10,9 +10,8 @@ use super::resolve_password;
 pub(crate) fn compile_reverse_servers(
     config: &ConfigFile,
 ) -> Result<Vec<CompiledReverseServerConfig>, ConfigError> {
-    let servers = match &config.reverse_servers {
-        Some(s) => s,
-        None => return Ok(vec![]),
+    let Some(servers) = &config.reverse_servers else {
+        return Ok(vec![]);
     };
 
     servers
@@ -92,10 +91,7 @@ pub(crate) fn compile_reverse_server_tls(
     tls: Option<&crate::model::ReverseServerTlsConfig>,
     path: &str,
 ) -> Result<Option<CompiledReverseServerTls>, ConfigError> {
-    let tls = match tls {
-        Some(t) => t,
-        None => return Ok(None),
-    };
+    let Some(tls) = tls else { return Ok(None) };
     if tls.require_client_cert && tls.client_ca.is_none() {
         return Err(ConfigError::validation(
             &format!("{path}.tls"),
@@ -153,9 +149,8 @@ pub(crate) fn compile_reverse_server_tls(
 pub(crate) fn compile_reverse_clients(
     config: &ConfigFile,
 ) -> Result<Vec<CompiledReverseClientConfig>, ConfigError> {
-    let clients = match &config.reverse_clients {
-        Some(c) => c,
-        None => return Ok(vec![]),
+    let Some(clients) = &config.reverse_clients else {
+        return Ok(vec![]);
     };
 
     clients
@@ -263,10 +258,7 @@ pub(crate) fn compile_reverse_client_tls(
     tls: Option<&crate::model::ReverseClientTlsConfig>,
     path: &str,
 ) -> Result<Option<CompiledReverseClientTls>, ConfigError> {
-    let tls = match tls {
-        Some(t) => t,
-        None => return Ok(None),
-    };
+    let Some(tls) = tls else { return Ok(None) };
     if tls.server_name.is_empty() {
         return Err(ConfigError::validation(
             &format!("{path}.tls.server_name"),

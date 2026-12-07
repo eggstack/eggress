@@ -144,9 +144,8 @@ async fn start_echo_origin() -> (std::net::SocketAddr, tokio::task::JoinHandle<(
 
     let jh = tokio::spawn(async move {
         loop {
-            let (mut stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
             };
             tokio::spawn(async move {
                 use tokio::io::AsyncReadExt;
@@ -213,9 +212,8 @@ async fn start_echo_origin() -> (std::net::SocketAddr, tokio::task::JoinHandle<(
                             }
                             let size_str =
                                 String::from_utf8_lossy(&size_line[..size_line.len() - 2]);
-                            let chunk_size = match usize::from_str_radix(size_str.trim(), 16) {
-                                Ok(size) => size,
-                                Err(_) => return,
+                            let Ok(chunk_size) = usize::from_str_radix(size_str.trim(), 16) else {
+                                return;
                             };
                             if chunk_size == 0 {
                                 let mut trail = [0u8; 2];

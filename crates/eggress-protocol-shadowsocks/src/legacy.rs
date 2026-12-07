@@ -505,17 +505,14 @@ where
 {
     // Defensive: avoid `expect` panic on invalid block length; zero output
     // in release and assert in debug for caller bugs.
-    let mut block = match blowfish::cipher::Block::<C>::try_from(input) {
-        Ok(block) => block,
-        Err(_) => {
-            debug_assert!(
-                false,
-                "Blowfish block length mismatch: expected 8, got {}",
-                input.len()
-            );
-            output.fill(0);
-            return;
-        }
+    let Ok(mut block) = blowfish::cipher::Block::<C>::try_from(input) else {
+        debug_assert!(
+            false,
+            "Blowfish block length mismatch: expected 8, got {}",
+            input.len()
+        );
+        output.fill(0);
+        return;
     };
     if output.len() != block.len() {
         debug_assert!(
@@ -535,17 +532,14 @@ fn encrypt_block_cipher05<C>(cipher: &C, input: &[u8], output: &mut [u8])
 where
     C: cast5::cipher::BlockCipherEncrypt + cast5::cipher::BlockSizeUser,
 {
-    let mut block = match cast5::cipher::Block::<C>::try_from(input) {
-        Ok(block) => block,
-        Err(_) => {
-            debug_assert!(
-                false,
-                "cipher 0.5 block length mismatch: input {input_len}",
-                input_len = input.len()
-            );
-            output.fill(0);
-            return;
-        }
+    let Ok(mut block) = cast5::cipher::Block::<C>::try_from(input) else {
+        debug_assert!(
+            false,
+            "cipher 0.5 block length mismatch: input {input_len}",
+            input_len = input.len()
+        );
+        output.fill(0);
+        return;
     };
     if output.len() != block.len() {
         debug_assert!(
@@ -920,9 +914,8 @@ fn hmac_sha1(key: &[u8], data: &[u8]) -> [u8; 20] {
     // HMAC accepts arbitrary key lengths, so construction is infallible in
     // practice; fall back to a zero MAC instead of panicking the relay task
     // on the unreachable error path.
-    let mut mac = match HmacSha1::new_from_slice(key) {
-        Ok(mac) => mac,
-        Err(_) => return [0u8; 20],
+    let Ok(mut mac) = HmacSha1::new_from_slice(key) else {
+        return [0u8; 20];
     };
     mac.update(data);
     mac.finalize().into_bytes().into()

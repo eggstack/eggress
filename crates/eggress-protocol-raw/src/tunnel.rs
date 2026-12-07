@@ -43,13 +43,10 @@ impl RawTunnelListener {
     pub async fn run(&self) -> Result<(), RawTunnelError> {
         loop {
             let (stream, peer) = self.listener.accept().await?;
-            let permit = match self.semaphore.clone().acquire_owned().await {
-                Ok(permit) => permit,
-                Err(_) => {
-                    tracing::warn!("raw tunnel connection limit reached, rejecting {}", peer);
-                    drop(stream);
-                    continue;
-                }
+            let Ok(permit) = self.semaphore.clone().acquire_owned().await else {
+                tracing::warn!("raw tunnel connection limit reached, rejecting {}", peer);
+                drop(stream);
+                continue;
             };
             let target = self.target.clone();
             let enforce_dns_rebinding_check = self.enforce_dns_rebinding_check;

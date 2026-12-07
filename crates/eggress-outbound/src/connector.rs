@@ -636,9 +636,8 @@ mod tests {
     #[test]
     fn from_chain_rejects_empty() {
         let empty = eggress_uri::ProxyChainSpec { hops: Vec::new() };
-        let err = match OutboundConnector::from_chain(empty) {
-            Err(e) => e,
-            Ok(_) => panic!("empty chain must fail"),
+        let Err(err) = OutboundConnector::from_chain(empty) else {
+            panic!("empty chain must fail")
         };
         assert!(
             matches!(err, OutboundError::Config(_)),
@@ -752,9 +751,8 @@ mod tests {
     #[test]
     fn from_toml_unsupported_version_is_config() {
         let input = toml_with_version(99);
-        let err = match OutboundConnector::from_toml(&input) {
-            Err(e) => e,
-            Ok(_) => panic!("version 99 must fail"),
+        let Err(err) = OutboundConnector::from_toml(&input) else {
+            panic!("version 99 must fail")
         };
         match &err {
             OutboundError::Config(msg) => {
@@ -771,9 +769,8 @@ mod tests {
     #[test]
     fn from_toml_malformed_is_config() {
         let input = "not valid toml {{{";
-        let err = match OutboundConnector::from_toml(input) {
-            Err(e) => e,
-            Ok(_) => panic!("malformed TOML must fail"),
+        let Err(err) = OutboundConnector::from_toml(input) else {
+            panic!("malformed TOML must fail")
         };
         assert!(
             matches!(err, OutboundError::Config(_)),
@@ -787,9 +784,8 @@ mod tests {
         // Passes TOML parsing but fails `validate_config` (invalid upstream
         // URI); must classify as `Config`.
         let input = toml_with_uri("://bad-uri");
-        let err = match OutboundConnector::from_toml(&input) {
-            Err(e) => e,
-            Ok(_) => panic!("invalid URI must fail"),
+        let Err(err) = OutboundConnector::from_toml(&input) else {
+            panic!("invalid URI must fail")
         };
         assert!(
             matches!(err, OutboundError::Config(_)),
@@ -809,9 +805,8 @@ mod tests {
             bind = "127.0.0.1:0"
             protocols = ["socks5"]
         "#;
-        let err = match OutboundConnector::from_toml(input) {
-            Err(e) => e,
-            Ok(_) => panic!("upstream-free config must fail for outbound"),
+        let Err(err) = OutboundConnector::from_toml(input) else {
+            panic!("upstream-free config must fail for outbound")
         };
         assert!(
             err.to_string().contains("no upstreams configured"),
@@ -839,9 +834,8 @@ mod tests {
         // An empty URI fails shared validation, not the empty-chain
         // branch, proving the branch is unreachable via TOML but preserved.
         let empty_uri = toml_with_uri("");
-        let err = match OutboundConnector::from_toml(&empty_uri) {
-            Err(e) => e,
-            Ok(_) => panic!("empty URI must fail"),
+        let Err(err) = OutboundConnector::from_toml(&empty_uri) else {
+            panic!("empty URI must fail")
         };
         assert!(
             matches!(err, OutboundError::Config(_)),
@@ -1007,9 +1001,8 @@ mod tests {
     fn test_from_pproxy_uri_malformed_chain_redacts_credentials() {
         let uri =
             "socks5://user_a:secret_a@127.0.0.1:1080__http://user_b:secret_b@127.0.0.1:8080__";
-        let err = match OutboundConnector::from_pproxy_uri(uri) {
-            Ok(_) => panic!("trailing __ must fail"),
-            Err(err) => err,
+        let Err(err) = OutboundConnector::from_pproxy_uri(uri) else {
+            panic!("trailing __ must fail")
         };
         let rendered = format!("{err:?} {err}");
         for secret in ["user_a", "secret_a", "user_b", "secret_b"] {

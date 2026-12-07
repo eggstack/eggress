@@ -19,9 +19,8 @@ async fn start_slow_backend() -> (std::net::SocketAddr, tokio::task::JoinHandle<
     let addr = listener.local_addr().unwrap();
     let jh = tokio::spawn(async move {
         loop {
-            let (stream, _) = match listener.accept().await {
-                Ok(s) => s,
-                Err(_) => break,
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
             };
             // Hold the connection open by sleeping forever
             tokio::spawn(async move {

@@ -33,9 +33,8 @@ impl TestProxyServer {
 
         let join = tokio::spawn(async move {
             loop {
-                let (mut stream, _) = match listener.accept().await {
-                    Ok(s) => s,
-                    Err(_) => break,
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
                 };
 
                 let mode = match &mode {

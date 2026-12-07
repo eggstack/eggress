@@ -78,18 +78,15 @@ pub async fn serve_h2_connection(
             continue;
         }
 
-        let target = match h2_target(request.uri()) {
-            Ok(target) => target,
-            Err(_) => {
-                let reply = http::Response::builder()
-                    .status(400)
-                    .body(())
-                    .expect("static response builds");
-                if let Err(error) = response.send_response(reply, true) {
-                    tracing::warn!(%error, "H2 send 400 response failed");
-                }
-                continue;
+        let Ok(target) = h2_target(request.uri()) else {
+            let reply = http::Response::builder()
+                .status(400)
+                .body(())
+                .expect("static response builds");
+            if let Err(error) = response.send_response(reply, true) {
+                tracing::warn!(%error, "H2 send 400 response failed");
             }
+            continue;
         };
 
         let cached = cached_identity(&config.authentication, peer_ip);
