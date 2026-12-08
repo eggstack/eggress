@@ -87,8 +87,13 @@ Rollup of everything since `v1.0.12`: the parity-by-default feature set
 macOS `pf` layout correction plus the pproxy UDP framing and SSR OTA-tagged
 address fixes, the additive relay idle timeout, the Python lifecycle
 concurrency fixes, and the free-threaded `cp314-cp314t` wheel with its
-GIL-disabled CI lane. The workspace version is `1.0.13`; no tag has been
-pushed and nothing is published. Release notes: `CHANGELOG.md`.
+GIL-disabled CI lane. It also carries the advisory clearances a release needs —
+`serde_json` 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, and
+`pin-project-lite` 0.2.19 after 0.2.17 was yanked — and the repository-quality
+work that changes no behaviour: an enforced lint policy, no process vocabulary
+left in Rust comments, one architecture tree behind a link guard, and `SKILL.md`
+skills. The workspace version is `1.0.13`; no tag has been pushed and nothing is
+published. Release notes: `CHANGELOG.md`.
 
 ### Closed maintenance — security remediation (2026-11-16 audit)
 
