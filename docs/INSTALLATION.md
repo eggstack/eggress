@@ -133,8 +133,8 @@ default changed: they carry the earlier feature set, which is what `slim`
 selects today. Those archives do **not** include `ssh`, `quic`, legacy crypto,
 `pproxy-legacy` or `pproxy-daemon`, so downloading `v1.0.12` does not give you
 the parity build. The `v1.0.13` release archives are built with the parity
-default; until they are published, build from source
-(`cargo install eggress-cli --locked`) to get the parity default.
+default and are published, so download them for the parity build; build from
+source (`cargo install eggress-cli --locked`) for an unsupported target.
 
 ## Windows standalone install
 

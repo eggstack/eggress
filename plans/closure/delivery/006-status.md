@@ -1,6 +1,6 @@
 # Delivery Milestone 006 — Closure Status
 
-Status: conditionally closed
+Status: closed
 
 Source implementation plan:
 
@@ -21,13 +21,13 @@ Implementation commits or pull requests:
 
 - `ca83906` — `release: add the free-threaded wheel family and a GIL-disabled lane (M006)`
 - the closure commit carrying this record (registry, roadmap, `docs/ROADMAP.md`,
-  and the `.skills/release/skill.md` correction in §13)
+  and the `.skills/release/SKILL.md` correction in §13)
 
 Named closure condition: acceptance criterion 4 — "the publish workflow produces
-and validates the complete set in a dry run" — cannot execute without a tag push
-or a manual dispatch of `publish-python.yml`, and plan §14 forbids both. Every
-other criterion is met with executed evidence; §15 states exactly what
-discharges the condition.
+and validates the complete set in a dry run" — needed a tag push or a manual
+dispatch of `publish-python.yml`. The `v1.0.13` release supplied both on
+2026-12-08; every criterion is now met with executed evidence, and §15 records
+what discharged the condition.
 
 ## 1. Executive finding
 
@@ -286,8 +286,8 @@ accepted `python-version: '3.14t'`, so no action bump was needed.
 - `docs/release/PLATFORM_SUPPORT_MATRIX.md` — per-family support table replaces
   the stale per-version list.
 - `architecture/python-bindings.md` — wheel families and abi3/abi3t status.
-- `.skills/python-bindings/skill.md` — abi3-py39 statements corrected.
-- `.skills/release/skill.md` — **corrected during closure**: it still said the
+- `.skills/python-bindings/SKILL.md` — abi3-py39 statements corrected.
+- `.skills/release/SKILL.md` — **corrected during closure**: it still said the
   publish set was "ten `cp39-abi3` wheel families plus one sdist" and
   "non-abi3 wheels" were rejected. It now states eleven wheels plus sdist, both
   families, the container build, the exact-validator tag rule, the
@@ -326,27 +326,54 @@ evidence:
 4. `publish-pypi` completes with those jobs in its `needs` chain.
 5. The run URL, artifact filenames, and totals are appended to this record.
 
-This is release time, not now: a tag push publishes to PyPI and also triggers
-`release-binaries.yml`, and a manual dispatch of `publish-python.yml`
-publishes as well. Neither is authorized by this milestone, so neither was done.
+Discharged on 2026-12-08 by the `v1.0.13` release run
+(<https://github.com/eggstack/eggress/actions/runs/48103068126>), a manual
+dispatch of `publish-python.yml` carrying the existing `v1.0.13` tag. All four
+criteria hold in that one run:
+
+| Criterion | Job | Result |
+|---|---|---|
+| 1 | `build-free-threaded-wheel` | success; one artifact, `wheel-linux-x86_64-gnu-freethreaded` |
+| 2 | `collect-artifacts` | success; the validator's positive listing names the eleven wheels plus the sdist |
+| 3 | `free-threaded-smoke` | success; GIL-disabled interpreter, the abi3 negative tag boundary, and the installed-artifact smoke |
+| 4 | `publish-pypi` | success; every job in its `needs` chain green |
+
+Totals for that run: 33 jobs, 33 successful, 0 failed, 0 skipped, and 13
+uploaded artifacts (eleven wheels, one sdist, and the merged
+`release-artifacts` bundle). The published PyPI filenames:
+
+- `eggress-1.0.13-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl`
+- `eggress-1.0.13-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl`
+- `eggress-1.0.13-cp39-abi3-manylinux_2_28_armv7l.whl`
+- `eggress-1.0.13-cp39-abi3-musllinux_1_2_x86_64.whl`
+- `eggress-1.0.13-cp39-abi3-musllinux_1_2_aarch64.whl`
+- `eggress-1.0.13-cp39-abi3-musllinux_1_2_armv7l.whl`
+- `eggress-1.0.13-cp39-abi3-macosx_10_12_x86_64.whl`
+- `eggress-1.0.13-cp39-abi3-macosx_11_0_arm64.whl`
+- `eggress-1.0.13-cp39-abi3-win_amd64.whl`
+- `eggress-1.0.13-cp39-abi3-win_arm64.whl`
+- `eggress-1.0.13-cp314-cp314t-manylinux_2_28_x86_64.whl`
+- `eggress-1.0.13.tar.gz`
+
+The `cp314-cp314t` wheel is the free-threaded family for `linux-x86_64-gnu`,
+the only free-threaded build proof.
 
 ## 16. Roadmap disposition
 
-Milestone 6 conditionally closed. It has no successor milestone: `abi3t`
-adoption, `cp313t`, and additional free-threaded targets are separate plans
-each requiring its own build proof. The Python free-threading workstream now
-consists of one closed milestone (M005) and one conditionally closed milestone
-(M006) with the release-time condition above.
+Milestone 6 closed. It has no successor milestone: `abi3t` adoption,
+`cp313t`, and additional free-threaded targets are separate plans each
+requiring its own build proof. The Python free-threading workstream now
+consists of two closed milestones (M005 and M006).
 
 ## 17. Registry updates
 
 - `plans/registry.md`: the Delivery subsystem row `active` →
-  `conditionally closed` with the M006 note; the Delivery M006 implementation row
-  `active` → `conditionally closed` with this record as the controlling evidence
-  and the §15 condition named; the workstream block updated.
+  `closed` with the M006 note; the Delivery M006 implementation row
+  `conditionally closed` → `closed` with this record as the controlling evidence
+  and the §15 condition discharged; the workstream block updated.
 - `plans/subsystems/delivery-roadmap.md`: Milestone 6 status, dependency graph,
   and §12 status table.
-- `docs/ROADMAP.md`: the workstream subsection records M006 conditionally
-  closed with the release-time condition.
+- `docs/ROADMAP.md`: the workstream subsection records M006 closed with the
+  release-time condition discharged.
 
 Performed in the same commit as this record.

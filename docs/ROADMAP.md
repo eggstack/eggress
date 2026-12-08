@@ -80,7 +80,7 @@ compatibility-claim changes (manifest plus matrix unchanged).
 crates.io, GitHub Release with the five prebuilt CLI archives +
 installers). The workspace has since moved on; see 1.0.13 below.
 
-### 1.0.13 — release in progress
+### 1.0.13 — qualified and published (2026-12-08)
 
 Rollup of everything since `v1.0.12`: the parity-by-default feature set
 (`ssh`, `quic`, `pproxy-legacy`, legacy crypto, and the CLI daemon), the
@@ -92,9 +92,12 @@ GIL-disabled CI lane. It also carries the advisory clearances a release needs �
 `pin-project-lite` 0.2.19 after 0.2.17 was yanked — and the repository-quality
 work that changes no behaviour: an enforced lint policy, no process vocabulary
 left in Rust comments, one architecture tree behind a link guard, and `SKILL.md`
-skills. The workspace version is `1.0.13`; the `v1.0.13` tag is cut from this
-commit and publication follows the lockstep procedure in
-`docs/release/RELEASE_PROCESS.md`. Release notes: `CHANGELOG.md`.
+skills. The workspace version is `1.0.13`, and the release is published 2026-12-08:
+PyPI (`eggress` 1.0.13, eleven wheels plus the sdist), crates.io (all 28
+crates), and the GitHub Release with the five prebuilt CLI archives. The
+`v1.0.13` tag is the single source for every channel, per the lockstep
+procedure in `docs/release/RELEASE_PROCESS.md`. Release notes:
+`CHANGELOG.md`.
 
 ### Closed maintenance — security remediation (2026-11-16 audit)
 
@@ -508,10 +511,10 @@ Already borrowed` from overlapping lifecycle calls, and a `close()`/`read()`
 lock inversion that freezes the interpreter in the GIL build). `ADR-0007` was
 **accepted** on 2026-12-03, which amends the delivery non-goal and authorizes the
 two milestones. `Delivery M005` is **closed** ([status record](../plans/closure/delivery/005-status.md));
-`Delivery M006` is **conditionally closed** ([status record](../plans/closure/delivery/006-status.md)):
+`Delivery M006` is **closed** ([status record](../plans/closure/delivery/006-status.md)):
 the free-threaded wheel family, the exact-artifact validator, and the GIL-disabled
-hosted lane are done, while the release-path dry run cannot execute without a tag
-or a dispatch. Neither milestone authorizes a version bump, tag, or publication. A separate maintainer decision has since bumped the workspace to `1.0.13`, whose release is in progress; the published `v1.0.12` artifacts are unchanged:
+hosted lane are done, and the release-path jobs executed green in the
+`v1.0.13` release run on 2026-12-08. Neither milestone authorizes a version bump, tag, or publication. A separate maintainer decision bumped the workspace to `1.0.13`, which was published on 2026-12-08:
 
 - [`ADR-0007`](../plans/adrs/ADR-0007-python-free-threaded-support-boundary.md) —
   accepted: amends the delivery non-goal and fixes the artifact boundary.
@@ -519,9 +522,9 @@ or a dispatch. Neither milestone authorizes a version bump, tag, or publication.
   closed: concurrency correctness; lifecycle calls are idempotent and `close()`
   interrupts a pending read.
 - [`Delivery M006`](../plans/implementation/delivery/006-free-threaded-wheel-distribution.md) —
-  conditionally closed: free-threaded `cp314-cp314t` wheel for `linux-x86_64-gnu`,
+  closed: free-threaded `cp314-cp314t` wheel for `linux-x86_64-gnu`,
   exact artifact validation, GIL-disabled CI lane; the release-path execution of
-  those publish jobs remains the named condition.
+  those publish jobs discharged the named condition on 2026-12-08.
 
 Compatibility claims remain governed by the active [compatibility matrix](parity/PPROXY_PRACTICAL_COMPATIBILITY_MATRIX.md)
 and [capability manifest](parity/pproxy_capability_manifest.toml).

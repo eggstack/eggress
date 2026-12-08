@@ -6,8 +6,9 @@ All notable changes to this project are recorded here. The workspace version in
 
 ## [1.0.13]
 
-Release candidate cut from the `v1.0.13` tag. `v1.0.12` remains the current
-published release until the `v1.0.13` artifacts land.
+Released 2026-12-08 from the `v1.0.13` tag: PyPI (`eggress` 1.0.13, eleven
+wheels plus the source distribution), crates.io (all 28 crates), and the
+GitHub Release with the five prebuilt CLI archives and their checksums.
 
 ### Changed
 
@@ -87,10 +88,10 @@ published release until the `v1.0.13` artifacts land.
 
 ### Notes
 
-- This entry accompanies the `v1.0.13` tag, which fires both publish workflows:
-  the Python wheel and sdist are published to PyPI, and the five prebuilt CLI
-  archives to the GitHub Release. crates.io publication is operator-driven from
-  the same commit.
+- This entry was published 2026-12-08 from the `v1.0.13` tag. The eleven
+  wheels and the sdist are on PyPI, the five prebuilt CLI archives are on the
+  GitHub Release, and the 28 crates are on crates.io. `eggress-pproxy-compat`
+  stays a manual channel and is not published.
 - `cargo audit` reports one allowed warning at this commit: `chrono`
   unmaintained (tracked RUSTSEC-2026-0543). The `pin-project-lite` yank recorded
   earlier in this entry is resolved by the 0.2.19 bump.
