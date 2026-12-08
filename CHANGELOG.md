@@ -4,10 +4,10 @@ All notable changes to this project are recorded here. The workspace version in
 `Cargo.toml` is authoritative; every artifact channel uses the same
 `vX.Y.Z` tag.
 
-## [1.0.13] — unreleased
+## [1.0.13]
 
-Prepared in-tree; not yet tagged or published. `v1.0.12` remains the current
-published release.
+Release candidate. `v1.0.12` remains the current published release until the
+`v1.0.13` tag is pushed, which is also when the release date is recorded here.
 
 ### Changed
 
@@ -68,6 +68,22 @@ published release.
 - `serde_json` 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 - `pin-project-lite` 0.2.19; 0.2.17 was yanked upstream.
 - `eggup` 0.2.2 with `zip` 9, `url` 2.5.9, `wnaf` 0.14.1.
+
+### Internal
+
+- Workspace lint policy is explicit rather than implicit: `clippy::all` plus six
+  house-style lints, enforced by the `-D warnings` gate, with every fix landed in
+  the same change that enabled the lint.
+- Comment hygiene: no Rust comment in `crates/` names a phase, milestone, work
+  package, delivery id or audit outcome. Process notes survive only as the
+  behaviour they guarantee.
+- One architecture tree. `docs/architecture/`, `docs/ARCHITECTURE.md` and the
+  legacy root `EGRESS_ROADMAP.md` moved to `plans/archive/superseded-docs/`, and
+  `scripts/check_doc_links.py` now fails on any relative link that does not
+  resolve.
+- Agent-facing artifacts: `AGENTS.md` rewritten to one fact per line, every skill
+  carries `name` and `description` frontmatter validated by
+  `scripts/check_skill_frontmatter.py`, and the twelve skill files are `SKILL.md`.
 
 ### Notes
 
