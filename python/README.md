@@ -84,7 +84,7 @@ substituted:
 
 See `docs/python/PPROXY_EMBEDDED_USAGE_PATTERNS.md` for migration guidance.
 
-### pproxy drop-in API
+### pproxy-shaped API
 
 ```python
 from eggress import PPProxyService, start_pproxy, check_pproxy_args
@@ -113,37 +113,11 @@ calls reuse the existing protocol/proxy adapters, while `pproxy.sysproxy`
 delegates system-proxy apply/rollback to the native backend where the platform
 supports it. See the namespace strategy below before installing it.
 
-## API Contract (Phase C1)
+## API contract
 
 A machine-readable contract of the bounded pproxy adapter is maintained at
-`python/compat/pproxy_api_contract.json`. The exact upstream installed-package
-inventory is maintained separately in
-`compat/pproxy-2.7.9/namespace-baseline.json` and the active capability manifest.
-Use `scripts/pproxy_surface_probe.py` with isolated oracle and wheel
-interpreters to compare module names, top-level exports, tracked signatures,
-async classification, and class bases. Importability is not a claim that
+`python/compat/pproxy_api_contract.json`. Importability is not a claim that
 private pproxy internals are functionally reproduced.
-
-### Classification summary
-
-| Tier | Count | Examples |
-|------|-------|---------|
-| adapted_target | 3 | Connection, Server, Rule → PPProxyService |
-| intentional_non_parity | 1 | DIRECT sentinel |
-| internal_observed | 87 | Protocol classes, cipher classes, server internals |
-
-### Validation
-
-```bash
-# Regenerate the contract
-python3.11 python/compat/extract_api.py
-
-# Run 56 contract validation tests
-python3.11 -m pytest tests/compat/test_pproxy_api_contract.py -v
-
-# Run 46 behavioral probes
-python3.11 python/compat/behavioral_probes.py
-```
 
 ### Namespace strategy
 

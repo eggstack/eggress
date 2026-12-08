@@ -27,7 +27,7 @@ Use `eggress-cli` when you want to run eggress as a standalone proxy from the co
 
 ## Feature flags
 
-- `full` (default) — The parity build: `common`, `extended`, `operations`, `reverse`, `pproxy-compat`, `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto`, and `pproxy-daemon`.
+- `full` (default) — The complete build: `common`, `extended`, `operations`, `reverse`, `pproxy-compat`, `ssh`, `quic`, `pproxy-legacy`, `legacy-crypto`, and `pproxy-daemon`.
 - `slim` — Reduced build: `common`, `extended`, `operations`, `reverse`, and `pproxy-compat` only.
 - `common` — Base protocol set (HTTP, SOCKS4/4a, SOCKS5, raw).
 - `extended` — Adds Shadowsocks, Trojan, WebSocket, and Shadowsocks UDP relay.

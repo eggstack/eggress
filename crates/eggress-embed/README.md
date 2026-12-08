@@ -10,7 +10,7 @@ Use `eggress-embed` when you want to start, stop, reload, and inspect an eggress
 
 ## Feature flags
 
-- `full` (default) — The parity build: `common`, `extended`, `operations`, `reverse`, `pproxy-compat`, `pproxy-legacy`, `ssh`, `quic`, and `legacy-crypto`.
+- `full` (default) — The complete build: `common`, `extended`, `operations`, `reverse`, `pproxy-compat`, `pproxy-legacy`, `ssh`, `quic`, and `legacy-crypto`.
 - `slim` — Reduced build: `common`, `extended`, `operations`, `reverse`, `pproxy-compat`, and `pproxy-legacy`.
 - `common` — Base protocol set (HTTP, SOCKS4/4a, SOCKS5, raw).
 - `extended` — Adds Shadowsocks, Trojan, WebSocket, and Shadowsocks UDP relay.

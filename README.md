@@ -7,7 +7,7 @@
 [![PyPI](https://img.shields.io/pypi/v/eggress.svg)](https://pypi.org/project/eggress/)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/eggress?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/eggress)
 
-A Rust-native, embeddable, multi-protocol proxy framework and CLI — a self-contained alternative to Python `pproxy`, with no Python runtime required.
+A Rust-native, embeddable, multi-protocol proxy framework and CLI — a self-contained alternative to Python `pproxy`, shipped as a native binary that needs no Python runtime.
 
 ## Installation
 
