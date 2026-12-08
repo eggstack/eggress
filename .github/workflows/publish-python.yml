@@ -6,6 +6,10 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
+      tag:
+        description: "Existing tag to release (e.g. v1.2.3)"
+        required: true
+        type: string
       publish_target:
         description: "Target registry"
         required: true
@@ -65,11 +69,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - name: Extract versions and verify coherence
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -153,7 +159,7 @@ jobs:
           - os: macos-15-intel
             target: x86_64
             family: macos-x86_64
-          - os: macos-14
+          - os: macos-15
             target: aarch64
             family: macos-arm64
           - os: windows-latest
@@ -164,6 +170,8 @@ jobs:
             family: windows-arm64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -209,6 +217,8 @@ jobs:
     container: quay.io/pypa/manylinux_2_28_x86_64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - name: Install Rust
         shell: bash
@@ -247,6 +257,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/setup-python@v5
         with:
@@ -282,6 +294,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -320,11 +334,13 @@ jobs:
           - os: ubuntu-latest
           - os: ubuntu-24.04-arm
           - os: macos-15-intel
-          - os: macos-14
+          - os: macos-15
           - os: windows-latest
           - os: windows-11-arm
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -437,6 +453,8 @@ jobs:
             platform: linux/arm64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -473,6 +491,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -540,6 +560,8 @@ jobs:
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -586,6 +608,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -632,6 +656,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       - uses: actions/download-artifact@v4
         with:

@@ -55,6 +55,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Always release the tagged commit, never the default-branch head.
+          # A tag push resolves to the pushed tag; a manual dispatch resolves
+          # to its `tag` input. `scripts/release-preflight.sh` then hard-fails
+          # unless HEAD is exactly the tagged commit.
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
           fetch-depth: 0
 
       - name: Resolve release tag
@@ -325,7 +330,7 @@ jobs:
   macos-aarch64:
     name: macOS Apple Silicon
     needs: preflight
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
