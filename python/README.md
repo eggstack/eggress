@@ -72,9 +72,9 @@ best-effort fallback, not the lifecycle API.
 
 ## pproxy Compatibility
 
-Eggress provides a pproxy compatibility surface validated against pproxy==2.7.9
-and bounded by the canonical capability manifest. Legacy cipher implementations
-and unsupported native transports fail explicitly rather than being silently
+Eggress provides a pproxy compatibility surface for translating pproxy-style
+invocations and managing listeners. Legacy cipher implementations and
+unsupported native transports fail explicitly rather than being silently
 substituted:
 
 - **URI Translation**: `translate_pproxy_args()` converts pproxy CLI arguments to eggress TOML
@@ -118,7 +118,7 @@ supports it. See the namespace strategy below before installing it.
 A machine-readable contract of the bounded pproxy adapter is maintained at
 `python/compat/pproxy_api_contract.json`. The exact upstream installed-package
 inventory is maintained separately in
-`compat/pproxy-2.7.9/namespace-baseline.json` and the active parity manifest.
+`compat/pproxy-2.7.9/namespace-baseline.json` and the active capability manifest.
 Use `scripts/pproxy_surface_probe.py` with isolated oracle and wheel
 interpreters to compare module names, top-level exports, tracked signatures,
 async classification, and class bases. Importability is not a claim that
@@ -195,7 +195,7 @@ print(result.unsupported)  # unsupported features
 - Listener bind changes require restart (not reloadable)
 - No logging initialization unless configured in TOML
 
-## Non-parity with pproxy
+## Differences from pproxy
 
 Distinguish runtime capability, service-facade exposure, and dedicated Python
 convenience API (see `docs/PYTHON_BINDINGS.md` and `architecture/python-bindings.md`):

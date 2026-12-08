@@ -1,6 +1,6 @@
 # eggress-transport-quic
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 QUIC transport wrapper using Quinn. Used by the H3 protocol for HTTP/3 CONNECT proxying.
 

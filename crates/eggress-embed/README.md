@@ -1,6 +1,6 @@
 # eggress-embed
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 Stable Rust embed API for embedding eggress in another Rust application. This is the public surface most downstream Rust users should depend on.
 

@@ -1,6 +1,6 @@
 # eggress-protocol-shadowsocks
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 Shadowsocks AEAD and legacy stream/UDP cipher support (`aes-256-gcm`, `chacha20-ietf-poly1305`, etc.).
 

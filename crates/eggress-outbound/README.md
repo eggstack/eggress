@@ -1,6 +1,6 @@
 # eggress-outbound
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 Listener-free outbound chain execution: the direct Rust dependency for
 opening proxy-chained TCP connections (and optional UDP associations)

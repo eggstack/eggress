@@ -1,6 +1,6 @@
 # eggress-pproxy-compat
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 pproxy URI and CLI flag translation, plus the bounded `pproxy` Python namespace adapter. The `pproxy` binary compatibility surface lives in `eggress-cli`.
 

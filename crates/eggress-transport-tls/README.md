@@ -1,6 +1,6 @@
 # eggress-transport-tls
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 Shared TLS client/server transport built on rustls. Used by Trojan, HTTPS upstreams, and H2 CONNECT.
 

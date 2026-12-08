@@ -1,6 +1,6 @@
 # eggress-testkit
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 Shared test utilities (oracle helpers, fixtures, body assertion) for eggress internal tests. Also ships the `strict-report` binary used by CI to summarize parity closure audits.
 

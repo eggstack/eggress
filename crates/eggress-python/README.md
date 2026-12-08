@@ -1,6 +1,6 @@
 # eggress-python
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 PyO3 bindings crate producing the `_eggress` Python extension module. Not typically consumed directly — install via PyPI: `pip install eggress`.
 

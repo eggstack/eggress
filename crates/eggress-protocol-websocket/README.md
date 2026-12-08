@@ -1,6 +1,6 @@
 # eggress-protocol-websocket
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 WebSocket tunnel protocol (client + server) used to wrap proxy traffic over WebSocket connections.
 

@@ -1,6 +1,6 @@
 # eggress-routing
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 Rule-based routing: matchers (host, geoip, CIDR, regex), schedulers (round-robin, failover, sticky), and upstream health tracking.
 

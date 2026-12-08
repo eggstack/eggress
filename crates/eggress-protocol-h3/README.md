@@ -1,6 +1,6 @@
 # eggress-protocol-h3
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 HTTP/3 CONNECT proxy over QUIC. Used by the H3 listener when the `quic` feature is enabled.
 

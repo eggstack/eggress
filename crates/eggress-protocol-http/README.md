@@ -1,6 +1,6 @@
 # eggress-protocol-http
 
-> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework targeting compatibility with Python `pproxy==2.7.9`.
+> Part of [eggress](https://github.com/eggstack/eggress) — a Rust-native, embeddable, multi-protocol proxy framework, and a self-contained alternative to Python `pproxy`.
 
 HTTP/1.1 CONNECT proxy server and forward proxy client for eggress, including H2 CONNECT support.
 
