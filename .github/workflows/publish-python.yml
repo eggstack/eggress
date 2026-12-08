@@ -552,7 +552,10 @@ jobs:
   compat-smoke:
     name: "Compatibility smoke (Python ${{ matrix.python-version }})"
     needs: collect-artifacts
-    runs-on: ubuntu-latest
+    # CPython 3.9 is the abi3 floor, and it is not published for ubuntu-26.04
+    # (the image behind `ubuntu-latest`), so `setup-python` cannot resolve it
+    # there. Pin this matrix to ubuntu-24.04, which still carries 3.9 to 3.15.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
