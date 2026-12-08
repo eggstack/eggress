@@ -59,11 +59,10 @@ default build. Parity is never inferred from names or shapes; evidence rules sti
 - `docs/RUST_API.md` maintains public-surface classification and representative
   compatibility contracts. That is documentation and qualification only: it does not
   authorize hiding, moving, renaming, or signature-changing an already-published item.
-- Workspace is at `1.0.13`, prepared for the next release but **not yet tagged or
-  published**. The published line is `v1.0.12` (2026-10-08: PyPI, crates.io, GitHub Release
-  with five CLI archives). Archive phase-records under `plans/archive/` predate publication
-  and keep "prepared, unpublished" wording as provenance: do not "fix" them or read them
-  as current release state.
+- Workspace is at `1.0.13` (release in progress; `v1.0.12` published 2026-10-08: PyPI,
+  crates.io, GitHub Release with five CLI archives). Archive phase-records under
+  `plans/archive/` predate publication and keep "prepared, unpublished" wording as
+  provenance: do not "fix" them or read them as current release state.
 
 ## Verify
 

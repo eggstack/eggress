@@ -6,8 +6,8 @@ All notable changes to this project are recorded here. The workspace version in
 
 ## [1.0.13]
 
-Release candidate. `v1.0.12` remains the current published release until the
-`v1.0.13` tag is pushed, which is also when the release date is recorded here.
+Release candidate cut from the `v1.0.13` tag. `v1.0.12` remains the current
+published release until the `v1.0.13` artifacts land.
 
 ### Changed
 
@@ -87,8 +87,10 @@ Release candidate. `v1.0.12` remains the current published release until the
 
 ### Notes
 
-- No tag, publication, or version-tag change accompanies this entry. Both
-  publish workflows fire on a `v*` tag; pushing one is a release action.
+- This entry accompanies the `v1.0.13` tag, which fires both publish workflows:
+  the Python wheel and sdist are published to PyPI, and the five prebuilt CLI
+  archives to the GitHub Release. crates.io publication is operator-driven from
+  the same commit.
 - `cargo audit` reports one allowed warning at this commit: `chrono`
   unmaintained (tracked RUSTSEC-2026-0543). The `pin-project-lite` yank recorded
   earlier in this entry is resolved by the 0.2.19 bump.

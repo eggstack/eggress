@@ -80,7 +80,7 @@ compatibility-claim changes (manifest plus matrix unchanged).
 crates.io, GitHub Release with the five prebuilt CLI archives +
 installers). The workspace has since moved on; see 1.0.13 below.
 
-### 1.0.13 — prepared, not yet published
+### 1.0.13 — release in progress
 
 Rollup of everything since `v1.0.12`: the parity-by-default feature set
 (`ssh`, `quic`, `pproxy-legacy`, legacy crypto, and the CLI daemon), the
@@ -92,8 +92,9 @@ GIL-disabled CI lane. It also carries the advisory clearances a release needs �
 `pin-project-lite` 0.2.19 after 0.2.17 was yanked — and the repository-quality
 work that changes no behaviour: an enforced lint policy, no process vocabulary
 left in Rust comments, one architecture tree behind a link guard, and `SKILL.md`
-skills. The workspace version is `1.0.13`; no tag has been pushed and nothing is
-published. Release notes: `CHANGELOG.md`.
+skills. The workspace version is `1.0.13`; the `v1.0.13` tag is cut from this
+commit and publication follows the lockstep procedure in
+`docs/release/RELEASE_PROCESS.md`. Release notes: `CHANGELOG.md`.
 
 ### Closed maintenance — security remediation (2026-11-16 audit)
 
@@ -510,7 +511,7 @@ two milestones. `Delivery M005` is **closed** ([status record](../plans/closure/
 `Delivery M006` is **conditionally closed** ([status record](../plans/closure/delivery/006-status.md)):
 the free-threaded wheel family, the exact-artifact validator, and the GIL-disabled
 hosted lane are done, while the release-path dry run cannot execute without a tag
-or a dispatch. Neither milestone authorizes a version bump, tag, or publication. A separate maintainer decision has since bumped the workspace to `1.0.13` without a tag — that version is prepared in-tree and unpublished, and the published `v1.0.12` artifacts are unchanged:
+or a dispatch. Neither milestone authorizes a version bump, tag, or publication. A separate maintainer decision has since bumped the workspace to `1.0.13`, whose release is in progress; the published `v1.0.12` artifacts are unchanged:
 
 - [`ADR-0007`](../plans/adrs/ADR-0007-python-free-threaded-support-boundary.md) —
   accepted: amends the delivery non-goal and fixes the artifact boundary.

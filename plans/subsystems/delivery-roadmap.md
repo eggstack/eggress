@@ -1,6 +1,6 @@
 # Delivery (CLI, Embed, Python, Release) Roadmap
 
-Status: active; M001-M004 closed; M004 carries a tracked `zip 6.0.0` upstream exception (owner and review date in `deny.toml`). `ADR-0007` was accepted 2026-12-03: M005 is **closed** (`plans/closure/delivery/005-status.md`) and M006 is **conditionally closed** (`plans/closure/delivery/006-status.md`) pending release-time execution of the free-threaded publish jobs.
+Status: active; M001-M004 closed; M004 carries a tracked `zip 6.0.0` upstream exception (owner and review date in `deny.toml`). `ADR-0007` was accepted 2026-12-03: M005 is **closed** (`plans/closure/delivery/005-status.md`) and M006 is **conditionally closed** (`plans/closure/delivery/006-status.md`) pending release-time execution of the free-threaded publish jobs, which the `v1.0.13` release run performs.
 
 Long-term references:
 
@@ -158,4 +158,4 @@ Existing delivery surfaces are qualified and 1.0.10 is published as `v1.0.10` (2
 | 3 | closed | `plans/implementation/delivery/003-eggup-archive-pair-self-update-adoption.md` | `plans/closure/delivery/003-status.md` | — (registry 0.1.2 pair adopted; updater lanes green) |
 | 4 | closed | `plans/implementation/delivery/004-updater-trust-and-advisory-gate.md` | `plans/closure/delivery/004-status.md` | Four `zip 6.0.0` advisories remain as a narrow, commented `deny.toml` exception with an owner and review date, pending an upstream `eggup-archive` release with `zip >= 9.0.0` |
 | 5 | closed | `plans/implementation/delivery/005-python-binding-concurrency-correctness.md` | `plans/closure/delivery/005-status.md` | Workspace 3151 passed / 0 failed; Python 2323 passed / 115 skipped |
-| 6 | conditionally closed | `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | `plans/closure/delivery/006-status.md` | Free-threaded family limited to `linux-x86_64-gnu` (the only build proof); release-time execution of `build-free-threaded-wheel` + `free-threaded-smoke` remains; no tag or publication |
+| 6 | conditionally closed | `plans/implementation/delivery/006-free-threaded-wheel-distribution.md` | `plans/closure/delivery/006-status.md` | Free-threaded family limited to `linux-x86_64-gnu` (the only build proof); release-time execution of `build-free-threaded-wheel` + `free-threaded-smoke` remains and is discharged by the `v1.0.13` release run |
