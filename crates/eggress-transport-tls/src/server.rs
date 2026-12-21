@@ -76,6 +76,44 @@ impl TlsServerConfigBuilder {
         self
     }
 
+    /// Build an explicit strict-hybrid TCP TLS configuration.
+    ///
+    /// This keeps the existing ALPN and certificate requirements. Installing
+    /// a client CA continues to require a verified client certificate, just
+    /// as the current legacy builder does.
+    #[cfg(feature = "pqc")]
+    pub fn build_with_required_hybrid(self) -> Result<Arc<ServerConfig>, TlsError> {
+        use eggnet_tls::ClientAuthMode;
+
+        let key = self.key_der.ok_or(TlsError::MissingPrivateKey)?;
+        if self.cert_chain.is_empty() {
+            return Err(TlsError::MissingCertificateChain);
+        }
+        let (mode, roots) = match self.client_ca_pem {
+            Some(pem) => {
+                let _ = crate::roots::load_pem_roots(&pem)?;
+                let roots = load_cert_chain_pem(&pem)?;
+                (ClientAuthMode::Required, roots)
+            }
+            None if self.require_client_cert => {
+                return Err(TlsError::Handshake(
+                    "mTLS requires client CA roots when require_client_cert is set".to_string(),
+                ));
+            }
+            None => (ClientAuthMode::Disabled, Vec::new()),
+        };
+        let mut config = eggnet_tls::pqc::require_hybrid_server_config(
+            self.cert_chain,
+            key.into(),
+            mode,
+            &roots,
+            Vec::new(),
+        )
+        .map_err(|error| TlsError::Handshake(error.to_string()))?;
+        config.alpn_protocols = self.alpn_protocols;
+        Ok(Arc::new(config))
+    }
+
     /// Build the shared `ServerConfig`.
     pub fn build(self) -> Result<Arc<ServerConfig>, TlsError> {
         let key = self.key_der.ok_or(TlsError::MissingPrivateKey)?;

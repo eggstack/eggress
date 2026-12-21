@@ -13,9 +13,11 @@ readme = "README.md"
 [features]
 default = []
 insecure-tls = []
+pqc = ["dep:eggnet-tls"]
 
 [dependencies]
 eggress-core.workspace = true
+eggnet-tls = { git = "https://github.com/eggstack/eggserve.git", rev = "5d4a008020fe88397c712c2adc1ae72fd3944a98", features = ["pqc"], optional = true }
 thiserror.workspace = true
 tokio.workspace = true
 bytes.workspace = true

@@ -1,0 +1,19 @@
+name: Eggress shared PQC TCP proof
+on:
+  push:
+    branches: [work/shared-pqc-tcp]
+permissions:
+  contents: read
+jobs:
+  tcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: stable
+      - run: cargo test -p eggress-transport-tls --features pqc --test shared_pqc_tcp
+      - run: cargo test --locked -p eggress-transport-tls --lib
