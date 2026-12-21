@@ -13,10 +13,12 @@ readme = "README.md"
 [features]
 default = []
 insecure-quic = []
+pqc = ["dep:eggnet-tls"]
 
 [dependencies]
 bytes.workspace = true
 eggress-core.workspace = true
+eggnet-tls = { git = "https://github.com/eggstack/eggserve.git", rev = "5d4a008020fe88397c712c2adc1ae72fd3944a98", features = ["pqc"], optional = true }
 h3.workspace = true
 h3-quinn.workspace = true
 quinn.workspace = true
