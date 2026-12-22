@@ -639,7 +639,19 @@ mod tests {
             let hs = hs.downcast::<quinn::crypto::rustls::HandshakeData>().unwrap();
             assert_eq!(hs.protocol.as_deref(), Some(b"h3".as_slice()));
             let classical = listen.endpoint.accept().await.unwrap();
-            assert!(classical.await.is_err());
+            let rejected = classical.await.err().expect("classical handshake must be rejected");
+            match rejected {
+                quinn::ConnectionError::TransportError(error) => {
+                    let reason = error.reason.to_ascii_lowercase();
+                    assert!(
+                        reason.contains("nokxgroupsincommon")
+                            || reason.contains("no key exchange groups")
+                            || reason.contains("no kx groups"),
+                        "server must refuse the unsupported key exchange: {error:?}"
+                    );
+                }
+                other => panic!("expected TLS transport rejection, got {other:?}"),
+            }
         });
         let client = QuicClient::connect(
             "127.0.0.1",
@@ -676,7 +688,17 @@ mod tests {
         )
         .await
         .expect("classical refusal must not time out");
-        assert!(matches!(error, Err(quinn::ConnectionError::TransportError(_))));
+        // The client may receive a peer CONNECTION_CLOSE carrying the TLS
+        // alert or report a local transport failure. The server task above
+        // independently proves the actual key-exchange negotiation reason.
+        assert!(
+            matches!(
+                error,
+                Err(quinn::ConnectionError::TransportError(_)
+                    | quinn::ConnectionError::ConnectionClosed(_))
+            ),
+            "classical-only client must be refused promptly: {error:?}"
+        );
         server.await.unwrap();
         connection.close("done");
         client.close();
