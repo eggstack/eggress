@@ -1,0 +1,35 @@
+name: Eggress client hybrid policy rehearsal
+on:
+  push:
+    branches: [work/shared-pqc-client]
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: "1.89.0"
+      - name: Qualify client and server TCP policies
+        run: |
+          set -euo pipefail
+          cargo test -p eggress-transport-tls --features pqc --test shared_pqc_tcp | tee "${RUNNER_TEMP}/tcp.log"
+          grep -F 'test strict_tcp_negotiates_hybrid_and_rejects_classical ... ok' "${RUNNER_TEMP}/tcp.log"
+          grep -F 'test strict_client_refuses_wrong_hostname_and_untrusted_certificate ... ok' "${RUNNER_TEMP}/tcp.log"
+          grep -F 'test prefer_client_interoperates_with_classical_server ... ok' "${RUNNER_TEMP}/tcp.log"
+      - name: Qualify actual QUIC client path
+        run: |
+          set -euo pipefail
+          cargo test -p eggress-transport-quic --features pqc,insecure-quic --lib tests::strict_quic_accepts_only_hybrid_for_h3_alpn -- --exact | tee "${RUNNER_TEMP}/quic.log"
+          grep -F 'test tests::strict_quic_accepts_only_hybrid_for_h3_alpn ... ok' "${RUNNER_TEMP}/quic.log"
+          cargo test -p eggress-protocol-h3 --features pqc h3_connect_round_trips_over_authenticated_strict_hybrid_quic | tee "${RUNNER_TEMP}/h3.log"
+          grep -F 'test tests::h3_connect_round_trips_over_authenticated_strict_hybrid_quic ... ok' "${RUNNER_TEMP}/h3.log"
+      - name: Existing compatibility without PQC
+        run: |
+          cargo test -p eggress-transport-tls
+          cargo test -p eggress-transport-quic --features insecure-quic

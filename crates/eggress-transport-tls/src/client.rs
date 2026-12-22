@@ -154,6 +154,15 @@ pub struct TlsClientConfigBuilder {
     client_key_pem: Option<Vec<u8>>,
 }
 
+#[derive(Clone, Copy)]
+enum HybridPolicy {
+    Legacy,
+    #[cfg(feature = "pqc")]
+    Prefer,
+    #[cfg(feature = "pqc")]
+    Require,
+}
+
 impl TlsClientConfigBuilder {
     /// Create a new builder with an empty root store.
     pub fn new() -> Self {
@@ -237,6 +246,30 @@ impl TlsClientConfigBuilder {
 
     /// Build the shared `ClientConfig`.
     pub fn build(self) -> Result<Arc<ClientConfig>, TlsError> {
+        self.build_with_policy(HybridPolicy::Legacy)
+    }
+
+    /// Prefer hybrid key exchange while allowing the provider's classical
+    /// groups. Roots, client identity and ALPN retain their existing meaning.
+    #[cfg(feature = "pqc")]
+    pub fn build_with_preferred_hybrid(self) -> Result<Arc<ClientConfig>, TlsError> {
+        self.build_with_policy(HybridPolicy::Prefer)
+    }
+
+    /// Require TLS 1.3 hybrid key exchange with verified roots and hostname.
+    /// Resumption and early data are disabled by the shared TLS policy.
+    #[cfg(feature = "pqc")]
+    pub fn build_with_required_hybrid(self) -> Result<Arc<ClientConfig>, TlsError> {
+        self.build_with_policy(HybridPolicy::Require)
+    }
+
+    fn build_with_policy(self, policy: HybridPolicy) -> Result<Arc<ClientConfig>, TlsError> {
+        #[cfg(feature = "pqc")]
+        if !matches!(policy, HybridPolicy::Legacy) && self.insecure {
+            return Err(TlsError::Handshake(
+                "hybrid TLS requires certificate and hostname verification".into(),
+            ));
+        }
         if self.client_cert_pem.is_some() != self.client_key_pem.is_some() {
             return Err(TlsError::Handshake(
                 "mTLS client config requires both client certificate and key".to_string(),
@@ -267,7 +300,40 @@ impl TlsClientConfigBuilder {
             }
         };
 
-        let mut config = if self.insecure {
+        let mut config = match policy {
+            #[cfg(feature = "pqc")]
+            HybridPolicy::Require => {
+                eggnet_tls::pqc::require_hybrid_client_config(self.root_store, client_identity)?
+            }
+            #[cfg(feature = "pqc")]
+            HybridPolicy::Prefer => {
+                let builder = ClientConfig::builder_with_provider(
+                    eggnet_tls::pqc::prefer_hybrid_provider(),
+                )
+                .with_safe_default_protocol_versions()?
+                .with_root_certificates(self.root_store);
+                match client_identity {
+                    Some((certs, key)) => builder.with_client_auth_cert(certs, key)?,
+                    None => builder.with_no_client_auth(),
+                }
+            }
+            HybridPolicy::Legacy => {
+                Self::build_legacy(self.root_store, self.insecure, client_identity)?
+            }
+        };
+        config.alpn_protocols = self.alpn_protocols;
+        Ok(Arc::new(config))
+    }
+
+    fn build_legacy(
+        root_store: rustls::RootCertStore,
+        insecure: bool,
+        client_identity: Option<(
+            Vec<rustls::pki_types::CertificateDer<'static>>,
+            rustls::pki_types::PrivateKeyDer<'static>,
+        )>,
+    ) -> Result<ClientConfig, TlsError> {
+        let config = if insecure {
             #[cfg(any(test, feature = "insecure-tls"))]
             {
                 match client_identity {
@@ -290,16 +356,15 @@ impl TlsClientConfigBuilder {
         } else {
             match client_identity {
                 Some((certs, key)) => ClientConfig::builder()
-                    .with_root_certificates(self.root_store)
+                    .with_root_certificates(root_store)
                     .with_client_auth_cert(certs, key)?,
                 None => ClientConfig::builder()
-                    .with_root_certificates(self.root_store)
+                    .with_root_certificates(root_store)
                     .with_no_client_auth(),
             }
         };
 
-        config.alpn_protocols = self.alpn_protocols;
-        Ok(Arc::new(config))
+        Ok(config)
     }
 }
 

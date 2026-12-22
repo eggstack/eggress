@@ -80,6 +80,29 @@ impl Default for QuicClientConfig {
     }
 }
 
+#[cfg(feature = "pqc")]
+impl QuicClientConfig {
+    /// Configure a verified, strict hybrid TLS 1.3 client with explicit roots.
+    ///
+    /// Does not change platform trust defaults for other clients. The existing
+    /// ALPN, endpoint name, timeout and stream settings remain on this config.
+    /// A pre-existing caller override or insecure mode is rejected.
+    pub fn with_required_hybrid_roots(
+        mut self,
+        roots: rustls::RootCertStore,
+    ) -> Result<Self, QuicError> {
+        if self.insecure || self.tls_override.is_some() {
+            return Err(QuicError::Tls(
+                "hybrid QUIC requires verified roots and no existing TLS override".into(),
+            ));
+        }
+        let tls = eggnet_tls::pqc::require_hybrid_client_config(roots, None)
+            .map_err(|e| QuicError::Tls(e.to_string()))?;
+        self.tls_override = Some(Arc::new(tls));
+        Ok(self)
+    }
+}
+
 /// Server-side QUIC policy and certificate material.
 #[derive(Debug, Clone)]
 pub struct QuicServerConfig {
@@ -618,18 +641,24 @@ mod tests {
             let classical = listen.endpoint.accept().await.unwrap();
             assert!(classical.await.is_err());
         });
-        let mut hybrid = eggnet_tls::pqc::require_hybrid_client_config(roots.clone(), None).unwrap();
-        hybrid.alpn_protocols = vec![b"h3".to_vec()];
-        let mut endpoint = Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        let cfg = QuinnTlsClientConfig::try_from(hybrid).unwrap();
-        endpoint.set_default_client_config(ClientConfig::new(Arc::new(cfg)));
-        let connection = tokio::time::timeout(
-            Duration::from_secs(5),
-            endpoint.connect(addr, "localhost").unwrap(),
+        let client = QuicClient::connect(
+            "127.0.0.1",
+            addr.port(),
+            QuicClientConfig {
+                server_name: "localhost".into(),
+                alpn_protocols: vec![b"h3".to_vec()],
+                ..Default::default()
+            }
+            .with_required_hybrid_roots(roots.clone())
+            .unwrap(),
         )
         .await
-        .unwrap()
         .unwrap();
+        let connection = tokio::time::timeout(Duration::from_secs(5), client.get_connection())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut endpoint = Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
 
         #[allow(deprecated)]
         let ring = rustls::crypto::ring::default_provider();
@@ -649,7 +678,8 @@ mod tests {
         .expect("classical refusal must not time out");
         assert!(matches!(error, Err(quinn::ConnectionError::TransportError(_))));
         server.await.unwrap();
-        connection.close(0u32.into(), b"done");
+        connection.close("done");
+        client.close();
     }
 
     #[tokio::test]
