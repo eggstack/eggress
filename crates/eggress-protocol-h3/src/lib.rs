@@ -495,4 +495,81 @@ mod tests {
         cancel.cancel();
         server_task.await.unwrap();
     }
+
+    #[cfg(feature = "pqc")]
+    #[tokio::test]
+    async fn h3_connect_round_trips_over_authenticated_strict_hybrid_quic() {
+        use eggress_transport_quic::{QuicClientConfig, QuicListener, QuicServerConfig};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use std::time::Duration;
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let params = rcgen::CertificateParams::new(vec!["localhost".into()]).unwrap();
+            let key = rcgen::KeyPair::generate().unwrap();
+            let certificate = params.self_signed(&key).unwrap();
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(certificate.der().clone()).unwrap();
+            let mut tls = eggnet_tls::pqc::require_hybrid_client_config(roots, None).unwrap();
+            tls.alpn_protocols = vec![b"h3".to_vec()];
+            assert_eq!(tls.crypto_provider().kx_groups.len(), 1);
+            assert_eq!(
+                tls.crypto_provider().kx_groups[0].name(),
+                rustls::NamedGroup::X25519MLKEM768
+            );
+            let listener = QuicListener::bind_with_required_hybrid(
+                "127.0.0.1:0".parse().unwrap(),
+                QuicServerConfig {
+                    certificate_pem: certificate.pem().into_bytes(),
+                    private_key_pem: key.serialize_pem().into_bytes(),
+                    idle_timeout: Duration::from_secs(10),
+                    max_concurrent_streams: 4,
+                    alpn_protocols: vec![b"h3".to_vec()],
+                },
+            )
+            .await
+            .unwrap();
+            let cancel = tokio_util::sync::CancellationToken::new();
+            let server_cancel = cancel.clone();
+            let server = listener.clone();
+            let auth = Some(("fixture-user".to_owned(), "fixture-pass".to_owned()));
+            let server_auth = auth.clone();
+            let server_task = tokio::spawn(async move {
+                let conn = server
+                    .accept_connection(&server_cancel)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                serve_connection(conn, server_cancel, server_auth, |request, mut stream, _| async move {
+                    assert_eq!(request.authority, "127.0.0.1:43123");
+                    let mut bytes = [0u8; 6];
+                    stream.read_exact(&mut bytes).await.unwrap();
+                    assert_eq!(&bytes, b"opaque");
+                    stream.write_all(&bytes).await.unwrap();
+                }).await.unwrap();
+            });
+            let client = QuicClient::connect(
+                "127.0.0.1",
+                listener.local_addr().unwrap().port(),
+                QuicClientConfig {
+                    server_name: "localhost".into(),
+                    alpn_protocols: vec![b"h3".to_vec()],
+                    tls_override: Some(Arc::new(tls)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let h3 = H3Client::new(client, auth);
+            let mut stream = h3
+                .connect(&"127.0.0.1:43123".parse().unwrap())
+                .await
+                .unwrap();
+            stream.write_all(b"opaque").await.unwrap();
+            let mut answer = [0u8; 6];
+            stream.read_exact(&mut answer).await.unwrap();
+            assert_eq!(&answer, b"opaque");
+            cancel.cancel();
+            server_task.await.unwrap();
+        }).await.expect("bounded local H3 CONNECT fixture");
+    }
 }

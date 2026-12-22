@@ -17,3 +17,4 @@ jobs:
           toolchain: stable
       - run: cargo test -p eggress-transport-quic --features pqc --lib tests::strict_quic_accepts_only_hybrid_for_h3_alpn -- --exact
       - run: cargo test --locked -p eggress-transport-tls --features pqc --test shared_pqc_tcp
+      - run: cargo test --locked -p eggress-protocol-h3 --features pqc h3_connect_round_trips_over_authenticated_strict_hybrid_quic
