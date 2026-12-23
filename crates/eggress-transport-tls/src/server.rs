@@ -127,23 +127,27 @@ impl TlsServerConfigBuilder {
             ));
         }
 
+        // Keep classical legacy behavior deterministic in dual-provider builds.
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let builder = ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()?;
         let mut config = if let Some(ref ca_pem) = self.client_ca_pem {
             let roots = crate::roots::load_pem_roots(ca_pem)?;
-            let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
                 .build()
                 .map_err(|e| TlsError::Handshake(format!("invalid client CA verifier: {e}")))?;
             if self.require_client_cert {
-                ServerConfig::builder()
+                builder
                     .with_client_cert_verifier(verifier)
                     .with_single_cert(self.cert_chain, key.into())?
             } else {
                 // Verify client certs when presented, but do not require one.
-                ServerConfig::builder()
+                builder
                     .with_client_cert_verifier(verifier)
                     .with_single_cert(self.cert_chain, key.into())?
             }
         } else {
-            ServerConfig::builder()
+            builder
                 .with_no_client_auth()
                 .with_single_cert(self.cert_chain, key.into())?
         };

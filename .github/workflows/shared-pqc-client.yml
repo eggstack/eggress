@@ -23,6 +23,7 @@ jobs:
           grep -F 'test strict_client_refuses_wrong_hostname_and_untrusted_certificate ... ok' "${RUNNER_TEMP}/tcp.log"
           grep -F 'test prefer_client_interoperates_with_classical_server ... ok' "${RUNNER_TEMP}/tcp.log"
           grep -F 'test strict_client_presents_verified_mtls_identity ... ok' "${RUNNER_TEMP}/tcp.log"
+          grep -F 'test legacy_client_and_server_mtls_with_both_providers ... ok' "${RUNNER_TEMP}/tcp.log"
       - name: Qualify actual QUIC client path
         run: |
           set -euo pipefail

@@ -333,15 +333,21 @@ impl TlsClientConfigBuilder {
             rustls::pki_types::PrivateKeyDer<'static>,
         )>,
     ) -> Result<ClientConfig, TlsError> {
+        // The legacy policy is classical ring even when a consumer links AWS-LC.
+        // Select the provider locally; never install a process-wide default.
+        let builder = ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?;
         let config = if insecure {
             #[cfg(any(test, feature = "insecure-tls"))]
             {
                 match client_identity {
-                    Some((certs, key)) => ClientConfig::builder()
+                    Some((certs, key)) => builder
                         .dangerous()
                         .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
                         .with_client_auth_cert(certs, key)?,
-                    None => ClientConfig::builder()
+                    None => builder
                         .dangerous()
                         .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
                         .with_no_client_auth(),
@@ -355,10 +361,10 @@ impl TlsClientConfigBuilder {
             }
         } else {
             match client_identity {
-                Some((certs, key)) => ClientConfig::builder()
+                Some((certs, key)) => builder
                     .with_root_certificates(root_store)
                     .with_client_auth_cert(certs, key)?,
-                None => ClientConfig::builder()
+                None => builder
                     .with_root_certificates(root_store)
                     .with_no_client_auth(),
             }
