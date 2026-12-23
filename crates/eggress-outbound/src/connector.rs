@@ -769,12 +769,23 @@ mod tests {
 
         // No external service: the proxy fixture itself terminates a second,
         // independently trusted TLS connection inside the CONNECT byte stream.
-        let proxy = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
-        let origin = rcgen::generate_simple_self_signed(vec!["origin.test".into()]).unwrap();
-        let proxy_cert = proxy.cert.pem();
-        let proxy_key = proxy.key_pair.serialize_pem();
-        let origin_cert = origin.cert.pem();
-        let origin_key = origin.key_pair.serialize_pem();
+        fn signed_fixture(ca_name: &str, san: &str) -> (String, String, String) {
+            let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+            ca_params.distinguished_name.push(rcgen::DnType::CommonName, ca_name);
+            ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            ca_params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
+            let ca_key = rcgen::KeyPair::generate().unwrap();
+            let ca = ca_params.self_signed(&ca_key).unwrap();
+            let params = rcgen::CertificateParams::new(vec![san.to_owned()]).unwrap();
+            let key = rcgen::KeyPair::generate().unwrap();
+            let cert = params.signed_by(&key, &ca, &ca_key).unwrap();
+            (ca.pem(), cert.pem(), key.serialize_pem())
+        }
+
+        // Distinct issuer names distinguish a missing issuer from a bad
+        // signature against a different, identically named trust anchor.
+        let (proxy_root, proxy_cert, proxy_key) = signed_fixture("proxy fixture CA", "127.0.0.1");
+        let (origin_root, origin_cert, origin_key) = signed_fixture("origin fixture CA", "origin.test");
 
         for (native, via_toml, hybrid, correct_auth, trusted, success) in [
             (false, false, true, true, true, true),
@@ -857,7 +868,7 @@ mod tests {
 
             let password = if correct_auth { "pass" } else { "wrong" };
             let uri = format!("http+tls://user:{password}@{addr}");
-            let root = if trusted { &proxy_cert } else { &origin_cert };
+            let root = if trusted { &proxy_root } else { &origin_root };
             let builder = TlsClientConfigBuilder::new()
                 .with_custom_ca_pem(root.as_bytes())
                 .unwrap()
@@ -881,7 +892,7 @@ mod tests {
                 let (stream, info) = result.unwrap();
                 assert_eq!(info.hop_count, 1);
                 let origin_client = TlsClientConfigBuilder::new()
-                    .with_custom_ca_pem(origin_cert.as_bytes())
+                    .with_custom_ca_pem(origin_root.as_bytes())
                     .unwrap()
                     .build()
                     .unwrap();
