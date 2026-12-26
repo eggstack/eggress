@@ -1,8 +1,8 @@
 """OutboundConnector / OutboundStream / AsyncOutboundStream verification tests.
 
-Phase B/C verification: tests for the native outbound connector that compiles
-a TOML config or pproxy-style URI and opens native outbound streams without
-starting a listener service.
+Tests for the native outbound connector that compiles a TOML config or
+pproxy-style URI and opens native outbound streams without starting a listener
+service.
 
 Covers: direct TCP, timeout, cancellation, concurrent reads/writes, loop
 affinity, context managers, destructor/resource warnings, half-close,

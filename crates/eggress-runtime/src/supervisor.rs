@@ -194,7 +194,7 @@ impl CompatibilityRuntimeHooks {
 
 /// Legacy public source-compatible facade DTO.
 ///
-/// This type exists only so pre-Phase-3 Rust callers keep compiling. It must
+/// This type exists only so legacy Rust callers keep compiling. It must
 /// not become a field on `ServiceSupervisor`, `RuntimeState`, connection
 /// configuration, or other generic runtime state. New code should use
 /// [`CompatibilityRuntimeHooks`] plus facade-level logging initialization.
@@ -2171,7 +2171,7 @@ path = "/tmp/eggress-new.sock"
         );
     }
 
-    // --- Legacy CompatibilityOptions source-compat + conversion (closure) ---
+    // --- Legacy CompatibilityOptions source-compat and conversion ---
 
     static LEGACY_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -2208,7 +2208,7 @@ path = "/tmp/eggress-new.sock"
     #[test]
     #[allow(deprecated)]
     fn legacy_compatibility_options_source_surface_type_checks() {
-        // Fails to compile if the pre-Phase-3 public field names/types disappear.
+        // Fails to compile if the deprecated public field names/types disappear.
         let options = crate::CompatibilityOptions {
             compatibility_mode: true,
             auth_timeout: Some(Duration::from_secs(60)),

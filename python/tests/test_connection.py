@@ -1,4 +1,4 @@
-"""Phase C2: Python Connection class contract and behavioral tests."""
+"""Python Connection class contract and behavioral tests."""
 
 from __future__ import annotations
 

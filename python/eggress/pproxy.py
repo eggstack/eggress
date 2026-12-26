@@ -403,8 +403,8 @@ class FeatureInfo:
 class CompatibilityReport:
     """Structured compatibility report for pproxy args.
 
-    Aligns with ``eggress pproxy check --json`` output and the Phase 37
-    pproxy capability manifest.
+    Aligns with ``eggress pproxy check --json`` output and the pproxy
+    capability manifest.
     """
     tier: str
     ok: bool

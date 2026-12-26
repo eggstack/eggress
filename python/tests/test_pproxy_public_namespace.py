@@ -1,8 +1,5 @@
-"""Focused Phase 4 tests for the installed top-level pproxy namespace.
-
-Includes Phase 2 behavioral honesty tests: no-silent-no-op guard,
-unsupported class fallback prevention, and exception hierarchy validation.
-"""
+"""Tests for the installed top-level pproxy namespace: no-silent-no-op guard,
+unsupported class fallback prevention, and exception hierarchy validation."""
 
 from __future__ import annotations
 
@@ -84,7 +81,7 @@ def test_direct_udp_callback_contract():
 
 
 # ---------------------------------------------------------------------------
-# Phase 2: Behavioral honesty tests
+# Behavioral honesty tests
 # ---------------------------------------------------------------------------
 
 
@@ -402,7 +399,7 @@ class TestPrintServerStarted:
 
 
 # ---------------------------------------------------------------------------
-# Phase 1: Python semantic closure tests
+# Python semantic tests
 # ---------------------------------------------------------------------------
 
 

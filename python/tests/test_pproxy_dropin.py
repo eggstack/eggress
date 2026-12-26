@@ -1,4 +1,4 @@
-"""Tests for the Phase 40 Python pproxy drop-in API."""
+"""Tests for the Python pproxy drop-in API."""
 
 from __future__ import annotations
 
@@ -83,8 +83,7 @@ class TestPPProxyServiceFromArgs:
 class TestPPProxyServiceFromArgsPreservesFlags:
     """Regression tests: ``from_args`` must preserve the full pproxy flag vector.
 
-    Pre-Phase 42, ``from_args`` only extracted ``-l``/``-r`` and silently
-    dropped every other pproxy flag. These tests pin the corrected behavior.
+    ``from_args`` must not silently drop pproxy flags other than ``-l``/``-r``.
     """
 
     def test_ssl_flag_preserved_in_config(self, tmp_path):
@@ -351,8 +350,8 @@ class TestCompatibilityReport:
     def test_unsupported_args_tier(self):
         report = check_pproxy_args(["-l", "ssh://user@host:22"])
         # SSH listener is classified as intentional_non_parity in the
-        # aggregate tier vocabulary (Phase 47 ADR), so the report is
-        # neither drop-in nor compatible_with_warning, and ok=False.
+        # aggregate tier vocabulary, so the report is neither drop-in nor
+        # compatible_with_warning, and ok=False.
         assert report.tier == "intentional_non_parity"
         assert report.ok is False
         assert len(report.unsupported) > 0

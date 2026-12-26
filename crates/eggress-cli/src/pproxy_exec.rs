@@ -241,10 +241,8 @@ pub fn execute(prepared: PreparedRun, diag_prefix: &str) -> i32 {
         return run_upstream_test(&rt_config, Some(&target), timeout, false);
     }
 
-    // One startup advisory for the pproxy-compatible auth-reuse cache. It is
-    // gated on translated `[listeners.auth]` (never on raw argv) and emitted
-    // before daemonization so the operator sees it; it is never per
-    // connection and never contains a listener URI or credential.
+    // Emit before daemonization so the operator sees the advisory; it never
+    // contains a listener URI or credential.
     if let Some(advisory) = auth_reuse_advisory_for(&pproxy_args, &rt_config) {
         eprintln!("{diag_prefix}warning: {advisory}");
     }

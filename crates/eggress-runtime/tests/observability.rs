@@ -346,10 +346,6 @@ async fn start_socks5_tcp_upstream() -> std::net::SocketAddr {
     addr
 }
 
-// ---------------------------------------------------------------------------
-// 1. /metrics renders without panicking after a direct TCP session
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn metrics_renders_after_direct_tcp_session() {
     let echo_addr = start_tcp_echo().await;
@@ -462,10 +458,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 2. /metrics renders after UDP direct association
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn metrics_renders_after_udp_direct_association() {
     let echo_addr = start_udp_echo().await;
@@ -560,11 +552,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 3. /metrics renders after TCP traffic routed through an upstream group
-//    (verifies upstream metrics appear in /metrics after upstream relay)
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn metrics_renders_after_upstream_relay() {
@@ -686,12 +673,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 4. /metrics renders with upstream group configured for UDP
-//    Verifies upstream metrics fields are present in /metrics after UDP
-//    association with an upstream group in the routing config.
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn metrics_renders_with_upstream_group_for_udp() {
     let upstream_addr = start_socks5_tcp_upstream().await;
@@ -786,10 +767,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 4b. Upstream failure counter increments for refused upstream
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn upstream_failure_counter_increments_for_refused() {
     let echo_addr = start_tcp_echo().await;
@@ -877,10 +854,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 5. Route decision counters increment for direct connections
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn route_decision_counters_increment() {
@@ -977,10 +950,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 6. UDP active gauges return to zero after close
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn udp_active_gauges_return_to_zero_after_close() {
     let config = r#"
@@ -1074,11 +1043,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 7. No client IP, target host, username, password, or payload appears as
-//    metric labels
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn metrics_no_secrets_in_labels() {
@@ -1214,10 +1178,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 8. Admin upstream endpoint redacts credentials
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn admin_upstreams_redact_credentials() {
     let config = r#"
@@ -1296,10 +1256,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 9. Admin route-explain does not expose secrets
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn admin_route_explain_no_secrets() {
     let config = r#"
@@ -1374,10 +1330,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 10. Upstream failure counter increments with bounded reason label
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn upstream_failure_counter_increments_for_refused_with_reason() {
@@ -1502,10 +1454,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 11. Route decision counter reflects fallback direct route
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn route_decision_counter_reflects_fallback() {
@@ -1632,10 +1580,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 12. All upstream failure increments counter for group with refused upstream
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn all_upstream_failed_increments_failures() {
     let echo_addr = start_tcp_echo().await;
@@ -1724,10 +1668,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 13. No raw error strings appear as metric label values
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_raw_error_labels_in_metrics() {
@@ -1851,10 +1791,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 14. Retry attempt counter (or single-attempt verification)
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retry_attempt_counter_if_retry_implemented() {
     let echo_addr = start_tcp_echo().await;
@@ -1949,10 +1885,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 15. Direct fallback counted as direct action with selected outcome
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn direct_fallback_counted_as_direct() {
@@ -2071,25 +2003,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 16. Failed-handshake lifecycle against the real MetricsRegistry
-//
-// This is a concrete regression for the acceptance criteria:
-// once a session is started through the real server/runtime path, the
-// corresponding active/total/failure counters must balance after the
-// connection terminates — even when the handshake itself fails.
-//
-// An earlier test-only metrics double proved the structural balance
-// (RecordingMetrics). This test exercises the actual
-// `eggress_metrics::MetricsRegistry` through the existing runtime path so
-// the concrete Prometheus output is pinned.
-//
-// The mandatory assertions are:
-//   eggress_connections_active       == 0
-//   eggress_connections_total        == 1
-//   eggress_connection_failures_total == 1
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn metrics_registry_lifecycle_balances_after_failed_handshake() {

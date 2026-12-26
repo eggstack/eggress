@@ -86,27 +86,41 @@ fn validate_tcp_tls_override(
     chain: &eggress_uri::ProxyChainSpec,
     tls_override: Option<&Arc<rustls::ClientConfig>>,
 ) -> Result<(), OutboundError> {
+    use eggress_uri::ProtocolSpec::{Http3, Quic, Trojan, WebSocket};
     if tls_override.is_none() {
         return Ok(());
     }
-    use eggress_uri::ProtocolSpec::{Http3, Quic, Trojan, WebSocket};
     if chain.hops.iter().any(|hop| {
         hop.insecure
-            || hop.protocols.iter().any(|protocol| matches!(protocol, Http3 | Quic | WebSocket))
+            || hop
+                .protocols
+                .iter()
+                .any(|protocol| matches!(protocol, Http3 | Quic | WebSocket))
     }) {
         return Err(OutboundError::Config(
             "required hybrid TCP TLS conflicts with an insecure or separately owned TLS hop"
                 .to_string(),
         ));
     }
-    if !chain.hops.iter().any(|hop| {
-        hop.tls || hop.protocols.as_slice() == [Trojan]
-    }) {
+    if !chain
+        .hops
+        .iter()
+        .any(|hop| hop.tls || hop.protocols.as_slice() == [Trojan])
+    {
         return Err(OutboundError::Config(
             "required hybrid TCP TLS needs at least one TCP TLS hop".to_string(),
         ));
     }
     Ok(())
+}
+
+#[cfg(feature = "pqc")]
+fn required_hybrid_tls_config(
+    builder: eggress_transport_tls::TlsClientConfigBuilder,
+) -> Result<Arc<rustls::ClientConfig>, OutboundError> {
+    builder
+        .build_with_required_hybrid()
+        .map_err(|_| OutboundError::Config("invalid required hybrid proxy TLS policy".to_string()))
 }
 
 fn build_outbound_executor(
@@ -171,21 +185,19 @@ impl OutboundConnector {
         Self::from_toml_with_tcp_tls(config_toml, None)
     }
 
-    /// Require verified hybrid TLS 1.3 on the chain's TCP TLS proxy hops.
+    /// Like [`Self::from_toml`], but requires verified hybrid TLS 1.3 on the
+    /// chain's TCP TLS proxy hops.
     ///
-    /// The supplied builder selects the roots and optional client identity.
-    /// Existing hop hostname and ALPN selection still applies. Non-TLS hops
-    /// are unchanged; destination/origin TLS is still owned by the caller.
-    /// A direct route, no TCP TLS hop, insecure, WebSocket or QUIC/H3 hop
-    /// is rejected rather than silently ignoring the requested policy.
+    /// `builder` supplies the roots and optional client identity; hop hostname
+    /// and ALPN selection still apply. Direct routes, chains without a TCP TLS
+    /// hop, and insecure, WebSocket or QUIC/H3 hops are rejected. Destination
+    /// TLS remains caller-owned.
     #[cfg(all(feature = "pqc", feature = "toml"))]
     pub fn from_toml_with_required_hybrid(
         config_toml: &str,
         builder: eggress_transport_tls::TlsClientConfigBuilder,
     ) -> Result<Self, OutboundError> {
-        let config = builder.build_with_required_hybrid().map_err(|_| {
-            OutboundError::Config("invalid required hybrid proxy TLS policy".to_string())
-        })?;
+        let config = required_hybrid_tls_config(builder)?;
         Self::from_toml_with_tcp_tls(config_toml, Some(config))
     }
 
@@ -207,16 +219,12 @@ impl OutboundConnector {
         }
 
         validate_tcp_tls_override(&chain, tls_override.as_ref())?;
-        Ok(Self {
-            route: OutboundRoute::Chain {
-                chain: Arc::new(chain),
-                upstream_count,
-            },
-            chain_executor: build_outbound_executor(ExecutorMode::Native, tls_override.as_ref()),
-            udp_live: Arc::new(AtomicU64::new(0)),
-            #[cfg(feature = "udp")]
-            required_hybrid_tcp_tls: tls_override.is_some(),
-        })
+        Ok(Self::from_chain_route(
+            chain,
+            upstream_count,
+            ExecutorMode::Native,
+            tls_override.as_ref(),
+        ))
     }
 
     /// Create a connector from an already-compiled native chain.
@@ -230,21 +238,19 @@ impl OutboundConnector {
         Self::from_chain_with_tcp_tls(chain, None)
     }
 
-    /// Require verified hybrid TLS 1.3 on the chain's TCP TLS proxy hops.
+    /// Like [`Self::from_chain`], but requires verified hybrid TLS 1.3 on the
+    /// chain's TCP TLS proxy hops.
     ///
-    /// The supplied builder selects the roots and optional client identity.
-    /// Existing hop hostname and ALPN selection still applies. Non-TLS hops
-    /// are unchanged; destination/origin TLS is still owned by the caller.
-    /// A direct route, no TCP TLS hop, insecure, WebSocket or QUIC/H3 hop
-    /// is rejected rather than silently ignoring the requested policy.
+    /// `builder` supplies the roots and optional client identity; hop hostname
+    /// and ALPN selection still apply. Direct routes, chains without a TCP TLS
+    /// hop, and insecure, WebSocket or QUIC/H3 hops are rejected. Destination
+    /// TLS remains caller-owned.
     #[cfg(feature = "pqc")]
     pub fn from_chain_with_required_hybrid(
         chain: eggress_uri::ProxyChainSpec,
         builder: eggress_transport_tls::TlsClientConfigBuilder,
     ) -> Result<Self, OutboundError> {
-        let config = builder.build_with_required_hybrid().map_err(|_| {
-            OutboundError::Config("invalid required hybrid proxy TLS policy".to_string())
-        })?;
+        let config = required_hybrid_tls_config(builder)?;
         Self::from_chain_with_tcp_tls(chain, Some(config))
     }
 
@@ -256,16 +262,30 @@ impl OutboundConnector {
             return Err(OutboundError::Config("upstream chain is empty".to_string()));
         }
         validate_tcp_tls_override(&chain, tls_override.as_ref())?;
-        Ok(Self {
+        Ok(Self::from_chain_route(
+            chain,
+            1,
+            ExecutorMode::Native,
+            tls_override.as_ref(),
+        ))
+    }
+
+    fn from_chain_route(
+        chain: eggress_uri::ProxyChainSpec,
+        upstream_count: usize,
+        mode: ExecutorMode,
+        tls_override: Option<&Arc<rustls::ClientConfig>>,
+    ) -> Self {
+        Self {
             route: OutboundRoute::Chain {
                 chain: Arc::new(chain),
-                upstream_count: 1,
+                upstream_count,
             },
-            chain_executor: build_outbound_executor(ExecutorMode::Native, tls_override.as_ref()),
+            chain_executor: build_outbound_executor(mode, tls_override),
             udp_live: Arc::new(AtomicU64::new(0)),
             #[cfg(feature = "udp")]
             required_hybrid_tcp_tls: tls_override.is_some(),
-        })
+        }
     }
 
     /// Create a direct connector with no proxy hops.
@@ -295,21 +315,19 @@ impl OutboundConnector {
         Self::from_pproxy_uri_with_tcp_tls(uri, None)
     }
 
-    /// Require verified hybrid TLS 1.3 on the chain's TCP TLS proxy hops.
+    /// Like [`Self::from_pproxy_uri`], but requires verified hybrid TLS 1.3 on
+    /// the chain's TCP TLS proxy hops.
     ///
-    /// The supplied builder selects the roots and optional client identity.
-    /// Existing hop hostname and ALPN selection still applies. Non-TLS hops
-    /// are unchanged; destination/origin TLS is still owned by the caller.
-    /// A direct route, no TCP TLS hop, insecure, WebSocket or QUIC/H3 hop
-    /// is rejected rather than silently ignoring the requested policy.
+    /// `builder` supplies the roots and optional client identity; hop hostname
+    /// and ALPN selection still apply. Direct routes, chains without a TCP TLS
+    /// hop, and insecure, WebSocket or QUIC/H3 hops are rejected. Destination
+    /// TLS remains caller-owned.
     #[cfg(all(feature = "pqc", feature = "pproxy-compat"))]
     pub fn from_pproxy_uri_with_required_hybrid(
         uri: &str,
         builder: eggress_transport_tls::TlsClientConfigBuilder,
     ) -> Result<Self, OutboundError> {
-        let config = builder.build_with_required_hybrid().map_err(|_| {
-            OutboundError::Config("invalid required hybrid proxy TLS policy".to_string())
-        })?;
+        let config = required_hybrid_tls_config(builder)?;
         Self::from_pproxy_uri_with_tcp_tls(uri, Some(config))
     }
 
@@ -342,19 +360,12 @@ impl OutboundConnector {
             )));
         }
         validate_tcp_tls_override(&native_chain, tls_override.as_ref())?;
-        Ok(Self {
-            route: OutboundRoute::Chain {
-                chain: Arc::new(native_chain),
-                upstream_count: 1,
-            },
-            chain_executor: build_outbound_executor(
-                ExecutorMode::PproxyCompatibility,
-                tls_override.as_ref(),
-            ),
-            udp_live: Arc::new(AtomicU64::new(0)),
-            #[cfg(feature = "udp")]
-            required_hybrid_tcp_tls: tls_override.is_some(),
-        })
+        Ok(Self::from_chain_route(
+            native_chain,
+            1,
+            ExecutorMode::PproxyCompatibility,
+            tls_override.as_ref(),
+        ))
     }
 
     /// Connect to a target host:port through the configured proxy chain.
@@ -771,7 +782,9 @@ mod tests {
         // independently trusted TLS connection inside the CONNECT byte stream.
         fn signed_fixture(ca_name: &str, san: &str) -> (String, String, String) {
             let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
-            ca_params.distinguished_name.push(rcgen::DnType::CommonName, ca_name);
+            ca_params
+                .distinguished_name
+                .push(rcgen::DnType::CommonName, ca_name);
             ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
             ca_params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
             let ca_key = rcgen::KeyPair::generate().unwrap();
@@ -785,7 +798,8 @@ mod tests {
         // Distinct issuer names distinguish a missing issuer from a bad
         // signature against a different, identically named trust anchor.
         let (proxy_root, proxy_cert, proxy_key) = signed_fixture("proxy fixture CA", "127.0.0.1");
-        let (origin_root, origin_cert, origin_key) = signed_fixture("origin fixture CA", "origin.test");
+        let (origin_root, origin_cert, origin_key) =
+            signed_fixture("origin fixture CA", "origin.test");
 
         for (native, via_toml, hybrid, correct_auth, trusted, success) in [
             (false, false, true, true, true, true),
@@ -824,15 +838,29 @@ mod tests {
                     let eggress_transport_tls::TlsError::Io(error) = error else {
                         panic!("unexpected TLS failure: {error:?}");
                     };
-                    let cause = error.get_ref().and_then(|source| source.downcast_ref::<rustls::Error>());
+                    let cause = error
+                        .get_ref()
+                        .and_then(|source| source.downcast_ref::<rustls::Error>());
                     if !hybrid {
-                        assert!(matches!(cause, Some(rustls::Error::PeerIncompatible(
-                            rustls::PeerIncompatible::NoKxGroupsInCommon
-                        ))), "{error:?}");
+                        assert!(
+                            matches!(
+                                cause,
+                                Some(rustls::Error::PeerIncompatible(
+                                    rustls::PeerIncompatible::NoKxGroupsInCommon
+                                ))
+                            ),
+                            "{error:?}"
+                        );
                     } else {
-                        assert!(matches!(cause, Some(rustls::Error::AlertReceived(
-                            rustls::AlertDescription::UnknownCA
-                        ))), "{error:?}");
+                        assert!(
+                            matches!(
+                                cause,
+                                Some(rustls::Error::AlertReceived(
+                                    rustls::AlertDescription::UnknownCA
+                                ))
+                            ),
+                            "{error:?}"
+                        );
                     }
                     return;
                 }
@@ -896,13 +924,10 @@ mod tests {
                     .unwrap()
                     .build()
                     .unwrap();
-                let mut origin_tls = eggress_transport_tls::tls_connect(
-                    stream,
-                    origin_client,
-                    "origin.test",
-                )
-                .await
-                .unwrap();
+                let mut origin_tls =
+                    eggress_transport_tls::tls_connect(stream, origin_client, "origin.test")
+                        .await
+                        .unwrap();
                 origin_tls.write_all(b"hello").await.unwrap();
                 let mut payload = [0_u8; 5];
                 origin_tls.read_exact(&mut payload).await.unwrap();
@@ -942,8 +967,6 @@ mod tests {
         }
     }
 
-
-
     #[cfg(all(feature = "pqc", feature = "udp"))]
     #[tokio::test]
     async fn required_hybrid_tcp_policy_rejects_udp_association_before_io() {
@@ -956,7 +979,10 @@ mod tests {
         )
         .unwrap();
         let result = connector.associate_udp("127.0.0.1", 9).await;
-        assert!(matches!(result, Err(OutboundError::UnsupportedFeature { .. })));
+        assert!(matches!(
+            result,
+            Err(OutboundError::UnsupportedFeature { .. })
+        ));
     }
 
     fn chain_hops(connector: &OutboundConnector) -> Vec<eggress_uri::ProxyHopSpec> {

@@ -456,7 +456,7 @@ fn test_pproxy_run_test_mode_in_process() {
     );
 }
 
-// --- Nested -d/-v wiring (closure): same markers as standalone, compact format.
+// --- Nested -d/-v wiring: same markers as standalone, compact format.
 
 fn eggress_bin_without_log_env() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_eggress"));

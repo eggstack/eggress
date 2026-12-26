@@ -42,14 +42,13 @@ impl HeaderLineBound {
 ///
 /// Returns the head bytes, including the terminating `\r\n\r\n`.
 ///
-/// The single-byte `read` calls are deliberate. Each caller hands in a
-/// `BufReader` it installed around the connection (`handle_connect`,
-/// `forward_request`), so these reads are served from that buffer rather than
-/// issuing one syscall per byte, and stopping exactly at `\r\n\r\n` preserves
-/// pipelined post-head bytes for the connection. A `BufReader` cannot be
-/// shared with the connection afterwards, so the buffering has to stay inside
-/// the handler. A chunked rewrite must use fill_buf/consume semantics to avoid
-/// over-reading into the tunneled body; left as-is deliberately.
+/// The single-byte `read` calls are deliberate: callers install a `BufReader`
+/// around the connection (`handle_connect`, `forward_request`), so these reads
+/// are served from that buffer while stopping exactly at `\r\n\r\n` preserves
+/// pipelined post-head bytes. A `BufReader` cannot be shared with the
+/// connection afterwards, so buffering has to stay inside the handler; a
+/// chunked rewrite must use fill_buf/consume to avoid over-reading into the
+/// tunneled body.
 pub(crate) async fn read_request_head(
     stream: &mut BoxStream,
     header_line_bound: HeaderLineBound,
@@ -73,16 +72,12 @@ pub(crate) async fn read_request_head(
 
         head_buf.push(temp[0]);
 
-        // Check for end of headers (\r\n\r\n)
         if head_buf.len() >= 4 {
             let len = head_buf.len();
             if &head_buf[len - 4..] == b"\r\n\r\n" {
                 break;
             }
-            // Count individual \r\n for the header-line limit. The first CRLF
-            // terminates the request line and is not a header, and the final
-            // empty line is caught by the terminator check above, so only
-            // actual header lines are counted.
+            // The first CRLF terminates the request line, not a header.
             if head_buf.len() >= 2 && &head_buf[len - 2..] == b"\r\n" {
                 if saw_request_line {
                     header_count += 1;

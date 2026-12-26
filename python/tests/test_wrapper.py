@@ -1,7 +1,4 @@
-"""Tests for python/eggress/wrapper.py — Phase C4 Workstream 4.
-
-Tests BaseWrapper, TLS, Plugin, Chain, and normalize_chain.
-"""
+"""Tests for BaseWrapper, TLS, Plugin, Chain, and normalize_chain."""
 
 from __future__ import annotations
 

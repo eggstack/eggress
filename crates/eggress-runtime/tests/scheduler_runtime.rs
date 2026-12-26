@@ -262,10 +262,6 @@ async fn socks5_connect(stream: &mut tokio::net::TcpStream, target: std::net::So
     reply[1] == 0x00
 }
 
-// ---------------------------------------------------------------------------
-// 1. round_robin_distribution_across_sessions
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn round_robin_distribution_across_sessions() {
     let echo_addr = start_tcp_echo().await;
@@ -347,10 +343,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 2. least_connections_chooses_lower_active_count
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn least_connections_chooses_lower_active_count() {
     let echo_addr = start_tcp_echo().await;
@@ -430,10 +422,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 3. direct_fallback_only_when_configured
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn direct_fallback_only_when_configured() {
@@ -522,10 +510,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 4. reject_when_all_upstreams_fail_and_fallback_reject
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reject_when_all_upstreams_fail_and_fallback_reject() {
     let config = r#"
@@ -601,10 +585,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 5. failed_upstream_releases_pending_lease
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_upstream_releases_pending_lease() {
@@ -684,10 +664,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 6. health_unavailable_upstream_skipped
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_unavailable_upstream_skipped() {

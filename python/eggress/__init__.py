@@ -440,7 +440,7 @@ __all__ = [
     "OutboundConnector",
     "OutboundStream",
     "AsyncOutboundStream",
-    # Phase C5 async bridge
+    # Async bridge
     "AsyncBridge",
     "CloseWaiter",
     "LoopAffinityError",
@@ -449,7 +449,7 @@ __all__ = [
     "PY_MINOR",
     "HAS_TASKGROUP",
     "HAS_EXCEPTIONGROUP",
-    # Protocol objects (Phase C4)
+    # Protocol objects
     "BaseProtocol",
     "Direct",
     "HTTP",
@@ -473,7 +473,7 @@ __all__ = [
     "packstr",
     "netloc_split",
     "HTTP_LINE",
-    # Cipher objects (Phase C4)
+    # Cipher objects
     "BaseCipher",
     "AEADCipher",
     "PacketCipher",
@@ -483,7 +483,7 @@ __all__ = [
     "ChaCha20_IETF_POLY1305_Cipher",
     "CIPHER_MAP",
     "get_cipher",
-    # Plugin bridge (Phase C4)
+    # Plugin bridge
     "PluginRegistry",
     "PluginBridge",
     "PluginError",
@@ -494,17 +494,17 @@ __all__ = [
     "CallbackResult",
     "CallbackMetrics",
     "CallbackWrapper",
-    # Wrapper/composition objects (Phase C4)
+    # Wrapper/composition objects
     "BaseWrapper",
     "TLS",
     "PluginWrapper",
     "Chain",
     "normalize_chain",
-    # Asyncio adapter (Milestone B4)
+    # Asyncio adapter
     "CompatibleStreamReader",
     "CompatibleStreamWriter",
     "open_tcp_connection",
-    # Pproxy server proxy objects (Milestone B3)
+    # Pproxy server proxy objects
     "AuthTable",
     "ProxyDirect",
     "ProxySimple",

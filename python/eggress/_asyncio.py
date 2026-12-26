@@ -10,7 +10,7 @@ Provides a single maintained pattern that:
 - Preserves contextvars where the reference behaviour requires callback
   execution in the caller context.
 
-Core invariants (Phase C5):
+Core invariants:
 
 1. No nested Tokio runtime is created from an active runtime path.
 2. No Python-visible awaitable resolves or raises more than once.

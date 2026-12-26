@@ -1247,7 +1247,7 @@ body = ""
     assert!(result.is_err(), "empty body should be rejected");
 }
 
-// === Workstream 5: UDP listener config tests ===
+// === UDP listener config tests ===
 
 #[test]
 fn nested_udp_config_parses() {

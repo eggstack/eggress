@@ -1,4 +1,4 @@
-"""Python version compatibility helpers for Phase C5.
+"""Python version compatibility helpers.
 
 Centralizes version-specific logic so the rest of the package avoids
 scattered ``sys.version_info`` checks.  All helpers are small, pure-Python,

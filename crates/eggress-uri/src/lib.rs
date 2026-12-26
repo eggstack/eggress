@@ -320,7 +320,6 @@ pub fn parse_proxy_chain(uri: &str) -> Result<ProxyChainSpec, UriParseError> {
         });
     }
 
-    // Split on `__` for hop separator
     let hop_strings = split_hops(uri)?;
 
     if hop_strings.is_empty() {
@@ -384,7 +383,7 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
             .map_or(before_endpoint, |(endpoint, _)| endpoint);
         let has_earlier_userinfo = before_endpoint.contains('@');
         // Small per-hop speculative parse (1-3 hops typical); double parse is
-        // bounded and keeps the @-heuristic without extra allocation. B-06.
+        // bounded and keeps the @-heuristic without extra allocation.
         let base_is_endpoint = parse_endpoint(base_endpoint).is_ok();
         let trailing_bind_has_endpoint = before_endpoint
             .rsplit_once('@')
@@ -398,7 +397,7 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
             base_is_endpoint
         };
         let has_userinfo = !is_trailing_bind;
-        // pproxy @<bind> only accepts IP/socket literals (B-06); hostname
+        // pproxy @<bind> only accepts IP/socket literals; hostname
         // binds are intentionally rejected here.
         let bind_is_address = after_at.parse::<std::net::IpAddr>().is_ok()
             || after_at.parse::<std::net::SocketAddr>().is_ok();
@@ -415,7 +414,6 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
         None
     };
 
-    // Split scheme from the rest
     let (protocols, tls, after_scheme) = if let Some(colon_pos) = remaining.find("://") {
         let scheme_part = &remaining[..colon_pos];
         let rest = &remaining[colon_pos + 3..];
@@ -434,7 +432,6 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
             (value, Some(auth.to_string()))
         });
 
-    // Check for empty host
     if after_scheme.is_empty() {
         return Err(UriParseError::MissingHost);
     }
@@ -457,7 +454,6 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
         });
     }
 
-    // Split credentials and endpoint+query
     let (credentials, endpoint_and_query) =
         if let Some(at_pos) = find_at_outside_brackets(after_scheme) {
             let userinfo = &after_scheme[..at_pos];
@@ -481,7 +477,6 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
         .map(str::to_string)
         .collect();
 
-    // Split endpoint from query string
     let (endpoint_str, query_str) = if let Some(q_pos) = endpoint_and_query.find('?') {
         let ep = &endpoint_and_query[..q_pos];
         let q = &endpoint_and_query[q_pos + 1..];
@@ -524,7 +519,6 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
         return Err(UriParseError::EmptyHost);
     }
 
-    // Parse query parameters
     let rule = parse_query_rule(query_str);
     let insecure = query_str.is_some_and(|query| {
         query
@@ -532,7 +526,6 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
             .any(|param| param == "insecure" || param == "insecure=true")
     });
 
-    // Validate port range
     if endpoint.port == 0 {
         return Err(UriParseError::InvalidPort("port cannot be 0".to_string()));
     }

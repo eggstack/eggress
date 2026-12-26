@@ -28,7 +28,7 @@ const MAX_CONCURRENT_CONNECTION_TASKS: usize = 1024;
 
 /// Upper bound on concurrent per-stream handler tasks inside a QUIC connection.
 /// QUIC transport already limits `max_concurrent_bidi_streams`, but this caps
-/// tokio task spawning for back-pressure (B-10).
+/// tokio task spawning for back-pressure.
 const MAX_CONCURRENT_STREAM_TASKS: usize = 4096;
 
 /// Transport errors with stable, redacted messages.
@@ -326,7 +326,7 @@ impl QuicClient {
     async fn connection(&self) -> Result<QuicConnection, QuicError> {
         // Fast path under the lock; the guard is dropped before dialing so a
         // slow handshake does not serialize all concurrent open_stream()
-        // callers (B-02).
+        // callers.
         if let Some(connection) = self.connection.lock().await.clone() {
             return Ok(connection);
         }
@@ -467,7 +467,7 @@ impl QuicListener {
                         Ok((send, recv)) => {
                             let handler = handler.clone();
                             let stream_permits = stream_permits.clone();
-                            // Bound per-stream tasks (B-10) so a malicious peer
+                            // Bound per-stream tasks so a malicious peer
                             // cannot exhaust the executor with unbounded spawns.
                             let Ok(stream_permit) = stream_permits.clone().try_acquire_owned()
                             else {
@@ -610,7 +610,6 @@ mod tests {
         (certificate.pem(), key.serialize_pem())
     }
 
-
     #[cfg(feature = "pqc")]
     #[tokio::test]
     async fn strict_quic_accepts_only_hybrid_for_h3_alpn() {
@@ -636,10 +635,15 @@ mod tests {
             let incoming = listen.endpoint.accept().await.unwrap();
             let connection = incoming.await.unwrap();
             let hs = connection.handshake_data().unwrap();
-            let hs = hs.downcast::<quinn::crypto::rustls::HandshakeData>().unwrap();
+            let hs = hs
+                .downcast::<quinn::crypto::rustls::HandshakeData>()
+                .unwrap();
             assert_eq!(hs.protocol.as_deref(), Some(b"h3".as_slice()));
             let classical = listen.endpoint.accept().await.unwrap();
-            let rejected = classical.await.err().expect("classical handshake must be rejected");
+            let rejected = classical
+                .await
+                .err()
+                .expect("classical handshake must be rejected");
             match rejected {
                 quinn::ConnectionError::TransportError(error) => {
                     let reason = error.reason.to_ascii_lowercase();

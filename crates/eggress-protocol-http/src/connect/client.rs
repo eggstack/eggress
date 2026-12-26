@@ -648,7 +648,7 @@ mod tests {
         server.stop().await;
     }
 
-    // ===== Workstream 6 regression matrix (public boundary) =====
+    // ===== Public-boundary regression matrix =====
 
     async fn canned_exchange(
         target: TargetAddr,

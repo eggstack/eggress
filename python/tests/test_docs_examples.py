@@ -249,6 +249,6 @@ def test_docs_server_status_helpers():
         server.start()
         time.sleep(0.1)
         assert server.is_ready is True
-        assert server.config is not None  # Phase 29-32 closure: Server.config
+        assert server.config is not None
     finally:
         server.close()

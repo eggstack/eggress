@@ -462,7 +462,7 @@ pub struct ForwardResponse {
 ///
 /// `stream` is typically a `BufReader<&mut BoxStream>` so per-byte header
 /// scans are served from the 8 KiB buffer rather than issuing a syscall per
-/// header byte (B-01).
+/// header byte.
 async fn read_response_head<R: AsyncRead + Unpin>(
     stream: &mut R,
 ) -> Result<ForwardResponse, HttpError> {
@@ -644,7 +644,7 @@ pub async fn forward_response(
     client: &mut BoxStream,
 ) -> Result<ForwardResult, HttpError> {
     // Buffer upstream reads so single-byte header scans do not issue a
-    // syscall per header byte (B-01/O-01). The BufReader preserves any
+    // syscall per header byte. The BufReader preserves any
     // bytes read ahead of the body for the subsequent relay loops.
     let mut upstream_buf = tokio::io::BufReader::new(&mut *upstream);
     let mut informational_responses = 0;
@@ -937,11 +937,11 @@ async fn read_forward_request(stream: &mut BoxStream) -> Result<ForwardRequest, 
 ///
 /// Supports: http://host:port/path, http://host/path
 fn parse_absolute_uri(uri: &str) -> Result<(TargetAddr, String), HttpError> {
-    // Remove scheme and determine default port
     let (rest, default_port) = if let Some(stripped) = uri.strip_prefix("http://") {
         (stripped, 80)
     } else if let Some(stripped) = uri.strip_prefix("https://") {
-        // For HTTPS, we'd need TLS, but for now treat as HTTP
+        // An `https://` absolute target keeps port 443; this handler does not
+        // terminate TLS.
         (stripped, 443)
     } else {
         return Err(HttpError::MalformedRequest(format!(
@@ -949,7 +949,6 @@ fn parse_absolute_uri(uri: &str) -> Result<(TargetAddr, String), HttpError> {
         )));
     };
 
-    // Find path separator
     let path_start = rest.find('/').unwrap_or(rest.len());
     let authority = &rest[..path_start];
     let path = if path_start < rest.len() {

@@ -476,11 +476,9 @@ pub async fn handle_socks5_handshake<R: AsyncRead + Unpin, W: AsyncWrite + Unpin
     username: Option<&str>,
     password: Option<&str>,
 ) -> Result<SocksAddr, Socks5Error> {
-    // Step 1: Method negotiation
     let methods = read_method_negotiation(reader).await?;
     send_method_selection(writer, &methods, password).await?;
 
-    // Step 2: Auth (if password required)
     if let Some(pwd) = password {
         let user = username.unwrap_or("");
         if let Err(e) = read_auth_request(reader, user, pwd).await {
@@ -491,7 +489,6 @@ pub async fn handle_socks5_handshake<R: AsyncRead + Unpin, W: AsyncWrite + Unpin
         send_auth_response(writer, true).await?;
     }
 
-    // Step 3: CONNECT request
     match read_connect_request(reader).await {
         Ok(target) => Ok(target),
         Err(Socks5Error::UnsupportedCommand(cmd)) => {

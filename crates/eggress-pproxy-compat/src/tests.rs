@@ -704,7 +704,7 @@ fn test_redir_and_socks5_combined() {
     assert!(!has_unix);
 }
 
-// --- PAC/get/test boundary tests (28.9) ---
+// --- PAC/get/test boundary tests ---
 //
 // pproxy --pac, --get, and --test are value-taking options. Their values must
 // remain owned by the option rather than becoming positional URIs.

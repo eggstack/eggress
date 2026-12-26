@@ -2,17 +2,8 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    // Fuzz the TOML config parser and compiler.
-    // Invariants:
-    //   - no panic;
-    //   - no unbounded allocation;
-    //   - parser returns structured error or valid config;
-    //   - no infinite loop (bounded by input length).
-    //
-    // We treat the fuzz input as a TOML string and attempt to:
-    //   1. Parse it into a ConfigFile (toml::from_str)
-    //   2. Compile it (compile_config)
-    // Both steps must not panic.
+    // Treat the input as TOML, parse it, and compile any accepted config.
+    // Neither step may panic, loop unboundedly, or allocate without bound.
 
     let text = match std::str::from_utf8(data) {
         Ok(s) => s,

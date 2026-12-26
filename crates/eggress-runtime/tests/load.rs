@@ -193,9 +193,6 @@ direct = true
     let _ = jh.await;
 }
 
-// ---------------------------------------------------------------------------
-// Slowloris-style handshake: send data one byte at a time
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
 async fn load_test_slowloris_handshake() {
@@ -316,9 +313,6 @@ direct = true
     let _ = jh.await;
 }
 
-// ---------------------------------------------------------------------------
-// Auth failure burst: rapid auth failures against SOCKS5 with auth
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
 async fn load_test_auth_failure_burst() {
@@ -467,9 +461,6 @@ direct = true
     let _ = jh.await;
 }
 
-// ---------------------------------------------------------------------------
-// UDP association churn: rapid create/destroy UDP associations
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
 async fn load_test_udp_association_churn() {

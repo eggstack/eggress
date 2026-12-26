@@ -1,6 +1,6 @@
 """Comprehensive tests for python/eggress/protocol.py and python/eggress/cipher.py.
 
-Phase C4: pproxy-compatible protocol and cipher object models.
+Covers the pproxy-compatible protocol and cipher object models.
 """
 
 from __future__ import annotations
@@ -1237,7 +1237,7 @@ class TestModuleReload:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 7: Behavioral audit — encrypt_chunk / decrypt_chunk
+# Behavioral audit — encrypt_chunk / decrypt_chunk
 # ---------------------------------------------------------------------------
 
 
@@ -1289,7 +1289,7 @@ class TestCipherEncryptChunk:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 7: Behavioral audit — legacy cipher decrypt stubs
+# Behavioral audit — legacy cipher decrypt stubs
 # ---------------------------------------------------------------------------
 
 
@@ -1447,7 +1447,7 @@ class TestCipherLegacyDecryptStub:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 7: Behavioral audit — BaseCipher encrypt/decrypt stubs
+# Behavioral audit — BaseCipher encrypt/decrypt stubs
 # ---------------------------------------------------------------------------
 
 
@@ -1466,7 +1466,7 @@ class TestBaseCipherEncryptDecryptStub:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 7: Behavioral audit — _ApplyCipher identity function
+# Behavioral audit — _ApplyCipher identity function
 # ---------------------------------------------------------------------------
 
 
@@ -1501,7 +1501,7 @@ class TestApplyCipherIdentity:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 7: Behavioral audit — AEAD encrypt_and_digest / decrypt_and_verify
+# Behavioral audit — AEAD encrypt_and_digest / decrypt_and_verify
 # (additional cipher types beyond existing tests)
 # ---------------------------------------------------------------------------
 
@@ -1610,7 +1610,7 @@ class TestCipherAeadEncryptDecryptComprehensive:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 7: Behavioral audit — protocol constructor error behavior
+# Behavioral audit — protocol constructor error behavior
 # ---------------------------------------------------------------------------
 
 
@@ -1643,7 +1643,7 @@ class TestProtocolConstructorErrors:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 5: AEAD cipher encrypt/decrypt implementation
+# AEAD cipher encrypt/decrypt implementation
 # ---------------------------------------------------------------------------
 
 
@@ -1767,7 +1767,7 @@ class TestCipherAeadImplementation:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 5: Fallback when cryptography is not available
+# Fallback when cryptography is not available
 # ---------------------------------------------------------------------------
 
 
@@ -1807,7 +1807,7 @@ class TestCipherAeadFallback:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 6: AEAD known-answer vectors, nonce, truncation, lifecycle
+# AEAD known-answer vectors, nonce, truncation, lifecycle
 # ---------------------------------------------------------------------------
 
 AEAD_CIPHERS = [

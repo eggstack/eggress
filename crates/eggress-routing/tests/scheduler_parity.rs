@@ -60,10 +60,6 @@ fn target_domain(host: &str, port: u16) -> TargetAddr {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 1. round_robin_cycles_across_multiple_selections
-// ---------------------------------------------------------------------------
-
 #[test]
 fn round_robin_cycles_across_multiple_selections() {
     let a = make_upstream("a");
@@ -95,10 +91,6 @@ fn round_robin_cycles_across_multiple_selections() {
         "round-robin should cycle a, b, c, a, b, c"
     );
 }
-
-// ---------------------------------------------------------------------------
-// 2. round_robin_skips_disabled_upstream
-// ---------------------------------------------------------------------------
 
 #[test]
 fn round_robin_skips_disabled_upstream() {
@@ -134,10 +126,6 @@ fn round_robin_skips_disabled_upstream() {
     assert_eq!(selections, vec!["a", "c", "a", "c", "a", "c"]);
 }
 
-// ---------------------------------------------------------------------------
-// 3. round_robin_skips_unhealthy_upstream
-// ---------------------------------------------------------------------------
-
 #[test]
 fn round_robin_skips_unhealthy_upstream() {
     let a = make_upstream("a");
@@ -171,10 +159,6 @@ fn round_robin_skips_unhealthy_upstream() {
     assert_eq!(selections, vec!["a", "c", "a", "c", "a", "c"]);
 }
 
-// ---------------------------------------------------------------------------
-// 4. least_connections_picks_minimum_load
-// ---------------------------------------------------------------------------
-
 #[test]
 fn least_connections_picks_minimum_load() {
     let a = make_upstream("a");
@@ -204,10 +188,6 @@ fn least_connections_picks_minimum_load() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// 5. least_connections_tie_breaks_by_position
-// ---------------------------------------------------------------------------
-
 #[test]
 fn least_connections_tie_breaks_by_position() {
     let a = make_upstream("a");
@@ -232,10 +212,6 @@ fn least_connections_tie_breaks_by_position() {
     assert!(selected.id == UpstreamId::new("a") || selected.id == UpstreamId::new("b"));
 }
 
-// ---------------------------------------------------------------------------
-// 6. failed_pending_lease_releases_in_flight
-// ---------------------------------------------------------------------------
-
 #[test]
 fn failed_pending_lease_releases_in_flight() {
     let u = make_upstream("up-1");
@@ -252,10 +228,6 @@ fn failed_pending_lease_releases_in_flight() {
         "in_flight should return to 0 after drop"
     );
 }
-
-// ---------------------------------------------------------------------------
-// 7. active_lease_decrements_on_drop
-// ---------------------------------------------------------------------------
 
 #[test]
 fn active_lease_decrements_on_drop() {
@@ -276,10 +248,6 @@ fn active_lease_decrements_on_drop() {
         "active should return to 0 after drop"
     );
 }
-
-// ---------------------------------------------------------------------------
-// 8. direct_fallback_only_when_configured
-// ---------------------------------------------------------------------------
 
 #[test]
 fn direct_fallback_only_when_configured() {
@@ -320,10 +288,6 @@ fn direct_fallback_only_when_configured() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 9. reject_when_all_upstreams_fail
-// ---------------------------------------------------------------------------
-
 #[test]
 fn reject_when_all_upstreams_fail() {
     use eggress_routing::{CompiledRule, MatchExpr, RouteActionSpec, RouteError, Router, RuleId};
@@ -357,10 +321,6 @@ fn reject_when_all_upstreams_fail() {
         RouteError::NoEligibleUpstream(_)
     ));
 }
-
-// ---------------------------------------------------------------------------
-// 10. health_unavailable_upstream_skipped
-// ---------------------------------------------------------------------------
 
 #[test]
 fn health_unavailable_upstream_skipped() {

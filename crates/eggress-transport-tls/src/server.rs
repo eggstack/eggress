@@ -47,10 +47,9 @@ impl TlsServerConfigBuilder {
     /// of these roots. Without the require flag, client certs are verified
     /// when presented but not required.
     pub fn with_client_ca_pem(mut self, ca_pem: &[u8]) -> Result<Self, TlsError> {
-        let store = crate::roots::load_pem_roots(ca_pem)?;
+        crate::roots::load_pem_roots(ca_pem)?;
         // Retain PEM bytes so `build` can reconstruct the verifier without
         // holding a non-cloneable store across builder moves.
-        let _ = store;
         self.client_ca_pem = Some(ca_pem.to_vec());
         Ok(self)
     }
@@ -78,9 +77,9 @@ impl TlsServerConfigBuilder {
 
     /// Build an explicit strict-hybrid TCP TLS configuration.
     ///
-    /// This keeps the existing ALPN and certificate requirements. Installing
-    /// a client CA continues to require a verified client certificate, just
-    /// as the current legacy builder does.
+    /// This keeps the existing ALPN and certificate requirements. A configured
+    /// client CA verifies presented client certificates; client certificates
+    /// are mandatory only when `with_require_client_cert(true)` is set.
     #[cfg(feature = "pqc")]
     pub fn build_with_required_hybrid(self) -> Result<Arc<ServerConfig>, TlsError> {
         use eggnet_tls::ClientAuthMode;
@@ -91,9 +90,14 @@ impl TlsServerConfigBuilder {
         }
         let (mode, roots) = match self.client_ca_pem {
             Some(pem) => {
-                let _ = crate::roots::load_pem_roots(&pem)?;
+                crate::roots::load_pem_roots(&pem)?;
                 let roots = load_cert_chain_pem(&pem)?;
-                (ClientAuthMode::Required, roots)
+                let mode = if self.require_client_cert {
+                    ClientAuthMode::Required
+                } else {
+                    ClientAuthMode::Optional
+                };
+                (mode, roots)
             }
             None if self.require_client_cert => {
                 return Err(TlsError::Handshake(
@@ -133,19 +137,19 @@ impl TlsServerConfigBuilder {
             .with_safe_default_protocol_versions()?;
         let mut config = if let Some(ref ca_pem) = self.client_ca_pem {
             let roots = crate::roots::load_pem_roots(ca_pem)?;
-            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+            let mut verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            );
+            if !self.require_client_cert {
+                verifier = verifier.allow_unauthenticated();
+            }
+            let verifier = verifier
                 .build()
                 .map_err(|e| TlsError::Handshake(format!("invalid client CA verifier: {e}")))?;
-            if self.require_client_cert {
-                builder
-                    .with_client_cert_verifier(verifier)
-                    .with_single_cert(self.cert_chain, key.into())?
-            } else {
-                // Verify client certs when presented, but do not require one.
-                builder
-                    .with_client_cert_verifier(verifier)
-                    .with_single_cert(self.cert_chain, key.into())?
-            }
+            builder
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(self.cert_chain, key.into())?
         } else {
             builder
                 .with_no_client_auth()
@@ -237,7 +241,170 @@ mod tests {
             .build()
             .unwrap();
 
-        // Server config should be usable
-        assert!(!config.alpn_protocols.is_empty() || config.alpn_protocols.is_empty());
+        assert!(config.alpn_protocols.is_empty());
+    }
+
+    struct CaFixture {
+        ca_pem: String,
+        server_cert_pem: String,
+        server_key_pem: String,
+    }
+
+    fn ca_fixture() -> CaFixture {
+        use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair};
+
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+
+        let server_key = KeyPair::generate().unwrap();
+        let mut server_params = CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
+        server_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        let server_cert = server_params.signed_by(&server_key, &ca, &ca_key).unwrap();
+        CaFixture {
+            ca_pem: ca.pem(),
+            server_cert_pem: server_cert.pem(),
+            server_key_pem: server_key.serialize_pem(),
+        }
+    }
+
+    fn untrusted_client_identity() -> (String, String) {
+        use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair};
+
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(vec!["untrusted-client".to_owned()]).unwrap();
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        let cert = params.signed_by(&key, &ca, &ca_key).unwrap();
+        (cert.pem(), key.serialize_pem())
+    }
+
+    fn server_with_client_ca(
+        fixture: &CaFixture,
+        require_client_cert: bool,
+    ) -> TlsServerConfigBuilder {
+        let builder = TlsServerConfigBuilder::new()
+            .with_certificate_pem(fixture.server_cert_pem.as_bytes())
+            .unwrap()
+            .with_key_pem(fixture.server_key_pem.as_bytes())
+            .unwrap()
+            .with_client_ca_pem(fixture.ca_pem.as_bytes())
+            .unwrap();
+        if require_client_cert {
+            builder.with_require_client_cert(true)
+        } else {
+            builder
+        }
+    }
+
+    async fn anonymous_handshake(server_config: Arc<ServerConfig>, ca_pem: &str) -> (bool, bool) {
+        let client_config = crate::TlsClientConfigBuilder::new()
+            .with_custom_ca_pem(ca_pem.as_bytes())
+            .unwrap()
+            .build()
+            .unwrap();
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let connect = tokio_rustls::TlsConnector::from(client_config).connect(
+            rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+            client_io,
+        );
+        let accept = tokio_rustls::TlsAcceptor::from(server_config).accept(server_io);
+        let (client_result, server_result) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(connect, accept)
+            })
+            .await
+            .expect("TLS handshake timed out");
+        (client_result.is_ok(), server_result.is_ok())
+    }
+
+    #[tokio::test]
+    async fn client_ca_without_require_allows_anonymous_client() {
+        init();
+        let fixture = ca_fixture();
+        let server_config = server_with_client_ca(&fixture, false).build().unwrap();
+        let (client_ok, server_ok) = anonymous_handshake(server_config, &fixture.ca_pem).await;
+        assert!(client_ok, "anonymous client failed the handshake");
+        assert!(server_ok, "server rejected an anonymous client");
+    }
+
+    #[tokio::test]
+    async fn client_ca_without_require_rejects_untrusted_client_cert() {
+        init();
+        let fixture = ca_fixture();
+        let server_config = server_with_client_ca(&fixture, false).build().unwrap();
+        let (client_cert_pem, client_key_pem) = untrusted_client_identity();
+        let client_config = crate::TlsClientConfigBuilder::new()
+            .with_custom_ca_pem(fixture.ca_pem.as_bytes())
+            .unwrap()
+            .with_client_cert_pem(client_cert_pem.as_bytes(), client_key_pem.as_bytes())
+            .build()
+            .unwrap();
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let connect = tokio_rustls::TlsConnector::from(client_config).connect(
+            rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+            client_io,
+        );
+        let accept = tokio_rustls::TlsAcceptor::from(server_config).accept(server_io);
+        let (_, server_result) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(connect, accept)
+        })
+        .await
+        .expect("TLS handshake timed out");
+        assert!(
+            server_result.is_err(),
+            "server accepted a client certificate from an untrusted CA"
+        );
+    }
+
+    #[tokio::test]
+    async fn client_ca_with_require_rejects_anonymous_client() {
+        init();
+        let fixture = ca_fixture();
+        let server_config = server_with_client_ca(&fixture, true).build().unwrap();
+        let (_, server_ok) = anonymous_handshake(server_config, &fixture.ca_pem).await;
+        assert!(
+            !server_ok,
+            "server accepted an anonymous client in required mode"
+        );
+    }
+
+    #[cfg(feature = "pqc")]
+    #[tokio::test]
+    async fn hybrid_client_ca_without_require_allows_anonymous_client() {
+        init();
+        let fixture = ca_fixture();
+        let server_config = server_with_client_ca(&fixture, false)
+            .build_with_required_hybrid()
+            .unwrap();
+        let client_config = crate::TlsClientConfigBuilder::new()
+            .with_custom_ca_pem(fixture.ca_pem.as_bytes())
+            .unwrap()
+            .build_with_required_hybrid()
+            .unwrap();
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let connect = tokio_rustls::TlsConnector::from(client_config).connect(
+            rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+            client_io,
+        );
+        let accept = tokio_rustls::TlsAcceptor::from(server_config).accept(server_io);
+        let (client_result, server_result) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(connect, accept)
+            })
+            .await
+            .expect("hybrid TLS handshake timed out");
+        assert!(
+            client_result.is_ok(),
+            "anonymous hybrid client was rejected: {client_result:?}"
+        );
+        assert!(
+            server_result.is_ok(),
+            "hybrid server rejected an anonymous client: {server_result:?}"
+        );
     }
 }

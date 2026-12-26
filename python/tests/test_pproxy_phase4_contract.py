@@ -1,4 +1,4 @@
-"""Phase 4 contract checks for the complete pproxy module namespace."""
+"""Contract checks for the complete pproxy module namespace."""
 
 from __future__ import annotations
 

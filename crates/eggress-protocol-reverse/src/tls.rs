@@ -80,10 +80,6 @@ impl ReverseServerTlsConfig {
         }
         if self.require_client_cert {
             builder = builder.with_require_client_cert(true);
-        } else if self.client_ca_pem.is_some() {
-            // Verify client certs when presented, but do not require one.
-            // The builder treats any configured client CA as verify-when-present
-            // unless require is set; no extra flag needed beyond the CA.
         }
         builder
             .build()

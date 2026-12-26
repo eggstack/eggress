@@ -278,7 +278,7 @@ class TestSnapshotConsistency:
             assert hasattr(cipher, name), f"pproxy.cipher class {name!r} missing"
 
 
-# --- Server Lifecycle Oracle Tests (Phase 30) ---
+# --- Server Lifecycle Oracle Tests ---
 
 
 @pytest.mark.skipif(not _eggress_available(), reason="eggress native module not built")

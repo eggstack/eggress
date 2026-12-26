@@ -132,7 +132,7 @@ pub fn apply_compatibility_proxy_with_runner(
     address: std::net::SocketAddr,
     runner: &dyn CommandRunner,
 ) -> Result<AppliedProxy, String> {
-    // M-9: TOCTOU between inspect and apply is best-effort. Another process
+    // TOCTOU between inspect and apply is best-effort. Another process
     // may modify proxy settings between inspection and `execute_apply`; the
     // captured rollback reflects inspection-time values, mitigated by the
     // RAII `AppliedProxy` guard. Re-inspecting immediately before execute
@@ -416,7 +416,7 @@ pub fn generate_revert_commands(rollback: &RollbackState) -> Vec<Command> {
 }
 
 fn chrono_timestamp() -> String {
-    // Use nanosecond precision to avoid rollback filename collisions within the same second (L-12).
+    // Nanosecond precision avoids rollback filename collisions within one second.
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()

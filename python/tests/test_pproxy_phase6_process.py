@@ -1,4 +1,4 @@
-"""Strict pproxy executable/process contract checks for Phase 6."""
+"""Strict pproxy executable/process contract checks."""
 
 from __future__ import annotations
 

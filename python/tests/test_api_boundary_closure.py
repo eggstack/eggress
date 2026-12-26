@@ -1,9 +1,5 @@
-"""Corrective-closure regression: native write contract, exception identity,
-preview hop count, and compatibility-startup forwarding.
-
-Covers the four workstreams in plans/archive/phase-records/API_BOUNDARY_CORRECTIVE_CLOSURE.md
-without reopening architecture or expanding capability.
-"""
+"""Regression tests: native write contract, exception identity, preview hop
+count, and compatibility-startup forwarding."""
 
 from __future__ import annotations
 
@@ -92,7 +88,7 @@ _DIRECT_URI = "direct://127.0.0.1:0"
 
 
 # ---------------------------------------------------------------------------
-# Workstream 1 — native write compatibility + private async submission
+# Native write compatibility + private async submission
 # ---------------------------------------------------------------------------
 
 
@@ -309,7 +305,7 @@ class TestNativeWriteContract:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 2 — exception identity convergence
+# Exception identity convergence
 # ---------------------------------------------------------------------------
 
 
@@ -484,7 +480,7 @@ class TestExceptionIdentityMatrix:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 3 — preview hop count
+# Preview hop count
 # ---------------------------------------------------------------------------
 
 
@@ -529,7 +525,7 @@ uri = "socks5://127.0.0.1:1080__http://127.0.0.1:8080"
 
 
 # ---------------------------------------------------------------------------
-# Workstream 4 — compatibility startup forwarding
+# Compatibility startup forwarding
 # ---------------------------------------------------------------------------
 
 

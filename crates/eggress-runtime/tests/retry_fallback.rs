@@ -255,16 +255,6 @@ fn closed_port() -> u16 {
     1
 }
 
-// ---------------------------------------------------------------------------
-// 1. first_upstream_refused_second_healthy
-//
-// Two upstreams in a group. First upstream port is closed (refused). Second
-// upstream is a working SOCKS5 proxy. Connect through eggress SOCKS5 and
-// verify the request succeeds through the second upstream. Eggress does NOT
-// retry — it makes a single selection via the scheduler. With health checks
-// disabling the bad upstream, round-robin should only select the good one.
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn first_upstream_refused_second_healthy() {
     let echo_addr = start_tcp_echo().await;
@@ -363,14 +353,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 2. direct_fallback_succeeds_when_upstream_refused
-//
-// One upstream (refused port) with GroupFallback::Direct. Health checks
-// disable the upstream, then the router falls back to direct. Connect through
-// SOCKS5 and verify the direct connection succeeds.
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn direct_fallback_succeeds_when_upstream_refused() {
     let echo_addr = start_tcp_echo().await;
@@ -446,14 +428,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 3. reject_fallback_returns_error_when_upstream_refused
-//
-// One upstream (refused port) with GroupFallback::Reject. Health checks
-// disable the upstream, then the router has no eligible members.
-// Connect through SOCKS5 and verify reply code 0x01 (upstream unavailable).
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reject_fallback_returns_error_when_upstream_refused() {
     let refuse_port = closed_port();
@@ -526,13 +500,6 @@ enabled = true
     );
     assert!(stream_opt.is_none(), "stream should be None on error");
 }
-
-// ---------------------------------------------------------------------------
-// 4. all_upstreams_fail_with_direct_fallback
-//
-// Two upstreams (both refused) with GroupFallback::Direct. Health checks
-// disable both. Connect through SOCKS5, verify direct fallback succeeds.
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn all_upstreams_fail_with_direct_fallback() {
@@ -617,14 +584,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 5. all_upstreams_fail_with_reject_fallback
-//
-// Two upstreams (both refused) with GroupFallback::Reject. Health checks
-// disable both. Connect through SOCKS5, verify error reply 0x01
-// (no eligible members → upstream unavailable, not policy denied).
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn all_upstreams_fail_with_reject_fallback() {
     let config = r#"
@@ -703,15 +662,6 @@ enabled = true
     assert!(stream_opt.is_none());
 }
 
-// ---------------------------------------------------------------------------
-// 6. upstream_auth_failure_does_not_expose_credentials
-//
-// Upstream requires auth but client sends wrong credentials. Verify error
-// message does not contain the password. The chain error wraps the auth
-// failure, so the SOCKS5 reply code is 0x01 (general failure), but the
-// important invariant is that credentials are never exposed.
-// ---------------------------------------------------------------------------
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn upstream_auth_failure_does_not_expose_credentials() {
     let upstream_addr = start_authenticated_upstream().await;
@@ -781,14 +731,6 @@ enabled = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// 7. unsupported_udp_route_does_not_direct_fallback
-//
-// Configure a rule that routes to a group with HTTP upstream (doesn't support
-// UDP). Attempt UDP association. Verify it's rejected (not silently falling
-// back to direct). HTTP upstream + UDP is rejected at config validation time.
-// ---------------------------------------------------------------------------
-
 #[tokio::test]
 async fn unsupported_udp_route_does_not_direct_fallback() {
     let config = r#"
@@ -823,15 +765,6 @@ upstream_group = "udp-upstream"
         "HTTP upstream with UDP listener should be rejected at config validation"
     );
 }
-
-// ---------------------------------------------------------------------------
-// 8. use_unhealthy_fallback_selects_unhealthy_member
-//
-// Configure GroupFallback::UseUnhealthy. Configure an upstream with health
-// checks. When the upstream is healthy, connect and verify success. The
-// use-unhealthy fallback ensures that even if the upstream becomes unhealthy
-// later, connections are still attempted (not rejected).
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn use_unhealthy_fallback_selects_unhealthy_member() {
@@ -908,13 +841,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 9. fallback_direct_counted_in_metrics
-//
-// Connect through direct fallback. Verify metrics count it as a direct
-// route decision.
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fallback_direct_counted_in_metrics() {
@@ -995,13 +921,6 @@ enabled = true
     token.cancel();
     jh.await.ok();
 }
-
-// ---------------------------------------------------------------------------
-// 10. policy_denied_returns_correct_reply_codes
-//
-// Configure a reject rule. Connect via SOCKS5 and verify reply code 0x02
-// (not allowed). Connect via HTTP and verify 403.
-// ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn policy_denied_returns_correct_reply_codes() {

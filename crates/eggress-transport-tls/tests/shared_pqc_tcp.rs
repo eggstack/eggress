@@ -18,7 +18,9 @@ fn fixture(require_client: bool) -> (Arc<ServerConfig>, RootCertStore, String) {
         .unwrap()
         .with_alpn(vec![b"http/1.1".to_vec()]);
     let a = if require_client {
-        a.with_client_ca_pem(pem.as_bytes()).unwrap()
+        a.with_client_ca_pem(pem.as_bytes())
+            .unwrap()
+            .with_require_client_cert(true)
     } else {
         a
     };
@@ -31,9 +33,11 @@ fn fixture(require_client: bool) -> (Arc<ServerConfig>, RootCertStore, String) {
 async fn strict_tcp_negotiates_hybrid_and_rejects_classical() {
     let (server, roots, pem) = fixture(false);
     let client = TlsClientConfigBuilder::new()
-        .with_custom_ca_pem(pem.as_bytes()).unwrap()
+        .with_custom_ca_pem(pem.as_bytes())
+        .unwrap()
         .with_alpn(vec![b"http/1.1".to_vec()])
-        .build_with_required_hybrid().unwrap();
+        .build_with_required_hybrid()
+        .unwrap();
     let (c, s) = tokio::io::duplex(64 * 1024);
     let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
     let (cr, sr) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -47,7 +51,11 @@ async fn strict_tcp_negotiates_hybrid_and_rejects_classical() {
     let sr = sr.unwrap();
     assert_eq!(sr.get_ref().1.alpn_protocol(), Some(b"http/1.1".as_slice()));
     assert_eq!(
-        sr.get_ref().1.negotiated_key_exchange_group().unwrap().name(),
+        sr.get_ref()
+            .1
+            .negotiated_key_exchange_group()
+            .unwrap()
+            .name(),
         NamedGroup::X25519MLKEM768
     );
     assert!(cr.is_ok());
@@ -70,7 +78,9 @@ async fn strict_tcp_negotiates_hybrid_and_rejects_classical() {
     .unwrap();
     let error = sr.err().expect("classical-only peer must fail");
     assert!(matches!(
-        error.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+        error
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::PeerIncompatible(
             rustls::PeerIncompatible::NoKxGroupsInCommon
         ))
@@ -84,8 +94,10 @@ async fn strict_tcp_retains_client_certificate_requirement() {
     let (c, s) = tokio::io::duplex(64 * 1024);
     let (_, sr) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            TlsConnector::from(Arc::new(client))
-                .connect(rustls::pki_types::ServerName::try_from("localhost").unwrap(), c),
+            TlsConnector::from(Arc::new(client)).connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                c
+            ),
             TlsAcceptor::from(server).accept(s)
         )
     })
@@ -93,7 +105,9 @@ async fn strict_tcp_retains_client_certificate_requirement() {
     .unwrap();
     let error = sr.err().expect("missing client identity must fail");
     assert!(matches!(
-        error.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+        error
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::NoCertificatesPresented)
     ));
 }
@@ -120,7 +134,10 @@ async fn strict_client_refuses_wrong_hostname_and_untrusted_certificate() {
         .await
         .unwrap();
         assert!(matches!(
-            cr.err().unwrap().get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+            cr.err()
+                .unwrap()
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<rustls::Error>()),
             Some(rustls::Error::InvalidCertificate(_))
         ));
     }
@@ -137,7 +154,10 @@ async fn prefer_client_interoperates_with_classical_server() {
     .with_protocol_versions(&[&rustls::version::TLS13])
     .unwrap()
     .with_no_client_auth()
-    .with_single_cert(vec![cert.der().clone()], rustls::pki_types::PrivateKeyDer::Pkcs8(key.serialize_der().into()))
+    .with_single_cert(
+        vec![cert.der().clone()],
+        rustls::pki_types::PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+    )
     .unwrap();
     let client = TlsClientConfigBuilder::new()
         .with_custom_ca_pem(cert.pem().as_bytes())
@@ -147,8 +167,10 @@ async fn prefer_client_interoperates_with_classical_server() {
     let (c, s) = tokio::io::duplex(64 * 1024);
     let (cr, sr) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            TlsConnector::from(client)
-                .connect(rustls::pki_types::ServerName::try_from("localhost").unwrap(), c),
+            TlsConnector::from(client).connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                c
+            ),
             TlsAcceptor::from(Arc::new(server.clone())).accept(s)
         )
     })
@@ -156,7 +178,12 @@ async fn prefer_client_interoperates_with_classical_server() {
     .unwrap();
     assert!(cr.is_ok());
     assert_ne!(
-        sr.unwrap().get_ref().1.negotiated_key_exchange_group().unwrap().name(),
+        sr.unwrap()
+            .get_ref()
+            .1
+            .negotiated_key_exchange_group()
+            .unwrap()
+            .name(),
         NamedGroup::X25519MLKEM768
     );
     let strict = TlsClientConfigBuilder::new()
@@ -167,8 +194,10 @@ async fn prefer_client_interoperates_with_classical_server() {
     let (c, s) = tokio::io::duplex(64 * 1024);
     let (cr, sr) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            TlsConnector::from(strict)
-                .connect(rustls::pki_types::ServerName::try_from("localhost").unwrap(), c),
+            TlsConnector::from(strict).connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                c
+            ),
             TlsAcceptor::from(Arc::new(server)).accept(s)
         )
     })
@@ -176,7 +205,10 @@ async fn prefer_client_interoperates_with_classical_server() {
     .unwrap();
     assert!(cr.is_err());
     assert!(matches!(
-        sr.err().unwrap().get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()),
+        sr.err()
+            .unwrap()
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::PeerIncompatible(
             rustls::PeerIncompatible::NoKxGroupsInCommon
         ))
@@ -214,7 +246,10 @@ async fn strict_client_presents_verified_mtls_identity() {
     let client = TlsClientConfigBuilder::new()
         .with_custom_ca_pem(ca.pem().as_bytes())
         .unwrap()
-        .with_client_cert_pem(client_cert.pem().as_bytes(), client_key.serialize_pem().as_bytes())
+        .with_client_cert_pem(
+            client_cert.pem().as_bytes(),
+            client_key.serialize_pem().as_bytes(),
+        )
         .with_alpn(vec![b"http/1.1".to_vec()])
         .build_with_required_hybrid()
         .unwrap();
@@ -222,8 +257,10 @@ async fn strict_client_presents_verified_mtls_identity() {
     let (c, s) = tokio::io::duplex(64 * 1024);
     let (cr, sr) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            TlsConnector::from(client)
-                .connect(rustls::pki_types::ServerName::try_from("localhost").unwrap(), c),
+            TlsConnector::from(client).connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                c
+            ),
             TlsAcceptor::from(server).accept(s)
         )
     })
@@ -233,7 +270,10 @@ async fn strict_client_presents_verified_mtls_identity() {
     let stream = sr.unwrap();
     let state = stream.get_ref().1;
     assert_eq!(state.alpn_protocol(), Some(b"http/1.1".as_slice()));
-    assert_eq!(state.negotiated_key_exchange_group().unwrap().name(), NamedGroup::X25519MLKEM768);
+    assert_eq!(
+        state.negotiated_key_exchange_group().unwrap().name(),
+        NamedGroup::X25519MLKEM768
+    );
     let chain = state.peer_certificates().unwrap();
     assert_eq!(chain.first(), Some(client_cert.der()));
 }
@@ -270,7 +310,10 @@ async fn legacy_client_and_server_mtls_with_both_providers() {
     let client = TlsClientConfigBuilder::new()
         .with_custom_ca_pem(ca.pem().as_bytes())
         .unwrap()
-        .with_client_cert_pem(client_cert.pem().as_bytes(), client_key.serialize_pem().as_bytes())
+        .with_client_cert_pem(
+            client_cert.pem().as_bytes(),
+            client_key.serialize_pem().as_bytes(),
+        )
         .with_alpn(vec![b"http/1.1".to_vec()])
         .build()
         .unwrap();
@@ -278,8 +321,10 @@ async fn legacy_client_and_server_mtls_with_both_providers() {
     let (c, s) = tokio::io::duplex(64 * 1024);
     let (cr, sr) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            TlsConnector::from(client)
-                .connect(rustls::pki_types::ServerName::try_from("localhost").unwrap(), c),
+            TlsConnector::from(client).connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                c
+            ),
             TlsAcceptor::from(server).accept(s)
         )
     })
@@ -289,7 +334,10 @@ async fn legacy_client_and_server_mtls_with_both_providers() {
     let stream = sr.unwrap();
     let state = stream.get_ref().1;
     assert_eq!(state.alpn_protocol(), Some(b"http/1.1".as_slice()));
-    assert_ne!(state.negotiated_key_exchange_group().unwrap().name(), NamedGroup::X25519MLKEM768);
+    assert_ne!(
+        state.negotiated_key_exchange_group().unwrap().name(),
+        NamedGroup::X25519MLKEM768
+    );
     assert!(rustls::crypto::CryptoProvider::get_default().is_none());
     let chain = state.peer_certificates().unwrap();
     assert_eq!(chain.first(), Some(client_cert.der()));

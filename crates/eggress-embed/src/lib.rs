@@ -268,7 +268,7 @@ impl EggressService {
     /// Start a compatibility service from the validated in-memory config.
     ///
     /// Legacy source-compatible facade: accepts [`eggress_runtime::CompatibilityOptions`]
-    /// so pre-Phase-3 Rust callers keep compiling, converts immediately via
+    /// so legacy Rust callers keep compiling, converts immediately via
     /// `CompatibilityRuntimeHooks::from_legacy_options`, then shares the same
     /// [`startup_in_memory`] core as the typed hook path. An empty conversion
     /// preserves native-equivalent behavior (`None` hooks).
@@ -980,7 +980,7 @@ protocols = ["http"]
     fn legacy_compatibility_options_embed_surface_type_checks() {
         use std::time::Duration;
 
-        // Fails to compile if the pre-Phase-3 embed signature disappears.
+        // Fails to compile if the deprecated embed signature disappears.
         fn accepts_legacy(
             service: super::EggressService,
             options: eggress_runtime::CompatibilityOptions,

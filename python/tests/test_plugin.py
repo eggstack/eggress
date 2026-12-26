@@ -1,8 +1,5 @@
-"""Comprehensive tests for python/eggress/plugin.py.
-
-Phase C4: Plugin bridge — bounded semaphore, callback wrapper, registry,
-reentrancy detection, timeout enforcement, metrics tracking.
-"""
+"""Tests for python/eggress/plugin.py: bounded semaphore, callback wrapper,
+registry, reentrancy detection, timeout enforcement, and metrics."""
 
 from __future__ import annotations
 

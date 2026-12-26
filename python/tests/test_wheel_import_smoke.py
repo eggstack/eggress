@@ -1,4 +1,4 @@
-"""Wheel import and API smoke tests (Phase 32)."""
+"""Wheel import and API smoke tests."""
 
 import os
 import sys

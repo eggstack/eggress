@@ -187,9 +187,6 @@ password = "{password}"
     )
 }
 
-// ---------------------------------------------------------------------------
-// 1. trojan_auth_rejected: wrong password → connection closed (no fallback)
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trojan_auth_rejected() {
     install_crypto();
@@ -243,16 +240,6 @@ async fn trojan_auth_rejected() {
     drop(tls_stream);
 }
 
-// ---------------------------------------------------------------------------
-// 2. trojan_fallback_on_auth_failure: wrong password + fallback → relayed
-//
-// When the password doesn't match and a fallback is configured, the server
-// relays the connection (including the 56-byte hash prefix) to the fallback
-// target. The echo server echoes everything back.
-//
-// Config uses no upstreams/rules so routing defaults to Direct, connecting
-// directly to the fallback target.
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trojan_fallback_on_auth_failure() {
     install_crypto();
@@ -332,9 +319,6 @@ async fn trojan_fallback_on_auth_failure() {
     drop(tls_stream);
 }
 
-// ---------------------------------------------------------------------------
-// 3. trojan_auth_failure_metrics: wrong password increments auth metric
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trojan_auth_failure_metrics() {
     install_crypto();
@@ -429,9 +413,6 @@ enabled = true
     );
 }
 
-// ---------------------------------------------------------------------------
-// 4. trojan_correct_password: right password → normal Trojan relay
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn trojan_correct_password() {
     install_crypto();

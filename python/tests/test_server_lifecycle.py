@@ -378,7 +378,7 @@ def test_wait_closed_already_stopped():
 
 
 # ---------------------------------------------------------------------------
-# Phase C3: Enhanced observability and lifecycle tests
+# Observability and lifecycle tests
 # ---------------------------------------------------------------------------
 
 

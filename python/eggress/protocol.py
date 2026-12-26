@@ -789,7 +789,7 @@ class Socks5(BaseProtocol):
         the CONNECT request. Returns ``(reader, writer)`` on success; raises
         ``ConnectionError`` otherwise.
         """
-        # Step 1: Send greeting
+        # Greeting: version 5, one method (user/pass or no-auth).
         if auth:
             greeting = b"\x05\x01\x02"  # version 5, 1 method, username/password
         else:
@@ -797,14 +797,14 @@ class Socks5(BaseProtocol):
         writer.write(greeting)
         await writer.drain()
 
-        # Step 2: Read server choice
+        # Server method selection.
         choice = await reader.readexactly(2)
         if choice[0] != 0x05:
             raise ConnectionError(f"SOCKS5: invalid version: {choice[0]}")
         if choice[1] == 0xFF:
             raise ConnectionError("SOCKS5: no acceptable auth method")
 
-        # Step 3: Auth negotiation
+        # Username/password sub-negotiation.
         if auth:
             if choice[1] != 0x02:
                 raise ConnectionError(f"SOCKS5: server chose method 0x{choice[1]:02x}, expected 0x02")
@@ -823,8 +823,7 @@ class Socks5(BaseProtocol):
             if auth_response[1] != 0x00:
                 raise ConnectionError("SOCKS5: authentication failed")
 
-        # Step 4: Build connect request
-        # Use domain name (ATYP 0x03) for hostname resolution by the proxy
+        # CONNECT with domain target (ATYP 0x03) so the proxy resolves the host.
         domain_bytes = host.encode("ascii")
         connect_request = (
             b"\x05\x01\x00"  # version 5, connect cmd, reserved
@@ -836,7 +835,7 @@ class Socks5(BaseProtocol):
         writer.write(connect_request)
         await writer.drain()
 
-        # Step 5: Read connect response
+        # CONNECT reply.
         response = await reader.readexactly(4)
         if response[0] != 0x05:
             raise ConnectionError(f"SOCKS5: invalid response version: {response[0]}")

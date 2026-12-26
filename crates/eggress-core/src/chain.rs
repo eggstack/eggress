@@ -245,7 +245,6 @@ impl ChainExecutor {
             }
         }
 
-        // Step 1: Connect to the first hop's endpoint
         let first_hop = &chain[0];
         let first_target = if chain.len() > 1 {
             endpoint_to_target_addr(&chain[1].endpoint)?
@@ -323,7 +322,6 @@ impl ChainExecutor {
             stream
         };
 
-        // Step 2: For each hop, perform the protocol handshake
         for (i, hop) in chain.iter().enumerate() {
             // Apply TLS wrapping if configured for this hop
             if hop.tls {

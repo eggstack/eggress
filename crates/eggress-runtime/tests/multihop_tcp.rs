@@ -309,9 +309,6 @@ async fn socks5_connect(stream: &mut tokio::net::TcpStream, target: std::net::So
     reply[1] == 0x00
 }
 
-// ---------------------------------------------------------------------------
-// 1. socks5_to_http_chain: SOCKS5 inbound -> HTTP upstream -> echo target
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn socks5_to_http_chain() {
     install_crypto();
@@ -380,9 +377,6 @@ upstream_group = "chain"
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// ---------------------------------------------------------------------------
-// 2. http_to_socks5_chain: HTTP CONNECT inbound -> SOCKS5 upstream -> echo target
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn http_to_socks5_chain() {
     install_crypto();
@@ -476,9 +470,6 @@ upstream_group = "chain"
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// ---------------------------------------------------------------------------
-// 3. socks4_to_socks5_chain: SOCKS4 inbound -> SOCKS5 upstream -> echo target
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn socks4_to_socks5_chain() {
     install_crypto();
@@ -564,9 +555,6 @@ upstream_group = "chain"
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// ---------------------------------------------------------------------------
-// 4. socks5_to_socks4_chain: SOCKS5 inbound -> SOCKS4 upstream -> echo target
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn socks5_to_socks4_chain() {
     install_crypto();
@@ -635,13 +623,6 @@ upstream_group = "chain"
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// ---------------------------------------------------------------------------
-// 5. socks5_to_trojan_chain: SOCKS5 inbound -> Trojan upstream -> echo target
-//
-// Uses a self-signed cert and an insecure TLS client config (test-only).
-// The ServiceSupervisor is configured with `with_tls_client_config` to
-// inject an insecure verifier so the self-signed cert is accepted.
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn socks5_to_trojan_chain() {
     use std::sync::Arc;
@@ -833,11 +814,6 @@ upstream_group = "chain"
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// ---------------------------------------------------------------------------
-// 6. three_hop_chain: SOCKS5 -> HTTP -> SOCKS5 -> echo target
-//
-//    eggress (socks5) -> http_proxy (hop1) -> socks5_proxy (hop2) -> echo
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_hop_chain() {
     install_crypto();
@@ -912,9 +888,6 @@ upstream_group = "chain"
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// ---------------------------------------------------------------------------
-// 7. chain_metrics_lease_cleanup: leases return to zero after disconnect
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chain_metrics_lease_cleanup() {
     install_crypto();
@@ -1040,9 +1013,6 @@ upstream_group = "chain"
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// ---------------------------------------------------------------------------
-// 8. unsupported_chain_combo_rejects: invalid chain combos rejected at config
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unsupported_chain_combo_rejects_http_upstream_udp_listener() {
     install_crypto();

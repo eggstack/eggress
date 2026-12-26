@@ -1,4 +1,4 @@
-"""Phase 2 WS4 — Python async bridging convergence.
+"""Python async bridging convergence.
 
 AsyncConnection and AsyncOutboundStream must share the maintained
 AsyncBridge/CloseWaiter model: loop affinity, cancellation propagation,

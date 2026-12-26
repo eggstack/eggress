@@ -1,4 +1,4 @@
-"""Python binding performance and overhead smoke tests (Phase 34).
+"""Python binding performance and overhead smoke tests.
 
 These tests verify that the Python bindings meet reasonable latency and
 throughput thresholds. They are *smoke tests*, not microbenchmarks —

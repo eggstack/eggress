@@ -11,7 +11,7 @@ from eggress.connection import Connection, ConnectionState
 class AsyncConnection:
     """Async wrapper around Connection with loop affinity.
 
-    Lifecycle invariants (Phase C5):
+    Lifecycle invariants:
 
     - Created inside a running event loop; binds on first use.
     - Cross-loop use raises :class:`LoopAffinityError` before any native

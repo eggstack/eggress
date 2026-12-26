@@ -6,7 +6,7 @@
 //! - `drop_in` — no warning expected
 //! - `compatible_with_warning` — works but emits a diagnostic
 //! - `native_equivalent` — outcome same as pproxy, different mechanism
-//! - `intentional_non_parity` — flag parsed, no plan to implement
+//! - `intentional_non_parity` — flag parsed, deliberately not implemented
 //! - `unsupported` — flag or feature not implemented
 
 /// The five manifest-aligned compatibility tiers.
@@ -33,15 +33,13 @@ impl ManifestTier {
 
 /// Map a translator warning category to its manifest-aligned tier.
 ///
-/// This is the **single executable source of truth** for diagnostic-category
-/// → tier mapping. Python and the canonical manifest must agree with this
-/// function. Unknown categories default to `Unsupported` to surface gaps.
+/// This is the single executable source of truth for diagnostic-category to
+/// tier mapping; Python and the canonical manifest must agree with it.
+/// Unknown categories fail closed to `Unsupported` to surface gaps.
 pub fn manifest_tier_for_category(category: &str) -> ManifestTier {
     match category {
-        // Native equivalent: same outcome through different mechanism.
         "alive-check" | "test-mode" | "ssl-no-listener" | "trojan-auto-tls"
         | "get-static-content" | "reuse-port" => ManifestTier::NativeEquivalent,
-        // Compatible with warning: works but emits a diagnostic.
         "debug-mode"
         | "pac-serving"
         | "verbose-mode"
@@ -58,26 +56,23 @@ pub fn manifest_tier_for_category(category: &str) -> ManifestTier {
         | "socks5_udp_framing_divergence"
         | "system-proxy"
         | "auth-timeout" => ManifestTier::CompatibleWithWarning,
-        // Unsupported: feature or operation not implemented.
-        // Unknown categories default to "unsupported" to surface new gaps.
         _ => ManifestTier::Unsupported,
     }
 }
 
 /// Map an unsupported feature id to its manifest-aligned tier.
 ///
-/// This is the **single executable source of truth** for unsupported-feature
+/// This is the single executable source of truth for unsupported-feature
 /// classification. It reuses the per-diagnostic tier owned by
-/// [`crate::diagnostics::classify_unsupported_feature_tier`] so the
-/// aggregate classifier and the per-diagnostic reporter never disagree.
+/// [`crate::diagnostics::classify_unsupported_feature_tier`] so the aggregate
+/// classifier and the per-diagnostic reporter never disagree; unknown feature
+/// ids fail closed to `Unsupported`.
 pub fn manifest_tier_for_unsupported_feature(feature: &'static str) -> ManifestTier {
     match crate::diagnostics::classify_unsupported_feature_tier(feature) {
         "drop_in" => ManifestTier::DropIn,
         "compatible_with_warning" => ManifestTier::CompatibleWithWarning,
         "native_equivalent" => ManifestTier::NativeEquivalent,
         "intentional_non_parity" => ManifestTier::IntentionalNonParity,
-        // Any unknown feature id (and the default "unsupported" branch
-        // already covers it) must fail closed to `Unsupported`.
         _ => ManifestTier::Unsupported,
     }
 }
@@ -92,13 +87,11 @@ pub fn manifest_tier_for_unsupported_feature(feature: &'static str) -> ManifestT
 /// 4. any native-equivalent warning -> `native_equivalent`
 /// 5. no diagnostics                -> `drop_in`
 ///
-/// The aggregate classifier consults the native per-diagnostic tier of
-/// every unsupported feature id, so a known intentional exclusion
-/// (e.g. SSH or retained pre-Phase-3 SSR aliases) reports as
-/// `intentional_non_parity`
-/// rather than being collapsed into generic `unsupported`. Unknown
-/// unsupported feature ids and unknown warning categories fail closed
-/// to `Unsupported`.
+/// The aggregate classifier consults the native per-diagnostic tier of every
+/// unsupported feature id, so a known intentional exclusion (e.g. SSH or the
+/// retained legacy SSR aliases) reports as `intentional_non_parity` rather
+/// than collapsing into generic `unsupported`. Unknown unsupported feature ids
+/// and unknown warning categories fail closed to `Unsupported`.
 pub fn classify_aggregate_tier(
     warnings: &[CompatWarning],
     unsupported: &[UnsupportedFeature],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.11
-"""Workstream 3: pproxy→eggress classification mapping.
+"""pproxy→eggress classification mapping.
 
 Reads the extracted API contract and eggress compatibility layer to produce
 a JSON classification of every public pproxy symbol into one of five tiers.

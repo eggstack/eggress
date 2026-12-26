@@ -1,8 +1,5 @@
-"""Phase C2 corrective: ProxyConnection facade tests.
-
-Tests for the pproxy-compatible ProxyConnection class that provides
-outbound TCP connections through a proxy chain.
-"""
+"""Tests for the pproxy-compatible ProxyConnection facade over outbound TCP
+connections through a proxy chain."""
 
 from __future__ import annotations
 

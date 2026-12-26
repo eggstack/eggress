@@ -74,9 +74,6 @@ fn count_fds() -> usize {
     0
 }
 
-// ---------------------------------------------------------------------------
-// Test 1: TCP relay performance smoke — 50 concurrent SOCKS5 sessions
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn performance_tcp_relay_smoke() {
     let echo_addr = start_tcp_echo().await;
@@ -169,9 +166,6 @@ direct = true
     let _ = jh.await;
 }
 
-// ---------------------------------------------------------------------------
-// Test 2: UDP relay performance smoke — 100 datagrams through standalone relay
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn performance_udp_relay_smoke() {
     use eggress_udp::codec::decode_packet;
@@ -241,9 +235,6 @@ async fn performance_udp_relay_smoke() {
     handle.await.unwrap().unwrap();
 }
 
-// ---------------------------------------------------------------------------
-// Test 3: Resource leak — file descriptor cleanup after SOCKS5 sessions
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn resource_leak_fd_cleanup() {
     let echo_addr = start_tcp_echo().await;
@@ -336,9 +327,6 @@ direct = true
     let _ = jh.await;
 }
 
-// ---------------------------------------------------------------------------
-// Test 4: Resource leak — task cleanup and clean shutdown
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn resource_leak_task_cleanup() {
     let echo_addr = start_tcp_echo().await;

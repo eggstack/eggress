@@ -1,18 +1,5 @@
-"""Phase C5 — Asyncio semantic compatibility tests.
-
-Covers all 10 workstreams from the plan:
-
-1. Loop-affinity model
-2. Native awaitable bridge
-3. Cancellation semantics
-4. Close and shutdown ordering
-5. Callback and context behaviour
-6. Exception and task reporting
-7. Interpreter and garbage-collection safety
-8. Python version compatibility
-9. Stress and race testing
-10. Documentation contract
-"""
+"""Asyncio semantic compatibility tests for the bridge, connection, and
+outbound stream surfaces."""
 
 from __future__ import annotations
 
@@ -30,7 +17,7 @@ pytest.importorskip("eggress._eggress")
 
 
 # ---------------------------------------------------------------------------
-# Workstream 1: loop-affinity model
+# Loop-affinity model
 # ---------------------------------------------------------------------------
 
 
@@ -164,7 +151,7 @@ class TestLoopAffinity:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 2: native awaitable bridge
+# Native awaitable bridge
 # ---------------------------------------------------------------------------
 
 
@@ -330,7 +317,7 @@ class TestNativeAwaitableBridge:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 3: cancellation semantics
+# Cancellation semantics
 # ---------------------------------------------------------------------------
 
 
@@ -405,7 +392,7 @@ class TestCancellationSemantics:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 4: close and shutdown ordering
+# Close and shutdown ordering
 # ---------------------------------------------------------------------------
 
 
@@ -602,7 +589,7 @@ class TestCloseShutdownOrdering:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 5: callback and context behaviour
+# Callback and context behaviour
 # ---------------------------------------------------------------------------
 
 
@@ -747,7 +734,7 @@ class TestCallbackContext:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 6: exception and task reporting
+# Exception and task reporting
 # ---------------------------------------------------------------------------
 
 
@@ -825,7 +812,7 @@ class TestExceptionReporting:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 7: interpreter and garbage-collection safety
+# Interpreter and garbage-collection safety
 # ---------------------------------------------------------------------------
 
 
@@ -980,7 +967,7 @@ class TestInterpreterSafety:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 8: Python version compatibility
+# Python version compatibility
 # ---------------------------------------------------------------------------
 
 
@@ -1054,7 +1041,7 @@ class TestVersionCompat:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 9: stress and race testing
+# Stress and race testing
 # ---------------------------------------------------------------------------
 
 
@@ -1171,7 +1158,7 @@ class TestStressRace:
 
 
 # ---------------------------------------------------------------------------
-# Workstream 10: documentation contract
+# Documentation contract
 # ---------------------------------------------------------------------------
 
 
@@ -1255,7 +1242,7 @@ class TestDocumentationContract:
             assert hasattr(bridge_mod, name), f"Missing: {name}"
 
     def test_init_exports_phase_c5(self):
-        """Package __init__ exports Phase C5 symbols."""
+        """Package __init__ exports the async bridge symbols."""
         import eggress
 
         required = [
@@ -2105,7 +2092,7 @@ class TestManifestDocAgreement:
                     )
 
     def test_asyncbridge_docstring_lists_invariants(self):
-        """AsyncBridge docstring lists the 6 core invariants from the plan."""
+        """AsyncBridge docstring lists the 6 core invariants."""
         from eggress._asyncio import AsyncBridge
 
         doc = AsyncBridge.__doc__ or ""

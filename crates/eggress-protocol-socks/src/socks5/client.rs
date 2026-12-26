@@ -13,27 +13,13 @@ const AUTH_VERSION: u8 = 0x01;
 /// Maximum length for username or password in SOCKS5 auth.
 const MAX_CRED_LEN: usize = 255;
 
-/// Connect to a target through a SOCKS5 proxy.
-///
-/// This performs the full SOCKS5 handshake:
-/// 1. Method negotiation
-/// 2. Username/password authentication (if configured)
-/// 3. CONNECT request
-/// 4. Reply parsing
-///
-/// # Arguments
-/// * `stream` - The bidirectional stream to the SOCKS5 proxy.
-/// * `target` - The target address to connect to.
-/// * `auth` - Optional (username, password) for authentication.
-///
-/// # Returns
-/// The stream after successful connection, ready for data transfer.
+/// Perform SOCKS5 method negotiation, optional username/password
+/// authentication, the CONNECT request, and reply parsing over `stream`.
 pub async fn socks5_connect<RW: AsyncRead + AsyncWrite + Unpin>(
     mut stream: RW,
     target: &SocksAddr,
     auth: Option<(&str, &str)>,
 ) -> Result<RW, Socks5Error> {
-    // Step 1: Method negotiation
     let mut methods = vec![AUTH_NONE];
     if auth.is_some() {
         methods.push(AUTH_USERNAME_PASSWORD);
@@ -67,10 +53,7 @@ pub async fn socks5_connect<RW: AsyncRead + AsyncWrite + Unpin>(
         other => return Err(Socks5Error::UnsupportedAuthMethod(other)),
     }
 
-    // Step 2: Send CONNECT request
     send_connect_request(&mut stream, target).await?;
-
-    // Step 3: Read reply
     read_connect_reply(&mut stream).await?;
 
     Ok(stream)

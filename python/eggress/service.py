@@ -80,7 +80,7 @@ class EggressService:
     def _compatibility_start_args(self) -> tuple[int, bool] | None:
         """Return the forwarded compatibility startup options without starting.
 
-        Test seam for closure evidence: proves sync `start()` and async
+        Test seam: proves sync `start()` and async
         `astart()` select identical `auth_timeout_seconds` / `system_proxy`
         values without applying host system-proxy policy or binding listeners.
         Returns `None` for non-compatibility services.

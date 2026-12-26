@@ -79,9 +79,8 @@ impl H3Client {
     }
 
     async fn session(&self) -> Result<Arc<H3Session>, H3Error> {
-        // Fast path under the lock; drop the guard before the QUIC dial +
-        // H3 handshake so slow handshakes do not serialize all request
-        // tasks (companion to transport-quic B-02).
+        // Fast path under the lock; drop the guard before the QUIC dial and
+        // H3 handshake so slow handshakes do not serialize all request tasks.
         if let Some(session) = self.session.lock().await.clone() {
             return Ok(session);
         }
@@ -500,8 +499,8 @@ mod tests {
     #[tokio::test]
     async fn h3_connect_round_trips_over_authenticated_strict_hybrid_quic() {
         use eggress_transport_quic::{QuicClientConfig, QuicListener, QuicServerConfig};
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         tokio::time::timeout(Duration::from_secs(10), async {
             let params = rcgen::CertificateParams::new(vec!["localhost".into()]).unwrap();
@@ -539,13 +538,20 @@ mod tests {
                     .await
                     .unwrap()
                     .unwrap();
-                serve_connection(conn, server_cancel, server_auth, |request, mut stream, _| async move {
-                    assert_eq!(request.authority, "127.0.0.1:43123");
-                    let mut bytes = [0u8; 6];
-                    stream.read_exact(&mut bytes).await.unwrap();
-                    assert_eq!(&bytes, b"opaque");
-                    stream.write_all(&bytes).await.unwrap();
-                }).await.unwrap();
+                serve_connection(
+                    conn,
+                    server_cancel,
+                    server_auth,
+                    |request, mut stream, _| async move {
+                        assert_eq!(request.authority, "127.0.0.1:43123");
+                        let mut bytes = [0u8; 6];
+                        stream.read_exact(&mut bytes).await.unwrap();
+                        assert_eq!(&bytes, b"opaque");
+                        stream.write_all(&bytes).await.unwrap();
+                    },
+                )
+                .await
+                .unwrap();
             });
             let client = QuicClient::connect(
                 "127.0.0.1",
@@ -570,6 +576,8 @@ mod tests {
             assert_eq!(&answer, b"opaque");
             cancel.cancel();
             server_task.await.unwrap();
-        }).await.expect("bounded local H3 CONNECT fixture");
+        })
+        .await
+        .expect("bounded local H3 CONNECT fixture");
     }
 }

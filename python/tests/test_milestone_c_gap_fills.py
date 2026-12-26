@@ -1,10 +1,10 @@
-"""Gap-fill tests for Milestone C acceptance criteria.
+"""Gap-fill compatibility tests.
 
 Covers:
-- C13: DEBUG flag propagation in accept() and udp_accept()
-- C3:  stream_handler and datagram_handler happy/error paths
-- C1/C2: Structural differential test scaffolding (gated)
-- C14: Python-level interop test scaffolding (gated)
+- DEBUG flag propagation in accept() and udp_accept()
+- stream_handler and datagram_handler happy/error paths
+- structural differential test scaffolding (gated)
+- Python-level interop test scaffolding (gated)
 """
 
 from __future__ import annotations
@@ -131,7 +131,7 @@ def _run_async(coro):
 
 
 # ---------------------------------------------------------------------------
-# C13: DEBUG flag propagation
+# DEBUG flag propagation
 # ---------------------------------------------------------------------------
 
 class TestDebugFlagPropagation(unittest.TestCase):
@@ -223,7 +223,7 @@ class TestDebugFlagPropagation(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C3: stream_handler happy path and error paths
+# stream_handler happy path and error paths
 # ---------------------------------------------------------------------------
 
 class TestStreamHandlerGapFills(unittest.TestCase):
@@ -256,7 +256,7 @@ class TestStreamHandlerGapFills(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C3: datagram_handler happy path and error paths
+# datagram_handler happy path and error paths
 # ---------------------------------------------------------------------------
 
 class TestDatagramHandlerGapFills(unittest.TestCase):
@@ -284,7 +284,7 @@ class TestDatagramHandlerGapFills(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C1/C2: Structural differential test scaffolding
+# Structural differential test scaffolding
 # ---------------------------------------------------------------------------
 
 class TestUnitScaffolding(unittest.TestCase):
@@ -304,7 +304,7 @@ class TestUnitScaffolding(unittest.TestCase):
             self.skipTest("test_pproxy_differential requires native extension")
 
     def test_server_utility_functions_exist(self):
-        """All C1 server utilities are importable and callable."""
+        """All server utilities are importable and callable."""
         from pproxy.server import (
             compile_rule,
             check_server_alive,
@@ -354,7 +354,7 @@ class TestUnitScaffolding(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C14: Python-level interop test scaffolding
+# Python-level interop test scaffolding
 # ---------------------------------------------------------------------------
 
 class TestNamespaceSmoke(unittest.TestCase):
@@ -390,7 +390,7 @@ class TestNamespaceSmoke(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C7: Protocol connect/udp_connect raise NotImplementedError
+# Protocol connect/udp_connect raise NotImplementedError
 # ---------------------------------------------------------------------------
 
 class TestProtocolConnectNotImplemented(unittest.TestCase):
@@ -438,7 +438,7 @@ class TestProtocolConnectNotImplemented(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C9: Cipher registry completeness
+# Cipher registry completeness
 # ---------------------------------------------------------------------------
 
 class TestCipherRegistryCompleteness(unittest.TestCase):
@@ -511,7 +511,7 @@ class TestCipherRegistryCompleteness(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C15: Module-level accept/udp_accept dispatch
+# Module-level accept/udp_accept dispatch
 # ---------------------------------------------------------------------------
 
 class TestModuleLevelDispatch(unittest.TestCase):

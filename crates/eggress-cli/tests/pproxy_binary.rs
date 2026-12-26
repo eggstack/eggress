@@ -567,8 +567,6 @@ fn in_memory_startup_no_tempfile() {
     );
 }
 
-// --- Post-Phase-3 -d/-v observable contract (closure) ---
-//
 // Tracing goes to stdout; the banner goes to stderr. These helpers capture
 // both so the wiring (not only `default_log_level()`) is protected without
 // depending on timestamps/ANSI.

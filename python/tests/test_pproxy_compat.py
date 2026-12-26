@@ -217,8 +217,8 @@ def test_from_pproxy_args_allow_partial():
 class TestRunPproxyTestNativeBinding:
     """Direct native-binding contract for `eggress._eggress.run_pproxy_test()`.
 
-    Maintenance corrective closure (Phase 3): this pins the Python-visible
-    parser/gate/no-upstream contract directly against the native binding,
+    This pins the Python-visible parser/gate/no-upstream contract directly
+    against the native binding,
     without external network access.
 
     - Shared-owner evidence remains `pproxy_test_target_parsing_contract`

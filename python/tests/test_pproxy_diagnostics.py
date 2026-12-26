@@ -1,6 +1,6 @@
 """Diagnostics and utility API tests for the Python bindings.
 
-Tests the new utility APIs exposed in Phase 31:
+Tests the utility APIs:
 - check_pproxy_uri (UriInfo)
 - redact_pproxy_uri
 - diagnostics_for_uri (Diagnostic)

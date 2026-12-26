@@ -691,8 +691,8 @@ class Salsa20_Cipher(BaseCipher):
     """Salsa20 stream cipher -- unsupported (no ``cryptography`` backend).
 
     Salsa20 is not provided by the ``cryptography`` library and is
-    intentionally deferred to Milestone D or later.  Use ChaCha20 or
-    an AEAD method instead.
+    unsupported by this compatibility layer. Use ChaCha20 or an AEAD
+    method instead.
     """
 
     KEY_LENGTH = 32
@@ -1390,7 +1390,7 @@ class BF_CFB_Cipher(BaseCipher):
     """Blowfish-CFB stream cipher -- unsupported (no ``cryptography`` backend).
 
     Blowfish is not provided by the ``cryptography`` library and is
-    intentionally deferred to Milestone D or later.
+    unsupported by this compatibility layer.
     """
 
     KEY_LENGTH = 16
@@ -1413,7 +1413,7 @@ class CAST5_CFB_Cipher(BaseCipher):
     """CAST5-CFB stream cipher -- unsupported (no ``cryptography`` backend).
 
     CAST5 is not provided by the ``cryptography`` library and is
-    intentionally deferred to Milestone D or later.
+    unsupported by this compatibility layer.
     """
 
     KEY_LENGTH = 16
@@ -1435,8 +1435,8 @@ class CAST5_CFB_Cipher(BaseCipher):
 class DES_CFB_Cipher(BaseCipher):
     """DES-CFB stream cipher -- unsupported (no ``cryptography`` backend).
 
-    DES is insecure and not provided by the ``cryptography`` library.
-    Intentionally deferred to Milestone D or later.
+    DES is insecure and not provided by the ``cryptography`` library;
+    it is unsupported by this compatibility layer.
     """
 
     KEY_LENGTH = 8

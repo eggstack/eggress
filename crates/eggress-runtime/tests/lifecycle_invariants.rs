@@ -186,10 +186,6 @@ async fn start_refusing_upstream() -> std::net::SocketAddr {
     addr
 }
 
-// ---------------------------------------------------------------------------
-// Test 1: TCP active lease increments after upstream connect and decrements
-//         after relay close
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tcp_active_lease_increments_and_decrements() {
     let echo_addr = start_tcp_echo().await;
@@ -332,10 +328,6 @@ upstream_group = "tcp-upstream"
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// Test 2: Pending lease dropped on failed upstream connect does not increment
-//         active count
-// ---------------------------------------------------------------------------
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_upstream_connect_does_not_increment_active() {
     let upstream_addr = start_refusing_upstream().await;
@@ -431,10 +423,6 @@ upstream_group = "tcp-upstream"
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// Test 3: UDP association close removes registry entry and leaves active
-//         count zero
-// ---------------------------------------------------------------------------
 #[tokio::test]
 async fn udp_association_close_removes_registry_entry() {
     let config = r#"
@@ -513,9 +501,6 @@ direct = true
     jh.await.ok();
 }
 
-// ---------------------------------------------------------------------------
-// Test 4: Shutdown with active TCP sessions drains within grace period
-// ---------------------------------------------------------------------------
 #[tokio::test]
 async fn shutdown_drains_active_tcp_sessions_within_grace() {
     let echo_addr = start_tcp_echo().await;
@@ -619,10 +604,6 @@ upstream_group = "tcp-upstream"
     );
 }
 
-// ---------------------------------------------------------------------------
-// Test 5: Shutdown with active UDP association cancels relay tasks and leaves
-//         counts zero
-// ---------------------------------------------------------------------------
 #[tokio::test]
 async fn shutdown_cancels_udp_and_leaves_counts_zero() {
     let echo_addr = start_udp_echo().await;
@@ -724,9 +705,6 @@ direct = true
     );
 }
 
-// ---------------------------------------------------------------------------
-// Test 6: Reload failure preserves previous generation and route behavior
-// ---------------------------------------------------------------------------
 #[test]
 fn reload_failure_preserves_generation() {
     let config = r#"
@@ -813,10 +791,6 @@ direct = true
     assert_eq!(sup.state().generation(), 2);
 }
 
-// ---------------------------------------------------------------------------
-// Test 7: Reload atomically swaps the router snapshot so existing captures
-//         remain valid while new sessions use the updated routing
-// ---------------------------------------------------------------------------
 #[test]
 fn reload_atomically_swaps_snapshot_preserving_old_captures() {
     let config1 = r#"
@@ -911,10 +885,6 @@ reject = "blocked"
     assert_eq!(sup.state().generation(), 2);
 }
 
-// ---------------------------------------------------------------------------
-// Test 8: Unsupported UDP upstreams are rejected at config validation, never
-//         silently direct-routed. Shadowsocks is supported for UDP.
-// ---------------------------------------------------------------------------
 #[tokio::test]
 async fn http_upstream_with_udp_rejected_not_direct_routed() {
     let config = r#"
@@ -1021,9 +991,6 @@ upstream_group = "udp-upstream"
     }
 }
 
-// ---------------------------------------------------------------------------
-// Test 13: Removing an upstream via reload removes it from the snapshot
-// ---------------------------------------------------------------------------
 #[test]
 fn upstream_removal_on_reload_removes_from_snapshot() {
     let config_with_upstream = r#"
@@ -1105,9 +1072,6 @@ direct = true
     sup.shutdown_token().cancel();
 }
 
-// ---------------------------------------------------------------------------
-// Test 14: Repeated reloads with upstreams present do not grow the upstream set
-// ---------------------------------------------------------------------------
 #[test]
 fn repeated_reloads_with_upstreams_do_not_leak() {
     let config = r#"
@@ -1165,11 +1129,6 @@ upstream_group = "main"
     sup.shutdown_token().cancel();
 }
 
-// ---------------------------------------------------------------------------
-// Test 15: Active connection continues working after reload — the shared
-//         routing service atomically swaps, so existing connections see the
-//         updated routing without disruption
-// ---------------------------------------------------------------------------
 #[tokio::test]
 async fn active_connection_survives_reload() {
     let echo_addr = start_tcp_echo().await;
@@ -1288,9 +1247,6 @@ upstream_group = "udp-upstream"
     );
 }
 
-// ---------------------------------------------------------------------------
-// Test 9: Repeated bounded reloads do not grow the observable upstream set
-// ---------------------------------------------------------------------------
 #[test]
 fn repeated_reloads_do_not_leak_observable_state() {
     let base_config = r#"
@@ -1336,9 +1292,6 @@ direct = true
     sup.shutdown_token().cancel();
 }
 
-// ---------------------------------------------------------------------------
-// Test 10: Shutdown after multiple reloads completes without hang
-// ---------------------------------------------------------------------------
 #[tokio::test]
 async fn shutdown_after_multiple_reloads_completes() {
     let config = r#"
@@ -1395,10 +1348,6 @@ direct = true
     assert!(!state.readiness.load(Ordering::Relaxed));
 }
 
-// ---------------------------------------------------------------------------
-// Test 11: Topology-rejected reload leaves previous generation and snapshot
-//         unchanged (atomicity check via Arc pointer)
-// ---------------------------------------------------------------------------
 #[test]
 fn rejected_topology_reload_preserves_snapshot_identity() {
     let config1 = r#"
@@ -1481,9 +1430,6 @@ direct = true
     sup.shutdown_token().cancel();
 }
 
-// ---------------------------------------------------------------------------
-// Test 12: Failed config reload (bad TOML) leaves generation unchanged
-// ---------------------------------------------------------------------------
 #[test]
 fn failed_toml_reload_preserves_generation_and_readiness() {
     let config = r#"

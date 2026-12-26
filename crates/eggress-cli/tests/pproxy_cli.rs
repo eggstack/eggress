@@ -275,10 +275,9 @@ fn translate_chain_of_two_upstreams() {
     assert!(stdout.contains("first-available"));
 }
 
-// `check --json` must keep its recognized display paths redacted. Note that
-// `raw_args` and `chain_info[].raw` are documented "raw" fields (see the
-// `cli.check_json_chain_info` manifest entry); closing those is a separate
-// contract decision and is not asserted here.
+// `check --json` must keep its recognized display paths redacted. `raw_args`
+// and `chain_info[].raw` are documented raw fields (see the
+// `cli.check_json_chain_info` manifest entry) and stay unredacted here.
 #[test]
 fn check_json_redacts_parsed_uris_and_diagnostics() {
     let output = eggress_bin()

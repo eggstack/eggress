@@ -790,7 +790,7 @@ mod tests {
         }
     }
 
-    // --- Redaction tests (28.8) ---
+    // --- Redaction tests ---
     //
     // Redaction in eggress happens at the URI display level (PproxyUri::redacted_display)
     // and in translate.rs warning messages. Error messages from CompatError are internal

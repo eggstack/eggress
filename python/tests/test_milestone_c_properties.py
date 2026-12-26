@@ -1,4 +1,4 @@
-"""Property tests for Milestone C, workstream C15.
+"""Property tests for compatibility behavior.
 
 Covers:
   - Address encode/decode round trips
