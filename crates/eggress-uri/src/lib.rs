@@ -284,8 +284,30 @@ impl fmt::Display for RedactedUri<'_> {
                     ""
                 };
 
-                let rule_str = match &hop.rule {
-                    Some(rule) => format!("?rule={rule}"),
+                let mut query_parts: Vec<String> = Vec::new();
+                if let Some(rule) = &hop.rule {
+                    query_parts.push(format!("rule={rule}"));
+                }
+                if let Some(server_name) = &hop.server_name {
+                    query_parts.push(format!("sni={server_name}"));
+                }
+                if hop.insecure {
+                    query_parts.push("insecure=true".to_string());
+                }
+                let query_str = if query_parts.is_empty() {
+                    String::new()
+                } else {
+                    format!("?{}", query_parts.join("&"))
+                };
+
+                let plugin_str = if hop.plugins.is_empty() {
+                    String::new()
+                } else {
+                    format!("/{}", hop.plugins.join(","))
+                };
+
+                let fragment_str = match &hop.auth_prefix {
+                    Some(prefix) => format!("#{prefix}"),
                     None => String::new(),
                 };
 
@@ -294,7 +316,9 @@ impl fmt::Display for RedactedUri<'_> {
                     None => String::new(),
                 };
 
-                format!("{proto_str}://{cred_str}{endpoint_str}{rule_str}{bind_str}")
+                format!(
+                    "{proto_str}://{cred_str}{endpoint_str}{query_str}{plugin_str}{fragment_str}{bind_str}"
+                )
             })
             .collect();
 
@@ -520,6 +544,7 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
     }
 
     let rule = parse_query_rule(query_str);
+    let server_name = parse_query_value(query_str, "sni");
     let insecure = query_str.is_some_and(|query| {
         query
             .split('&')
@@ -537,7 +562,7 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
         rule,
         local_bind,
         tls,
-        server_name: None,
+        server_name,
         insecure,
         plugins,
         auth_prefix,
@@ -659,14 +684,17 @@ fn parse_credentials(
 }
 
 fn parse_query_rule(query: Option<&str>) -> Option<String> {
+    parse_query_value(query, "rule")
+}
+
+fn parse_query_value(query: Option<&str>, wanted_key: &str) -> Option<String> {
     let query = query?;
 
-    // Look for rule=<value> parameter
     for param in query.split('&') {
         if let Some(eq_pos) = param.find('=') {
             let key = &param[..eq_pos];
             let value = &param[eq_pos + 1..];
-            if key == "rule" && !value.is_empty() {
+            if key == wanted_key && !value.is_empty() {
                 return Some(value.to_string());
             }
         }
@@ -1069,6 +1097,45 @@ mod tests {
         let redacted = RedactedUri::new(&spec);
         let display = format!("{redacted}");
         assert_eq!(display, "socks5://proxy.example:1080");
+    }
+
+    #[test]
+    fn test_redacted_display_preserves_non_secret_fields() {
+        let spec = ProxyChainSpec {
+            hops: vec![ProxyHopSpec {
+                protocols: vec![ProtocolSpec::ShadowsocksR],
+                endpoint: EndpointSpec {
+                    host: "proxy.example".to_string(),
+                    port: 8388,
+                },
+                credentials: Some(CredentialSpec {
+                    username: "user".to_string(),
+                    password: "secret".to_string(),
+                }),
+                rule: Some("regex".to_string()),
+                local_bind: Some("127.0.0.1".to_string()),
+                tls: true,
+                server_name: Some("sni.example".to_string()),
+                insecure: true,
+                plugins: vec!["obfs".to_string(), "tls1.2".to_string()],
+                auth_prefix: Some("tok".to_string()),
+            }],
+        };
+        let display = RedactedUri::new(&spec).to_string();
+        assert_eq!(
+            display,
+            "ssr+tls://****:****@proxy.example:8388?rule=regex&sni=sni.example&insecure=true/obfs,tls1.2#tok@127.0.0.1"
+        );
+        assert!(!display.contains("secret"));
+
+        let parsed = parse_proxy_chain(&display).unwrap();
+        let hop = &parsed.hops[0];
+        assert_eq!(hop.rule.as_deref(), Some("regex"));
+        assert_eq!(hop.server_name.as_deref(), Some("sni.example"));
+        assert!(hop.insecure);
+        assert_eq!(hop.plugins, vec!["obfs", "tls1.2"]);
+        assert_eq!(hop.auth_prefix.as_deref(), Some("tok"));
+        assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1"));
     }
 
     #[test]

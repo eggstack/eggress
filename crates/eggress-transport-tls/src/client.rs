@@ -270,6 +270,12 @@ impl TlsClientConfigBuilder {
                 "hybrid TLS requires certificate and hostname verification".into(),
             ));
         }
+        #[cfg(feature = "pqc")]
+        if matches!(policy, HybridPolicy::Require) && self.root_store.is_empty() {
+            return Err(TlsError::RootStore(
+                "required hybrid TLS needs at least one trust anchor".into(),
+            ));
+        }
         if self.client_cert_pem.is_some() != self.client_key_pem.is_some() {
             return Err(TlsError::Handshake(
                 "mTLS client config requires both client certificate and key".to_string(),
@@ -740,5 +746,25 @@ mod tests {
         let adapted = crate::client_config_with_alpn(&config, Some(vec![b"h2".to_vec()]));
         assert!(!Arc::ptr_eq(&config, &adapted));
         assert_eq!(adapted.alpn_protocols, vec![b"h2".to_vec()]);
+    }
+
+    #[cfg(feature = "pqc")]
+    #[test]
+    fn required_hybrid_rejects_empty_root_store() {
+        let error = TlsClientConfigBuilder::new()
+            .build_with_required_hybrid()
+            .expect_err("empty root store must be rejected for required hybrid TLS");
+        assert!(matches!(error, TlsError::RootStore(_)), "{error:?}");
+        assert!(error.to_string().contains("trust anchor"), "{error}");
+    }
+
+    #[cfg(feature = "pqc")]
+    #[test]
+    fn required_hybrid_accepts_non_empty_root_store() {
+        TlsClientConfigBuilder::new()
+            .with_system_roots()
+            .unwrap()
+            .build_with_required_hybrid()
+            .expect("non-empty roots must satisfy required hybrid TLS");
     }
 }

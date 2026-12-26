@@ -120,7 +120,7 @@ async fn strict_client_refuses_wrong_hostname_and_untrusted_certificate() {
         let builder = if trusted {
             builder.with_custom_ca_pem(pem.as_bytes()).unwrap()
         } else {
-            builder
+            builder.with_system_roots().unwrap()
         };
         let client = builder.build_with_required_hybrid().unwrap();
         let (c, s) = tokio::io::duplex(64 * 1024);

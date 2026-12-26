@@ -81,7 +81,7 @@ pub struct StaticAdminSnapshot { pub snapshot: AdminSnapshot }
 4. **Timeout** — each HTTP/1.1 connection is wrapped in `tokio::time::timeout(Duration::from_secs(30), conn)` (`server.rs:243`).
 5. **Snapshot** — handlers call `state.snapshot()` which delegates to `AdminSnapshotProvider::snapshot()`. A fresh snapshot is fetched per request, so reloads are immediately visible without restarting admin.
 6. **Dispatch** — `handle_request()` (`routes.rs:15`) pattern-matches on path. `/-/route-explain` requires `Content-Type: application/json` (`415` otherwise) and, when `Origin` is present, an allowlisted origin host (`403` otherwise, including `Origin: null` unless the literal entry `null` is configured); both checks precede body collection. Body-consuming endpoints use `collect_limited()` to enforce the 16 KiB limit.
-7. **Non-loopback warning** — `AdminServer::new()` logs a plaintext-HTTP exposure warning when bound to a non-loopback address (`server.rs:159-173`); `validate_config_security` emits the same warning at config load, alongside the existing no-auth warning.
+7. **Non-loopback bind requirement** — config validation rejects enabling admin on a non-loopback bind without authentication (`admin.auth` error). `AdminServer::new()` and config load still log a plaintext-HTTP exposure warning when bound to a non-loopback address, even with auth configured.
 
 ## Limits
 
@@ -110,7 +110,7 @@ Thread-safe registry (`RwLock<HashMap<ReverseServerId, ReverseServerEntry>>`). R
 ## Invariants
 
 - **Snapshot freshness**: handlers fetch a fresh `AdminSnapshot` from the provider per request, so config reloads are immediately visible.
-- **Non-loopback warning**: binding to a non-loopback address emits a tracing warning; auth is recommended (401 with `WWW-Authenticate: Bearer, Basic` otherwise).
+- **Non-loopback authentication required**: binding to a non-loopback address without auth fails config validation; a plaintext-HTTP exposure warning is still emitted when auth is configured.
 - **Readiness flips before drain**: readiness must become `false` before connection drain begins (tested invariant: `lib.rs:456`).
 - **Auth constant-time**: both Bearer token and Basic username/password comparisons use `subtle::ConstantTimeEq` to prevent timing side-channels (`server.rs:117,137-139`).
 - **Auth per-request**: auth is checked inside the service_fn closure per request, not per-connection, so keep-alive connections are still gated.
@@ -122,8 +122,8 @@ Thread-safe registry (`RwLock<HashMap<ReverseServerId, ReverseServerEntry>>`). R
 
 ## Security notes
 
-- Admin is an operator surface; exposing it to the network without auth leaks topology, metrics, and routing state. Prefer loopback bind or configure auth.
-- Admin speaks plaintext HTTP only (no native TLS; the CLI admin client rejects `https://`). A non-loopback bind emits a warning at config load and at runtime: use loopback with a VPN/SSH tunnel, or a TLS-terminating reverse proxy whose host name is listed in `admin.allowed_hosts`.
+- Admin is an operator surface; exposing it to the network without auth leaks topology, metrics, and routing state. Non-loopback binds require auth; validation rejects them otherwise. Prefer loopback bind or configure auth.
+- Admin speaks plaintext HTTP only (no native TLS; the CLI admin client rejects `https://`). A non-loopback bind emits a plaintext-exposure warning at config load and at runtime: use loopback with a VPN/SSH tunnel, or a TLS-terminating reverse proxy whose host name is listed in `admin.allowed_hosts`.
 - `Host` validation is the DNS-rebinding defense: a browser page on an attacker origin can resolve its own name to `127.0.0.1`, so the header — not the socket address — decides whether the request is acceptable. A reverse-proxy or DNS-name deployment must list that host explicitly.
 - Auth is checked per-request (not per-connection), so keep-alive connections are still gated.
 - Bearer and Basic auth are both supported; configure one or the other via `AdminAuthConfig`.

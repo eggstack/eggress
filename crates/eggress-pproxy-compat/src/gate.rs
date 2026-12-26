@@ -8,6 +8,7 @@
 //! or CLI types so it can be reused from any entry point.
 
 use crate::args::PproxyArgs;
+use crate::error::CompatError;
 use crate::warnings::{CompatWarning, TranslationOutput, UnsupportedFeature};
 
 /// One reason why pproxy compatibility execution cannot start.
@@ -45,6 +46,21 @@ impl ExecutionGate {
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+/// Validate a parsed invocation against the frozen executable parser contract.
+///
+/// Parser-surface violations (unknown flags, positional arguments) and
+/// malformed strict values (URIs, scheduler, interval, UDP URIs) are both
+/// parse errors that must stop every compatibility entry point before
+/// translation or any side effects.
+pub fn validate_invocation(args: &PproxyArgs) -> Result<(), CompatError> {
+    if let Some(flag) = args.strict_parser_violations().first() {
+        return Err(CompatError::InvalidArgs {
+            message: format!("unknown option or positional argument '{flag}'"),
+        });
+    }
+    args.validate_strict_values()
 }
 
 /// Compute the shared execution gate for a compatibility invocation.

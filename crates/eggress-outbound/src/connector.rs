@@ -118,9 +118,9 @@ fn validate_tcp_tls_override(
 fn required_hybrid_tls_config(
     builder: eggress_transport_tls::TlsClientConfigBuilder,
 ) -> Result<Arc<rustls::ClientConfig>, OutboundError> {
-    builder
-        .build_with_required_hybrid()
-        .map_err(|_| OutboundError::Config("invalid required hybrid proxy TLS policy".to_string()))
+    builder.build_with_required_hybrid().map_err(|error| {
+        OutboundError::Config(format!("invalid required hybrid proxy TLS policy: {error}"))
+    })
 }
 
 fn build_outbound_executor(
@@ -185,13 +185,16 @@ impl OutboundConnector {
         Self::from_toml_with_tcp_tls(config_toml, None)
     }
 
-    /// Like [`Self::from_toml`], but requires verified hybrid TLS 1.3 on the
-    /// chain's TCP TLS proxy hops.
+    /// Like [`Self::from_toml`], but requires verified hybrid TLS 1.3 on each
+    /// of the chain's TCP TLS proxy hops (including bare Trojan hops that own
+    /// their TLS handshake).
     ///
-    /// `builder` supplies the roots and optional client identity; hop hostname
-    /// and ALPN selection still apply. Direct routes, chains without a TCP TLS
-    /// hop, and insecure, WebSocket or QUIC/H3 hops are rejected. Destination
-    /// TLS remains caller-owned.
+    /// `builder` supplies the roots and optional client identity; existing hop
+    /// hostname and ALPN selection still apply. Only TCP TLS hops are upgraded:
+    /// non-TLS hops are unchanged (plaintext hops remain plaintext), and
+    /// destination/origin TLS remains caller-owned. Direct routes, chains
+    /// without a TCP TLS hop, and insecure, WebSocket or QUIC/H3 hops are
+    /// rejected rather than silently ignoring the requested policy.
     #[cfg(all(feature = "pqc", feature = "toml"))]
     pub fn from_toml_with_required_hybrid(
         config_toml: &str,
@@ -238,13 +241,16 @@ impl OutboundConnector {
         Self::from_chain_with_tcp_tls(chain, None)
     }
 
-    /// Like [`Self::from_chain`], but requires verified hybrid TLS 1.3 on the
-    /// chain's TCP TLS proxy hops.
+    /// Like [`Self::from_chain`], but requires verified hybrid TLS 1.3 on each
+    /// of the chain's TCP TLS proxy hops (including bare Trojan hops that own
+    /// their TLS handshake).
     ///
-    /// `builder` supplies the roots and optional client identity; hop hostname
-    /// and ALPN selection still apply. Direct routes, chains without a TCP TLS
-    /// hop, and insecure, WebSocket or QUIC/H3 hops are rejected. Destination
-    /// TLS remains caller-owned.
+    /// `builder` supplies the roots and optional client identity; existing hop
+    /// hostname and ALPN selection still apply. Only TCP TLS hops are upgraded:
+    /// non-TLS hops are unchanged (plaintext hops remain plaintext), and
+    /// destination/origin TLS remains caller-owned. Direct routes, chains
+    /// without a TCP TLS hop, and insecure, WebSocket or QUIC/H3 hops are
+    /// rejected rather than silently ignoring the requested policy.
     #[cfg(feature = "pqc")]
     pub fn from_chain_with_required_hybrid(
         chain: eggress_uri::ProxyChainSpec,
@@ -310,18 +316,29 @@ impl OutboundConnector {
     /// translated through the existing compatibility layer, then executed
     /// in-process via `ChainExecutor`. No listener is started.
     /// Unsupported chain members fail construction instead of being dropped.
+    ///
+    /// When `ssh` is enabled, SSH hops use the compatibility host-key policy
+    /// (host-key verification disabled); native/TOML constructors retain the
+    /// verified known-hosts policy.
     #[cfg(feature = "pproxy-compat")]
     pub fn from_pproxy_uri(uri: &str) -> Result<Self, OutboundError> {
         Self::from_pproxy_uri_with_tcp_tls(uri, None)
     }
 
     /// Like [`Self::from_pproxy_uri`], but requires verified hybrid TLS 1.3 on
-    /// the chain's TCP TLS proxy hops.
+    /// each of the chain's TCP TLS proxy hops (including bare Trojan hops that
+    /// own their TLS handshake).
     ///
-    /// `builder` supplies the roots and optional client identity; hop hostname
-    /// and ALPN selection still apply. Direct routes, chains without a TCP TLS
-    /// hop, and insecure, WebSocket or QUIC/H3 hops are rejected. Destination
-    /// TLS remains caller-owned.
+    /// `builder` supplies the roots and optional client identity; existing hop
+    /// hostname and ALPN selection still apply. Only TCP TLS hops are upgraded:
+    /// non-TLS hops are unchanged (plaintext hops remain plaintext), and
+    /// destination/origin TLS remains caller-owned. Direct routes, chains
+    /// without a TCP TLS hop, and insecure, WebSocket or QUIC/H3 hops are
+    /// rejected rather than silently ignoring the requested policy.
+    ///
+    /// SSH hops in pproxy-compatibility mode keep the compatibility host-key
+    /// policy (`SshSessionCache::new_compatibility()`, i.e. host-key
+    /// verification is not performed) even under this strict-hybrid opt-in.
     #[cfg(all(feature = "pqc", feature = "pproxy-compat"))]
     pub fn from_pproxy_uri_with_required_hybrid(
         uri: &str,
@@ -951,6 +968,25 @@ mod tests {
                 .unwrap()
                 .unwrap();
         }
+    }
+
+    #[cfg(feature = "pqc")]
+    #[test]
+    fn required_hybrid_preserves_builder_error_cause() {
+        let builder = eggress_transport_tls::TlsClientConfigBuilder::new();
+        let error = OutboundConnector::from_chain_with_required_hybrid(
+            eggress_uri::parse_proxy_chain("socks5+tls://127.0.0.1:1080").unwrap(),
+            builder,
+        )
+        .err()
+        .expect("empty trust store must fail strict hybrid construction");
+        assert!(matches!(error, OutboundError::Config(_)), "{error:?}");
+        let message = error.to_string();
+        assert!(
+            message.contains("invalid required hybrid proxy TLS policy"),
+            "{message}"
+        );
+        assert!(message.contains("trust anchor"), "{message}");
     }
 
     #[cfg(all(feature = "pqc", feature = "pproxy-compat"))]

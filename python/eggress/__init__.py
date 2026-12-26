@@ -108,7 +108,31 @@ try:
         PPProxyService,
     )
 except ImportError:
-    pass  # pproxy module not available without native extension
+    # pproxy module not available without native extension. Bind every
+    # exported name so __all__ stays complete and calls fail with the
+    # dedicated NativeExtensionError instead of NameError.
+    TranslationResult = TranslationWarning = UnsupportedFeature = ReverseUriSummary = UriInfo = Diagnostic = _MissingNative
+    CompatibilityReport = FeatureInfo = PPProxyService = Server = _MissingNative
+    translate_pproxy_args = _raise_native_extension_error
+    translate_pproxy_uri = _raise_native_extension_error
+    check_pproxy_args = _raise_native_extension_error
+    describe_reverse_pproxy_uri = _raise_native_extension_error
+    check_pproxy_uri = _raise_native_extension_error
+    redact_pproxy_uri = _raise_native_extension_error
+    diagnostics_for_uri = _raise_native_extension_error
+    supported_features = _raise_native_extension_error
+    explain_config_toml = _raise_native_extension_error
+    explain_pproxy_args = _raise_native_extension_error
+    explain_pproxy_uri = _raise_native_extension_error
+    route_explain = _raise_native_extension_error
+    check_upstream = _raise_native_extension_error
+
+    def compatibility_version() -> str:
+        return "2.7.9"
+
+    class AlreadyStartedError(EggressError): pass  # type: ignore[no-redef]
+    class PProxyCompatibilityError(RuntimeError): pass  # type: ignore[no-redef]
+    class UnsupportedPProxyFeature(PProxyCompatibilityError): pass  # type: ignore[no-redef]
 
 try:
     from eggress.connection import (
@@ -127,27 +151,31 @@ try:
         UnsupportedCompositionError,
     )
 except ImportError:
-    pass
+    Connection = ConnectionState = _MissingNative  # type: ignore[assignment,misc]
+    ConnectionBaseError = ConnectionClosedError = ConnectionTimeoutError = EggressError
+    ConnectionDnsError = ConnectionAuthError = ConnectionTlsError = EggressError
+    LoopMismatchError = ConnectionCancelledError = EggressError
+    UseAfterCloseError = UdpAssociationError = UnsupportedCompositionError = EggressError
 
 try:
     from eggress.pproxy_connection import ProxyConnection
 except ImportError:
-    ProxyConnection = None  # type: ignore[assignment,misc]
+    ProxyConnection = _MissingNative  # type: ignore[assignment,misc]
 
 try:
     from eggress.async_connection import AsyncConnection
 except ImportError:
-    AsyncConnection = None  # type: ignore[assignment,misc]
+    AsyncConnection = _MissingNative  # type: ignore[assignment,misc]
 
 try:
     from eggress.outbound import AsyncOutboundStream, OutboundConnector, OutboundStream
 except ImportError:
-    AsyncOutboundStream = OutboundConnector = OutboundStream = None  # type: ignore[assignment,misc]
+    AsyncOutboundStream = OutboundConnector = OutboundStream = _MissingNative  # type: ignore[assignment,misc]
 
 try:
     from eggress._asyncio import AsyncBridge, CloseWaiter, LoopAffinityError
 except ImportError:
-    AsyncBridge = CloseWaiter = LoopAffinityError = None  # type: ignore[assignment,misc]
+    AsyncBridge = CloseWaiter = LoopAffinityError = _MissingNative  # type: ignore[assignment,misc]
 
 try:
     from eggress._compat import (
@@ -158,7 +186,9 @@ try:
         HAS_EXCEPTIONGROUP,
     )
 except ImportError:
-    pass
+    PY_VERSION = (sys.version_info.major, sys.version_info.minor, sys.version_info.micro)
+    PY_MAJOR, PY_MINOR = PY_VERSION[0], PY_VERSION[1]
+    HAS_TASKGROUP = HAS_EXCEPTIONGROUP = PY_MINOR >= 11 or PY_MAJOR > 3
 
 try:
     from eggress.protocol import (
@@ -187,7 +217,11 @@ try:
         HTTP_LINE,
     )
 except ImportError:
-    pass
+    BaseProtocol = Direct = HTTP = HTTPOnly = Socks4 = Socks5 = SS = SSR = Trojan = _MissingNative
+    WS = H2 = H3 = SSH = Transparent = Redir = Pf = Tunnel = Echo = _MissingNative
+    get_protos = packstr = netloc_split = _raise_native_extension_error
+    PROTOCOL_MAPPINGS = {}
+    HTTP_LINE = None
 
 try:
     from eggress.cipher import (
@@ -203,7 +237,11 @@ try:
         get_cipher,
     )
 except ImportError:
-    pass
+    BaseCipher = AEADCipher = PacketCipher = _MissingNative
+    AES_256_GCM_Cipher = AES_192_GCM_Cipher = AES_128_GCM_Cipher = _MissingNative
+    ChaCha20_IETF_POLY1305_Cipher = _MissingNative
+    get_cipher = _raise_native_extension_error
+    CIPHER_MAP = {}
 
 try:
     from eggress.plugin import (
@@ -219,7 +257,9 @@ try:
         CallbackWrapper,
     )
 except ImportError:
-    pass
+    PluginRegistry = PluginBridge = CallbackResult = CallbackMetrics = CallbackWrapper = _MissingNative
+    PluginError = PluginTimeoutError = PluginRejectedError = EggressError
+    PluginShutdownError = PluginReentrantError = EggressError
 
 try:
     from eggress.wrapper import (
@@ -230,7 +270,8 @@ try:
         normalize_chain,
     )
 except ImportError:
-    pass
+    BaseWrapper = TLS = PluginWrapper = Chain = _MissingNative
+    normalize_chain = _raise_native_extension_error
 
 try:
     from eggress._asyncio_adapter import (
@@ -239,7 +280,8 @@ try:
         open_tcp_connection,
     )
 except ImportError:
-    pass
+    CompatibleStreamReader = CompatibleStreamWriter = _MissingNative
+    open_tcp_connection = _raise_native_extension_error
 
 try:
     from eggress._pproxy_proxy import (
@@ -254,7 +296,8 @@ try:
         DIRECT as PROXY_DIRECT,
     )
 except ImportError:
-    pass
+    AuthTable = ProxyDirect = ProxySimple = ProxyBackward = _MissingNative
+    ProxyH2 = ProxySSH = ProxyQUIC = ProxyH3 = PROXY_DIRECT = _MissingNative
 
 
 def start_pproxy(

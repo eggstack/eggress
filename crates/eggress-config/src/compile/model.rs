@@ -11,7 +11,7 @@ use eggress_routing::scheduler::SchedulerKind;
 use eggress_routing::UpstreamGroupId;
 
 /// Compiled TLS material for a native reverse server control channel.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CompiledReverseServerTls {
     pub cert_pem: Vec<u8>,
     pub key_pem: Vec<u8>,
@@ -40,7 +40,7 @@ impl Drop for CompiledReverseServerTls {
 }
 
 /// Compiled TLS material for a native reverse client control channel.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CompiledReverseClientTls {
     pub ca_pem: Option<Vec<u8>>,
     pub server_name: String,
@@ -68,7 +68,7 @@ impl Drop for CompiledReverseClientTls {
 }
 
 /// Compiled reverse server configuration with resolved defaults and parsed addresses.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CompiledReverseServerConfig {
     pub id: String,
     pub control_bind: std::net::SocketAddr,
@@ -116,7 +116,7 @@ impl Drop for CompiledReverseServerConfig {
 }
 
 /// Compiled reverse client configuration with resolved defaults and parsed addresses.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CompiledReverseClientConfig {
     pub id: String,
     pub server_addr: std::net::SocketAddr,
@@ -178,7 +178,7 @@ pub struct RuntimeConfig {
     pub reverse_clients: Vec<CompiledReverseClientConfig>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessConfig {
     pub log_format: String,
     pub log_level: String,
@@ -396,7 +396,7 @@ pub struct AdminConfig {
     pub static_content: Vec<StaticRoute>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AdminAuthConfig {
     pub bearer_token: Option<String>,
     pub basic_username: Option<String>,

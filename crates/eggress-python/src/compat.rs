@@ -220,8 +220,16 @@ pub(crate) fn diagnostics_for_uri(py: Python<'_>, uri: &str) -> PyResult<Vec<PyD
         })
         .map_err(|e| UnsupportedFeatureError::new_err(format!("translation failed: {e}")))?;
 
-    for warn in &output.warnings() {
-        let sd = eggress_pproxy_compat::StructuredDiagnostic::from(warn);
+    let unsupported_first =
+        output
+            .issues
+            .iter()
+            .filter(|issue| issue.severity == eggress_pproxy_compat::IssueSeverity::Unsupported)
+            .chain(output.issues.iter().filter(|issue| {
+                issue.severity != eggress_pproxy_compat::IssueSeverity::Unsupported
+            }));
+    for issue in unsupported_first {
+        let sd = issue.to_diagnostic();
         diagnostics.push(PyDiagnostic {
             code: sd.code.to_string(),
             feature_id: sd.feature_id,
@@ -230,23 +238,6 @@ pub(crate) fn diagnostics_for_uri(py: Python<'_>, uri: &str) -> PyResult<Vec<PyD
             suggestion: sd.suggestion,
         });
     }
-    for u in &output.unsupported() {
-        diagnostics.push(PyDiagnostic {
-            code: "unsupported_protocol".to_string(),
-            feature_id: Some(u.feature.to_string()),
-            tier: Some("unsupported".to_string()),
-            message: u.detail.clone(),
-            suggestion: None,
-        });
-    }
-
-    diagnostics.sort_by_key(|diagnostic| {
-        if diagnostic.tier.as_deref() == Some("unsupported") {
-            0
-        } else {
-            1
-        }
-    });
 
     Ok(diagnostics)
 }
@@ -559,8 +550,37 @@ pub(crate) fn explain_pproxy_uri(py: Python<'_>, uri: &str) -> PyResult<Py<PyDic
     Ok(dict)
 }
 
+fn parse_protocol_id(name: &str) -> PyResult<eggress_core::ProtocolId> {
+    use eggress_core::ProtocolId;
+    match name.trim().to_ascii_lowercase().as_str() {
+        "http" | "https" | "httponly" => Ok(ProtocolId::Http),
+        "socks4" | "socks4a" => Ok(ProtocolId::Socks4),
+        "socks5" | "socks" => Ok(ProtocolId::Socks5),
+        "shadowsocks" | "ss" => Ok(ProtocolId::Shadowsocks),
+        "ssr" | "shadowsocksr" => Ok(ProtocolId::ShadowsocksR),
+        "trojan" => Ok(ProtocolId::Trojan),
+        "h2" | "http2" => Ok(ProtocolId::Http2),
+        "h3" | "http3" => Ok(ProtocolId::Http3),
+        "quic" => Ok(ProtocolId::Quic),
+        "ws" | "websocket" | "wss" => Ok(ProtocolId::WebSocket),
+        "raw" | "tunnel" | "unix" => Ok(ProtocolId::Raw),
+        "echo" => Ok(ProtocolId::Echo),
+        "reverse" | "bind" | "backward" => Ok(ProtocolId::Reverse),
+        other => Err(PyValueError::new_err(format!(
+            "unknown protocol '{other}' (expected http, socks4, socks5, shadowsocks, trojan, h2, h3, quic, websocket, raw, echo, or reverse)"
+        ))),
+    }
+}
+
 #[pyfunction]
-pub(crate) fn route_explain(py: Python<'_>, toml_str: &str, target: &str) -> PyResult<Py<PyDict>> {
+#[pyo3(signature = (toml_str, target, listener=None, protocol=None))]
+pub(crate) fn route_explain(
+    py: Python<'_>,
+    toml_str: &str,
+    target: &str,
+    listener: Option<&str>,
+    protocol: Option<&str>,
+) -> PyResult<Py<PyDict>> {
     use eggress_config::compile::compile_config;
     use eggress_config::model::ConfigFile;
     use eggress_core::{ClientIdentity, ProtocolId, TargetAddr};
@@ -569,6 +589,11 @@ pub(crate) fn route_explain(py: Python<'_>, toml_str: &str, target: &str) -> PyR
     let target_addr: TargetAddr = target
         .parse()
         .map_err(|e: String| PyValueError::new_err(format!("invalid target: {e}")))?;
+    let inbound_protocol = match protocol {
+        Some(name) => parse_protocol_id(name)?,
+        None => ProtocolId::Socks5,
+    };
+    let listener = listener.unwrap_or("");
 
     let explanation = py
         .detach(|| -> Result<_, String> {
@@ -626,8 +651,8 @@ pub(crate) fn route_explain(py: Python<'_>, toml_str: &str, target: &str) -> PyR
             let request = RouteRequest {
                 target: &target_addr,
                 source: None,
-                listener: "",
-                inbound_protocol: ProtocolId::Socks5,
+                listener,
+                inbound_protocol,
                 identity: &ClientIdentity::Anonymous,
                 transport: TransportKind::Tcp,
             };
@@ -770,8 +795,18 @@ impl PyTranslationWarning {
     }
 
     #[getter]
+    fn code(&self) -> String {
+        self.inner.diagnostic_code().to_string()
+    }
+
+    #[getter]
     fn tier(&self) -> &str {
         eggress_pproxy_compat::manifest_tier_for_category(self.inner.category).as_str()
+    }
+
+    #[getter]
+    fn suggestion(&self) -> Option<String> {
+        eggress_pproxy_compat::StructuredDiagnostic::from(&self.inner).suggestion
     }
 
     fn __repr__(&self) -> String {
@@ -798,8 +833,24 @@ impl PyUnsupportedFeature {
     }
 
     #[getter]
+    fn code(&self) -> String {
+        eggress_pproxy_compat::classify_unsupported_feature_code(self.inner.feature).to_string()
+    }
+
+    #[getter]
     fn tier(&self) -> &str {
         eggress_pproxy_compat::classify_unsupported_feature_tier(self.inner.feature)
+    }
+
+    #[getter]
+    fn suggestion(&self) -> Option<String> {
+        eggress_pproxy_compat::StructuredDiagnostic::from(
+            eggress_pproxy_compat::CompatError::unsupported(
+                self.inner.feature,
+                self.inner.detail.clone(),
+            ),
+        )
+        .suggestion
     }
 
     fn __repr__(&self) -> String {
@@ -873,6 +924,24 @@ impl PyTranslationResult {
     }
 }
 
+/// Parse and strictly validate a pproxy argv for executable-compatible entry
+/// points. Parser-surface issues (unknown flags, positional args) and malformed
+/// strict values fail as ValueError before translation or side effects.
+fn strict_pproxy_args(
+    raw: &[String],
+    default_when_empty: bool,
+) -> PyResult<eggress_pproxy_compat::PproxyArgs> {
+    let parsed = if raw.is_empty() && default_when_empty {
+        eggress_pproxy_compat::PproxyArgs::default_args()
+    } else {
+        eggress_pproxy_compat::PproxyArgs::parse(raw)
+            .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?
+    };
+    eggress_pproxy_compat::validate_invocation(&parsed)
+        .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?;
+    Ok(parsed)
+}
+
 #[pyfunction]
 pub(crate) fn translate_pproxy_args(
     py: Python<'_>,
@@ -883,9 +952,7 @@ pub(crate) fn translate_pproxy_args(
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
 
-    let parsed = eggress_pproxy_compat::PproxyArgs::parse(&raw).map_err(|e| {
-        UnsupportedFeatureError::new_err(format!("failed to parse pproxy args: {e}"))
-    })?;
+    let parsed = strict_pproxy_args(&raw, false)?;
 
     let output = py
         .detach(|| eggress_pproxy_compat::translate_pproxy_args(&parsed))
@@ -962,20 +1029,8 @@ pub(crate) fn validate_pproxy_args(args: &Bound<'_, PySequence>) -> PyResult<()>
     let raw: Vec<String> = (0..len)
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
-    let parsed = if raw.is_empty() {
-        eggress_pproxy_compat::PproxyArgs::default_args()
-    } else {
-        eggress_pproxy_compat::PproxyArgs::parse(&raw)
-            .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?
-    };
-    if let Some(flag) = parsed.strict_parser_violations().first() {
-        return Err(PyValueError::new_err(format!(
-            "pproxy: unknown option or positional argument '{flag}'"
-        )));
-    }
-    parsed
-        .validate_strict_values()
-        .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))
+    strict_pproxy_args(&raw, true)?;
+    Ok(())
 }
 
 /// Return compatibility runtime options using the canonical Rust parser.
@@ -987,12 +1042,7 @@ pub(crate) fn pproxy_runtime_options(args: &Bound<'_, PySequence>) -> PyResult<P
     let raw: Vec<String> = (0..len)
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
-    let parsed = if raw.is_empty() {
-        eggress_pproxy_compat::PproxyArgs::default_args()
-    } else {
-        eggress_pproxy_compat::PproxyArgs::parse(&raw)
-            .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?
-    };
+    let parsed = strict_pproxy_args(&raw, true)?;
     let dict = PyDict::new(args.py());
     dict.set_item(
         "auth_timeout_seconds",
@@ -1029,20 +1079,7 @@ pub(crate) fn run_pproxy_test(
     let raw: Vec<String> = (0..len)
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
-    let parsed = if raw.is_empty() {
-        eggress_pproxy_compat::PproxyArgs::default_args()
-    } else {
-        eggress_pproxy_compat::PproxyArgs::parse(&raw)
-            .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?
-    };
-    if let Some(flag) = parsed.strict_parser_violations().first() {
-        return Err(PyValueError::new_err(format!(
-            "pproxy: unknown option or positional argument '{flag}'"
-        )));
-    }
-    parsed
-        .validate_strict_values()
-        .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?;
+    let parsed = strict_pproxy_args(&raw, true)?;
     let (output, gate) = py
         .detach(|| -> Result<_, String> {
             let output = eggress_pproxy_compat::translate_pproxy_args(&parsed)

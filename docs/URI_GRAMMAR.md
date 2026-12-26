@@ -12,7 +12,7 @@
 ```
 proxy_chain = hop ( '__' hop )*
 hop = protocols '://' [credentials '@'] endpoint [ '?' query ] [ '/' plugins ] [ '#' auth_prefix ] [ '@' local_bind ]
-protocols = protocol ( '+' protocol )*   -- 'tls' in the list sets hop.tls
+protocols = protocol ( '+' protocol )*   -- 'tls' in the list sets hop.tls; Trojan and QUIC/H3 own TLS
 protocol = 'http' | 'httponly' | 'socks4' | 'socks4a' | 'socks5'
          | 'shadowsocks' | 'ss' | 'ssr' | 'trojan'
          | 'h2' | 'h3' | 'quic' | 'ws' | 'wss'
@@ -22,7 +22,7 @@ host = hostname | ipv4 | ipv6-literal (bracketed)   -- empty hosts rejected for 
 credentials = username ':' password
 trojan_credentials = password
 query = param ( '&' param )*
-param = 'rule' '=' value | 'insecure' | 'insecure=true'
+param = 'rule' '=' value | 'sni' '=' value | 'insecure' | 'insecure=true'
 plugins = name ( ',' name )*
 ```
 
@@ -34,11 +34,17 @@ Canonical names (`ProtocolSpec::canonical_name`): `http`, `httponly`,
 Rules: `__` separates hops (`___` rejected as duplicate separator);
 `+` stacks protocols within a scheme; userinfo separator is the last
 unbracketed `@`; credentials are percent-decoded; SSH defaults to port 22;
-port 0 rejected (except Unix); unmatched brackets fail closed.
+port 0 rejected (except Unix); unmatched brackets fail closed. The `quic` and
+`h3` transport protocols are only supported at hop 0; a later hop is rejected
+at chain validation. Trojan and QUIC/H3 hops own their TLS layer: `+tls` is
+accepted without adding a second handshake.
 
 ## Query parameters
 
 `?rule=<value>` selects a routing rule for the hop.
+
+`?sni=<value>` sets the hop's TLS SNI/verification server name override
+(`ProxyHopSpec::server_name`), defaulting to the endpoint host when absent.
 
 `?insecure` (equivalently `?insecure=true`) marks the hop as an explicit
 certificate-verification bypass: the TLS peer certificate for that hop is not
@@ -47,10 +53,13 @@ validated. It is reachable from configuration, not only from the API —
 unconditionally. Configuration compilation warns once per upstream that
 selects it, naming the upstream id plus the affected hop indexes and protocols
 only (never endpoints, credentials, or the source URI), before any chain
-executes. Insecure QUIC/H3 hops additionally require the `insecure-quic` build
-feature and are rejected at config compile by default. A verification, build,
-or root-load failure never falls back to this mode: the hop either verifies or
-fails closes.
+executes. For Trojan and QUIC/H3 hops the protocol/transport owns TLS, so
+`?insecure` is valid without `+tls`; Trojan fails closed with an explicit error
+when no insecure verifier is available instead of falling back to verified TLS,
+and a `tls_override` combined with `?insecure` is rejected. Insecure QUIC/H3
+hops additionally require the `insecure-quic` build feature and are rejected at
+config compile by default. A verification, build, or root-load failure never
+falls back to this mode: the hop either verifies or fails closes.
 
 ## Example URI Format
 

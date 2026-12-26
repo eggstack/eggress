@@ -761,6 +761,10 @@ async fn test_http_connect_auth_correct_credentials() {
             AcceptedSession::Tunnel(pending) => {
                 assert_eq!(pending.protocol, TunnelProtocol::HttpConnect);
                 assert_eq!(pending.target.port, 443);
+                assert_eq!(
+                    pending.identity,
+                    ClientIdentity::Username("user".to_string())
+                );
             }
             _ => panic!("expected tunnel"),
         }
@@ -771,6 +775,49 @@ async fn test_http_connect_auth_correct_credentials() {
     stream
         .write_all(
             b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic dXNlcjpwYXNz\r\n\r\n",
+        )
+        .await
+        .unwrap();
+
+    server_jh.await.unwrap();
+}
+
+#[tokio::test]
+async fn test_http_connect_no_auth_ignores_spoofed_identity() {
+    let all_protocols: Vec<ProtocolId> = vec![ProtocolId::Http];
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server_jh = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let boxed: BoxStream = Box::new(stream);
+        let session = accept(
+            boxed,
+            &all_protocols,
+            &InboundAuthentication::None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        match session {
+            AcceptedSession::Tunnel(pending) => {
+                assert_eq!(
+                    pending.identity,
+                    ClientIdentity::Anonymous,
+                    "an unauthenticated listener must not trust Proxy-Authorization"
+                );
+            }
+            _ => panic!("expected tunnel"),
+        }
+    });
+
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    // "spoof:secret" base64 encoded is "c3Bvb2Y6c2VjcmV0"
+    stream
+        .write_all(
+            b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic c3Bvb2Y6c2VjcmV0\r\n\r\n",
         )
         .await
         .unwrap();

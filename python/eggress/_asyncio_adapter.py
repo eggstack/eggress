@@ -55,14 +55,11 @@ class CompatibleStreamReader:
     async def _fill_buffer(self, n: int = 1) -> None:
         """Read from the transport until at least *n* bytes are buffered.
 
-        Sets ``_eof`` when the transport is exhausted.
+        Sets ``_eof`` only when the transport returns an empty chunk; read
+        errors propagate unchanged instead of being mistaken for EOF.
         """
         while len(self._buffer) < n and not self._eof:
-            try:
-                chunk = await self._stream.read(4096)
-            except Exception:
-                self._eof = True
-                return
+            chunk = await self._stream.read(4096)
             if not chunk:
                 self._eof = True
                 return

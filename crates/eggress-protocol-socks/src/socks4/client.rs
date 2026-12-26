@@ -16,6 +16,18 @@ use eggress_core::{BoxStream, TargetAddr, TargetHost};
 /// For IP targets, a standard SOCKS4 CONNECT request is sent.
 /// For domain targets, a SOCKS4a request is sent with IP 0.0.0.x
 /// and the domain appended after the NUL-terminated user ID.
+fn validate_field(value: &str, label: &str) -> Result<(), Socks4Error> {
+    if value
+        .bytes()
+        .any(|byte| byte == 0 || byte < 0x20 || byte == 0x7f)
+    {
+        return Err(Socks4Error::MalformedRequest(format!(
+            "{label} contains a forbidden control character"
+        )));
+    }
+    Ok(())
+}
+
 pub async fn socks4_connect(
     mut stream: BoxStream,
     target: &TargetAddr,
@@ -25,11 +37,13 @@ pub async fn socks4_connect(
         if uid.len() > MAX_USER_ID_LEN {
             return Err(Socks4Error::UserIdTooLong);
         }
+        validate_field(uid, "user ID")?;
     }
     if let TargetHost::Domain(domain) = &target.host {
         if domain.len() > MAX_DOMAIN_LEN {
             return Err(Socks4Error::DomainTooLong);
         }
+        validate_field(domain, "domain")?;
     }
 
     let mut request = Vec::with_capacity(64);
@@ -254,5 +268,19 @@ mod tests {
 
         let result = socks4_connect(boxed, &target, None).await;
         assert!(matches!(result, Err(Socks4Error::Io(_))));
+    }
+
+    #[tokio::test]
+    async fn control_characters_rejected_in_user_id_and_domain() {
+        let server = TestServerHandle::spawn(TestServerMode::Success).await;
+        let target = ipv4_target(server.addr);
+        let stream = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+        let result = socks4_connect(Box::new(stream), &target, Some("user\0id")).await;
+        assert!(matches!(result, Err(Socks4Error::MalformedRequest(_))));
+
+        let stream = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+        let domain = domain_target("bad\nhost", 80);
+        let result = socks4_connect(Box::new(stream), &domain, None).await;
+        assert!(matches!(result, Err(Socks4Error::MalformedRequest(_))));
     }
 }

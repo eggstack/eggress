@@ -70,7 +70,18 @@ pub(crate) async fn read_request_head(
             ));
         }
 
-        head_buf.push(temp[0]);
+        let b = temp[0];
+        if b == b'\n' && head_buf.last().copied() != Some(b'\r') {
+            return Err(HttpError::MalformedRequest(
+                "bare LF in request head".into(),
+            ));
+        }
+        if head_buf.last().copied() == Some(b'\r') && b != b'\n' {
+            return Err(HttpError::MalformedRequest(
+                "bare CR in request head".into(),
+            ));
+        }
+        head_buf.push(b);
 
         if head_buf.len() >= 4 {
             let len = head_buf.len();

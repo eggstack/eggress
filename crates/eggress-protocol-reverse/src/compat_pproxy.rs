@@ -417,6 +417,7 @@ pub struct PproxyBackwardServerConfig {
     pub auth: Vec<u8>,
     pub max_control_connections: usize,
     pub max_pending_external: usize,
+    /// Handshake and relay read timeout in milliseconds; zero disables both.
     pub read_timeout_ms: u64,
     /// Optional fixed target the server forwards each external client to
     /// after the SOCKS5 CONNECT handshake. The SOCKS5 framing negotiates a
@@ -591,6 +592,11 @@ impl PproxyBackwardServer {
     }
 }
 
+/// Handshake deadline derived from a millisecond timeout; zero disables it.
+fn handshake_timeout(timeout_ms: u64) -> Option<Duration> {
+    (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms))
+}
+
 /// Authenticate and prepare one accepted pproxy backward control connection,
 /// then queue it for pairing with an external client.
 async fn handle_pproxy_control_channel(
@@ -606,44 +612,49 @@ async fn handle_pproxy_control_channel(
         use subtle::ConstantTimeEq;
 
         let mut received = vec![0u8; auth.len()];
-        let read = tokio::time::timeout(
-            Duration::from_millis(timeout_ms.max(1)),
-            stream.read_exact(&mut received),
-        )
-        .await;
+        let read = match handshake_timeout(timeout_ms) {
+            Some(limit) => tokio::time::timeout(limit, stream.read_exact(&mut received))
+                .await
+                .unwrap_or_else(|_| {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "pproxy backward auth timed out",
+                    ))
+                }),
+            None => stream.read_exact(&mut received).await,
+        };
         // Compare in constant time; this token faces the network directly.
-        let auth_ok =
-            matches!(read, Ok(Ok(_))) && bool::from(received.as_slice().ct_eq(auth.as_slice()));
+        let auth_ok = read.is_ok() && bool::from(received.as_slice().ct_eq(auth.as_slice()));
         if !auth_ok {
             debug!(%peer, "pproxy backward auth rejected");
             return;
         }
     }
     if matches!(framing, PproxyBackwardFraming::Socks5) {
-        if let Err(error) = proxy_socks5_setup(&mut stream).await {
+        let setup = async {
+            proxy_socks5_setup(&mut stream).await?;
+            if let Some((host, port)) = socks5_target {
+                reply_socks5_connect(&mut stream, &host, port).await?;
+                // The worker dials the target and sends a SOCKS5 CONNECT reply.
+                // Drain it here so the channel only carries application bytes
+                // once it is paired with an external client.
+                read_socks5_connect_reply(&mut stream).await?;
+            }
+            Ok::<(), ProtocolError>(())
+        };
+        let result = match handshake_timeout(timeout_ms) {
+            Some(limit) => match tokio::time::timeout(limit, setup).await {
+                Ok(result) => result,
+                Err(_) => Err(ProtocolError::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "pproxy backward SOCKS5 setup timed out",
+                ))),
+            },
+            None => setup.await,
+        };
+        if let Err(error) = result {
             debug!(%peer, %error, "pproxy backward SOCKS5 setup failed");
             return;
-        }
-        if let Some((host, port)) = socks5_target {
-            if let Err(error) = reply_socks5_connect(&mut stream, &host, port).await {
-                debug!(
-                    %peer,
-                    %error,
-                    "pproxy backward SOCKS5 CONNECT reply failed"
-                );
-                return;
-            }
-            // The worker dials the target and sends a SOCKS5 CONNECT reply.
-            // Drain it here so the channel only carries application bytes
-            // once it is paired with an external client.
-            if let Err(error) = read_socks5_connect_reply(&mut stream).await {
-                debug!(
-                    %peer,
-                    %error,
-                    "pproxy backward SOCKS5 CONNECT reply read failed"
-                );
-                return;
-            }
         }
     }
     let _ = tx.send(QueuedChannel { stream }).await;
@@ -1090,6 +1101,72 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), server_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+    }
+
+    async fn connect_with_retry(addr: SocketAddr) -> TcpStream {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            match TcpStream::connect(addr).await {
+                Ok(stream) => return stream,
+                Err(error) if tokio::time::Instant::now() < deadline => {
+                    let _ = error;
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Err(error) => panic!("listener did not start: {error}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn stalled_socks5_setup_releases_control_slot() {
+        let control_addr = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let external_addr = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let server = PproxyBackwardServer::new(PproxyBackwardServerConfig {
+            control_bind: control_addr,
+            external_bind: external_addr,
+            auth: b"token".to_vec(),
+            max_control_connections: 1,
+            read_timeout_ms: 50,
+            client_framing: PproxyBackwardFraming::Socks5,
+            ..Default::default()
+        });
+        let server_cancel = server.cancel_token();
+        let server_task = tokio::spawn(server.run());
+
+        // First control channel authenticates and then stalls before answering
+        // the SOCKS5 method selection.
+        let mut stalled = connect_with_retry(control_addr).await;
+        stalled.write_all(b"token").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        // With the timeout fix the stalled handler has released the single
+        // control slot, so a second channel is accepted and receives the
+        // server's SOCKS5 hello.
+        let mut second = connect_with_retry(control_addr).await;
+        second.write_all(b"token").await.unwrap();
+        let mut hello = [0u8; 3];
+        tokio::time::timeout(Duration::from_secs(1), second.read_exact(&mut hello))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(hello, [0x05, 0x01, 0x00]);
+
+        drop(stalled);
+        drop(second);
+        server_cancel.cancel();
         tokio::time::timeout(Duration::from_secs(2), server_task)
             .await
             .unwrap()

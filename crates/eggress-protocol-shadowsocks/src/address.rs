@@ -20,6 +20,9 @@ pub fn encode_address(target: &TargetAddr) -> Result<Vec<u8>, ShadowsocksError> 
             buf.extend_from_slice(&ip.octets());
         }
         TargetHost::Domain(domain) => {
+            if domain.is_empty() {
+                return Err(ShadowsocksError::InvalidAddress("empty domain".into()));
+            }
             if domain.len() > 255 {
                 return Err(ShadowsocksError::InvalidAddress(format!(
                     "domain too long: {} bytes (max 255)",
@@ -73,6 +76,9 @@ pub fn decode_address(data: &[u8]) -> Result<(TargetAddr, usize), ShadowsocksErr
                 ));
             }
             let len = data[1] as usize;
+            if len == 0 {
+                return Err(ShadowsocksError::InvalidAddress("empty domain".into()));
+            }
             if data.len() < 2 + len {
                 return Err(ShadowsocksError::InvalidAddress("truncated domain".into()));
             }
@@ -160,6 +166,16 @@ mod tests {
     #[test]
     fn test_decode_unknown_atyp() {
         assert!(decode_address(&[0xFF]).is_err());
+    }
+
+    #[test]
+    fn test_empty_domain_rejected_and_encoded() {
+        let empty = TargetAddr {
+            host: TargetHost::Domain(String::new()),
+            port: 80,
+        };
+        assert!(encode_address(&empty).is_err());
+        assert!(decode_address(&[ATYP_DOMAIN, 0, 0, 80]).is_err());
     }
 
     #[test]

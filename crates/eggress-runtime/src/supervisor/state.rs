@@ -52,6 +52,7 @@ pub struct RuntimeState {
     pub reverse_registry: Arc<eggress_admin::ReverseRegistry>,
     #[cfg(feature = "reverse")]
     pub reverse_metrics: Arc<eggress_protocol_reverse::metrics::ReverseMetrics>,
+    pub(crate) process_config: Mutex<eggress_config::compile::ProcessConfig>,
 }
 
 impl RuntimeState {
@@ -86,6 +87,25 @@ impl RuntimeState {
             self.runtime_metrics.record_reload(false);
             return ReloadResult::Rejected { reason };
         }
+        let prev_process = self
+            .process_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if prev_process != new_config.process {
+            self.runtime_metrics.record_reload(false);
+            return ReloadResult::Rejected {
+                reason: "process configuration changed; restart required".to_string(),
+            };
+        }
+        if prev_snapshot.reverse_servers != new_config.reverse_servers
+            || prev_snapshot.reverse_clients != new_config.reverse_clients
+        {
+            self.runtime_metrics.record_reload(false);
+            return ReloadResult::Rejected {
+                reason: "reverse tunnel configuration changed; restart required".to_string(),
+            };
+        }
 
         let prev_ref: Option<&CompiledRuntimeSnapshot> = Some(&prev_snapshot);
         let new_snapshot = match compile_runtime_snapshot(new_config, prev_ref) {
@@ -115,6 +135,10 @@ impl RuntimeState {
         eggress_protocol_http::H2_POOL_REGISTRY.clear();
         eggress_server::clear_h2_pool_registries();
 
+        *self
+            .process_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = new_config.process.clone();
         self.runtime_metrics.set_config_generation(generation);
         self.runtime_metrics.record_reload(true);
 

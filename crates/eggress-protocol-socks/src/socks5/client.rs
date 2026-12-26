@@ -20,10 +20,13 @@ pub async fn socks5_connect<RW: AsyncRead + AsyncWrite + Unpin>(
     target: &SocksAddr,
     auth: Option<(&str, &str)>,
 ) -> Result<RW, Socks5Error> {
-    let mut methods = vec![AUTH_NONE];
-    if auth.is_some() {
-        methods.push(AUTH_USERNAME_PASSWORD);
-    }
+    // Offer only the method the caller can actually complete so a configured
+    // upstream cannot downgrade an authenticated connection to no-auth.
+    let methods = if auth.is_some() {
+        vec![AUTH_USERNAME_PASSWORD]
+    } else {
+        vec![AUTH_NONE]
+    };
 
     // Send: version=5, nmethods, methods
     stream.write_all(&[0x05, methods.len() as u8]).await?;
@@ -39,7 +42,11 @@ pub async fn socks5_connect<RW: AsyncRead + AsyncWrite + Unpin>(
     let selected_method = stream.read_u8().await?;
 
     match selected_method {
-        AUTH_NONE => {}
+        AUTH_NONE => {
+            if auth.is_some() {
+                return Err(Socks5Error::UnsupportedAuthMethod(selected_method));
+            }
+        }
         AUTH_USERNAME_PASSWORD => {
             if let Some((username, password)) = auth {
                 // Send username/password auth
@@ -374,6 +381,50 @@ mod tests {
             result,
             Err(Socks5Error::UnsupportedAddressType(0x05))
         ));
+    }
+
+    #[tokio::test]
+    async fn test_authenticated_connect_offers_only_userpass_and_rejects_noauth() {
+        let (client, mut server) = duplex(1024);
+        let target = SocksAddr::IPv4([127, 0, 0, 1], 80);
+        let server_task = tokio::spawn(async move {
+            let mut greeting = [0u8; 2];
+            server.read_exact(&mut greeting).await.unwrap();
+            assert_eq!(greeting, [0x05, 1]);
+            let mut method = [0u8; 1];
+            server.read_exact(&mut method).await.unwrap();
+            assert_eq!(method[0], AUTH_USERNAME_PASSWORD);
+            server.write_all(&[0x05, AUTH_NONE]).await.unwrap();
+        });
+        let err = socks5_connect(client, &target, Some(("user", "pass")))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Socks5Error::UnsupportedAuthMethod(AUTH_NONE)));
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_unauthenticated_connect_offers_only_noauth() {
+        let (client, mut server) = duplex(1024);
+        let target = SocksAddr::IPv4([127, 0, 0, 1], 80);
+        let server_task = tokio::spawn(async move {
+            let mut greeting = [0u8; 2];
+            server.read_exact(&mut greeting).await.unwrap();
+            assert_eq!(greeting, [0x05, 1]);
+            let mut method = [0u8; 1];
+            server.read_exact(&mut method).await.unwrap();
+            assert_eq!(method[0], AUTH_NONE);
+            server.write_all(&[0x05, AUTH_NONE]).await.unwrap();
+            let mut request = [0u8; 10];
+            server.read_exact(&mut request).await.unwrap();
+            assert_eq!(request[1], 0x01);
+            server
+                .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                .await
+                .unwrap();
+        });
+        let _ = socks5_connect(client, &target, None).await.unwrap();
+        server_task.await.unwrap();
     }
 
     #[tokio::test]

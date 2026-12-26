@@ -280,7 +280,25 @@ impl AdminServer {
         loop {
             tokio::select! {
                 result = self.listener.accept() => {
-                    let (stream, addr) = result.map_err(|e| AdminError::Accept(e.to_string()))?;
+                    let (stream, addr) = match result {
+                        Ok(accepted) => accepted,
+                        Err(error) => {
+                            tracing::warn!("admin accept error: {error}");
+                            let transient = matches!(
+                                error.kind(),
+                                std::io::ErrorKind::WouldBlock
+                                    | std::io::ErrorKind::Interrupted
+                                    | std::io::ErrorKind::ConnectionAborted
+                            );
+                            if !transient {
+                                tokio::select! {
+                                    _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                                    _ = self.cancel.cancelled() => break,
+                                }
+                            }
+                            continue;
+                        }
+                    };
                     let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
                         tracing::warn!("admin connection limit ({MAX_ADMIN_CONNECTIONS}) reached; rejecting connection");
                         drop(stream);

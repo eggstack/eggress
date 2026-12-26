@@ -21,7 +21,7 @@ use eggress_server::ConnectionConfig;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
-use crate::cli::{Cli, CliContext};
+use crate::cli::{Cli, CliContext, LogFormat};
 
 static CONNECTION_COUNTER: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_CONNECTIONS: AtomicU64 = AtomicU64::new(0);
@@ -39,8 +39,33 @@ pub async fn handle_native_startup(args: Cli, ctx: CliContext) -> i32 {
     }
 
     if let Some(ref config_path) = ctx.config {
-        crate::logging::init_logging(ctx.log_format);
-        match eggress_runtime::ServiceSupervisor::start(config_path) {
+        let (rt_config, warnings) =
+            match eggress_config::load_and_validate_with_warnings(config_path) {
+                Ok(loaded) => loaded,
+                Err(e) => {
+                    let error = eggress_runtime::RuntimeError::Config(e.to_string());
+                    eprintln!("runtime error: {error}");
+                    return eggress_cli::runtime_error_exit_code(&error);
+                }
+            };
+        let config_format = match rt_config.process.log_format.as_str() {
+            "json" => LogFormat::Json,
+            "compact" => LogFormat::Compact,
+            _ => LogFormat::Pretty,
+        };
+        let format = if ctx.log_format == LogFormat::Pretty {
+            config_format
+        } else {
+            ctx.log_format
+        };
+        crate::logging::init_logging_with_filter(format, &rt_config.process.log_level);
+        for warning in &warnings {
+            tracing::warn!("config security warning: {warning}");
+        }
+        match eggress_runtime::ServiceSupervisor::start_from_config(
+            rt_config,
+            Some(config_path.clone()),
+        ) {
             Ok(mut supervisor) => {
                 if let Err(e) = supervisor.run() {
                     eprintln!("runtime error: {e}");
@@ -78,7 +103,7 @@ pub async fn handle_native_startup(args: Cli, ctx: CliContext) -> i32 {
 
     let mut listener_specs = Vec::new();
     for uri in &listener_uris {
-        match parse_listener_uri(uri) {
+        match parse_listener_uri(uri).await {
             Ok(spec) => listener_specs.push((uri.clone(), spec)),
             Err(e) => {
                 eprintln!(
@@ -193,19 +218,29 @@ pub async fn handle_native_startup(args: Cli, ctx: CliContext) -> i32 {
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let notified = ACTIVE_CONNECTIONS_DRAIN.notified();
         let active = ACTIVE_CONNECTIONS.load(Ordering::Relaxed);
         if active == 0 {
             tracing::info!("all connections drained");
             break;
         }
-        if tokio::time::Instant::now() >= deadline {
-            tracing::warn!(active, "drain timeout reached, forcing shutdown");
+        let notified = ACTIVE_CONNECTIONS_DRAIN.notified();
+        // Re-check after creating the waiter to avoid missing a completion
+        // that lands between the load and the select below.
+        let active = ACTIVE_CONNECTIONS.load(Ordering::Relaxed);
+        if active == 0 {
+            tracing::info!("all connections drained");
             break;
         }
-        // Wake immediately when a connection completes so the drain doesn't
-        // have to wait out a full tick to notice progress.
-        notified.await;
+        tokio::select! {
+            _ = notified => {}
+            _ = tokio::time::sleep_until(deadline) => {
+                let active = ACTIVE_CONNECTIONS.load(Ordering::Relaxed);
+                if active > 0 {
+                    tracing::warn!(active, "drain timeout reached, forcing shutdown");
+                }
+                break;
+            }
+        }
     }
 
     for h in shutdown_handles.drain(..) {
@@ -248,6 +283,11 @@ fn build_router_from_cli(args: &Cli) -> Result<Router, Box<dyn std::error::Error
     }
 
     if let Some(ref rules_file_path) = args.rules_file {
+        // A rules file selects which targets use the CLI upstream; unmatched
+        // traffic falls back to direct. Without a rules file, -r routes all
+        // traffic to the upstream as before.
+        let rule_action = default_action.clone();
+        default_action = RouteActionSpec::Direct;
         let content = std::fs::read_to_string(rules_file_path)
             .map_err(|e| format!("failed to read rules file '{rules_file_path}': {e}"))?;
         let compat_rules = eggress_routing::CompatRegexRule::parse_file(&content)
@@ -255,8 +295,8 @@ fn build_router_from_cli(args: &Cli) -> Result<Router, Box<dyn std::error::Error
         for (idx, compat) in compat_rules.into_iter().enumerate() {
             rules.push(eggress_routing::CompiledRule {
                 id: eggress_routing::RuleId(Arc::from(format!("rules-file-{}", idx + 1).as_str())),
-                matcher: eggress_routing::MatchExpr::HostRegex(compat.pattern),
-                action: default_action.clone(),
+                matcher: eggress_routing::MatchExpr::HostPortRegex(compat.pattern),
+                action: rule_action.clone(),
             });
         }
     }
@@ -270,11 +310,28 @@ struct ListenerSpec {
     auth: eggress_server::accept::InboundAuthentication,
 }
 
-fn parse_listener_uri(uri: &str) -> Result<ListenerSpec, Box<dyn std::error::Error + Send + Sync>> {
+async fn parse_listener_uri(
+    uri: &str,
+) -> Result<ListenerSpec, Box<dyn std::error::Error + Send + Sync>> {
     let spec = eggress_uri::parse_proxy_chain(uri)?;
     let first_hop = &spec.hops[0];
-    let bind_addr: SocketAddr =
-        format!("{}:{}", first_hop.endpoint.host, first_hop.endpoint.port).parse()?;
+    let bind_port = first_hop.endpoint.port;
+    let bind_addr: SocketAddr = match first_hop.endpoint.host.parse::<std::net::IpAddr>() {
+        Ok(ip) => SocketAddr::new(ip, bind_port),
+        Err(_) => {
+            let mut resolved =
+                tokio::net::lookup_host((first_hop.endpoint.host.as_str(), bind_port)).await?;
+            resolved.next().ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::AddrNotAvailable,
+                    format!(
+                        "could not resolve listener host '{}'",
+                        first_hop.endpoint.host
+                    ),
+                )
+            })?
+        }
+    };
 
     // Central typed conversion: exhaustive over `ProtocolSpec`, with
     // upstream-only transports failing explicitly (see

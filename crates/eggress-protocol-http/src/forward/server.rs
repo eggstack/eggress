@@ -200,7 +200,14 @@ async fn read_bounded_line<R: AsyncRead + Unpin>(
             }
             return Err(HttpError::MalformedRequest("incomplete line".into()));
         }
-        line.push(temp[0]);
+        let b = temp[0];
+        if b == b'\n' && line.last().copied() != Some(b'\r') {
+            return Err(HttpError::MalformedRequest("bare LF in line".into()));
+        }
+        if line.last().copied() == Some(b'\r') && b != b'\n' {
+            return Err(HttpError::MalformedRequest("bare CR in line".into()));
+        }
+        line.push(b);
         if line.len() >= 2 && &line[line.len() - 2..] == b"\r\n" {
             break;
         }
@@ -225,7 +232,14 @@ async fn read_bounded_line_into<R: AsyncRead + Unpin>(
             }
             return Err(HttpError::MalformedResponse("incomplete line".into()));
         }
-        line.push(temp[0]);
+        let b = temp[0];
+        if b == b'\n' && line.last().copied() != Some(b'\r') {
+            return Err(HttpError::MalformedResponse("bare LF in line".into()));
+        }
+        if line.last().copied() == Some(b'\r') && b != b'\n' {
+            return Err(HttpError::MalformedResponse("bare CR in line".into()));
+        }
+        line.push(b);
         if line.len() >= 2 && &line[line.len() - 2..] == b"\r\n" {
             break;
         }
@@ -261,6 +275,145 @@ pub enum RequestBodyKind {
     Chunked,
 }
 
+pub(crate) fn is_http_token_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
+        )
+}
+
+pub(crate) fn is_header_value_byte(b: u8) -> bool {
+    b == b'\t' || (0x20..=0x7e).contains(&b) || b >= 0x80
+}
+
+/// Split Transfer-Encoding values into comma-separated coding names while
+/// respecting quoted parameters, keeping only the coding token before any
+/// `;` parameters.
+fn parse_transfer_coding_names(value: &str) -> Result<Vec<String>, String> {
+    fn push_segment(segment: &str, names: &mut Vec<String>) -> Result<(), String> {
+        let seg = segment.trim_matches(|c| c == ' ' || c == '\t');
+        if seg.is_empty() {
+            return Ok(());
+        }
+        let name = seg
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c| c == ' ' || c == '\t');
+        if name.is_empty() || !name.bytes().all(is_http_token_byte) {
+            return Err(format!("invalid transfer coding: {seg}"));
+        }
+        names.push(name.to_ascii_lowercase());
+        Ok(())
+    }
+
+    let mut names = Vec::new();
+    let mut segment = String::new();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for ch in value.chars() {
+        if in_quotes {
+            segment.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_quotes = false;
+            }
+        } else if ch == '"' {
+            in_quotes = true;
+            segment.push(ch);
+        } else if ch == ',' {
+            push_segment(&segment, &mut names)?;
+            segment.clear();
+        } else {
+            segment.push(ch);
+        }
+    }
+    if in_quotes {
+        return Err("unterminated quoted string in transfer encoding".into());
+    }
+    push_segment(&segment, &mut names)?;
+    Ok(names)
+}
+
+fn validate_request_transfer_codings(codings: &[String]) -> Result<(), HttpError> {
+    if codings.is_empty() {
+        return Err(HttpError::MalformedRequest(
+            "empty transfer encoding".into(),
+        ));
+    }
+    let chunked_count = codings.iter().filter(|c| c.as_str() == "chunked").count();
+    if chunked_count > 1 {
+        return Err(HttpError::MalformedRequest(
+            "duplicate chunked transfer encoding".into(),
+        ));
+    }
+    if let Some(chunked_pos) = codings.iter().position(|c| c.as_str() == "chunked") {
+        if chunked_pos + 1 != codings.len() {
+            return Err(HttpError::ChunkedNotFinal);
+        }
+        if let Some(other) = codings.iter().find(|c| c.as_str() != "chunked") {
+            return Err(HttpError::UnsupportedTransferEncoding(other.clone()));
+        }
+        return Ok(());
+    }
+    Err(HttpError::UnsupportedTransferEncoding(codings[0].clone()))
+}
+
+fn validate_response_transfer_codings(codings: &[String]) -> Result<(), HttpError> {
+    if codings.is_empty() {
+        return Err(HttpError::MalformedResponse(
+            "empty transfer encoding".into(),
+        ));
+    }
+    let chunked_count = codings.iter().filter(|c| c.as_str() == "chunked").count();
+    if chunked_count > 1 {
+        return Err(HttpError::MalformedResponse(
+            "duplicate chunked transfer encoding".into(),
+        ));
+    }
+    if let Some(chunked_pos) = codings.iter().position(|c| c.as_str() == "chunked") {
+        if chunked_pos + 1 != codings.len() {
+            return Err(HttpError::MalformedResponse(
+                "chunked transfer encoding must be final".into(),
+            ));
+        }
+        if let Some(other) = codings.iter().find(|c| c.as_str() != "chunked") {
+            return Err(HttpError::MalformedResponse(format!(
+                "unsupported transfer encoding: {other}"
+            )));
+        }
+        return Ok(());
+    }
+    Err(HttpError::MalformedResponse(format!(
+        "unsupported transfer encoding: {}",
+        codings[0]
+    )))
+}
+
+fn is_chunked_transfer_encoding(value: &str) -> bool {
+    matches!(
+        parse_transfer_coding_names(value),
+        Ok(codings) if codings.len() == 1 && codings[0] == "chunked"
+    )
+}
+
 /// Determine the request body framing from parsed headers.
 ///
 /// Validates:
@@ -271,62 +424,39 @@ pub fn determine_request_body_kind(
     headers: &[(String, String)],
 ) -> Result<RequestBodyKind, HttpError> {
     let mut content_lengths: Vec<u64> = Vec::new();
-    let mut transfer_encodings: Vec<String> = Vec::new();
+    let mut transfer_codings: Vec<String> = Vec::new();
 
     for (name, value) in headers {
         if name.eq_ignore_ascii_case("Content-Length") {
-            // Parse each Content-Length value
             let len = value
                 .trim()
                 .parse::<u64>()
                 .map_err(|_| HttpError::InvalidContentLength)?;
             content_lengths.push(len);
         } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
-            // Split comma-separated transfer codings
-            for coding in value.split(',') {
-                let coding = coding.trim().to_string();
-                if !coding.is_empty() {
-                    transfer_encodings.push(coding);
-                }
+            let codings =
+                parse_transfer_coding_names(value).map_err(HttpError::MalformedRequest)?;
+            if codings.is_empty() {
+                return Err(HttpError::MalformedRequest(
+                    "empty transfer encoding".into(),
+                ));
             }
+            transfer_codings.extend(codings);
         }
     }
 
-    // Validate Content-Length
     if !content_lengths.is_empty() {
-        // All values must be identical
         let first = content_lengths[0];
         if content_lengths.iter().any(|&cl| cl != first) {
             return Err(HttpError::ConflictingContentLength);
         }
     }
 
-    // Validate Transfer-Encoding
-    if !transfer_encodings.is_empty() {
-        // TE + CL is rejected
+    if !transfer_codings.is_empty() {
         if !content_lengths.is_empty() {
             return Err(HttpError::TransferEncodingWithContentLength);
         }
-
-        // Check if chunked is present but not the final coding
-        let has_chunked = transfer_encodings
-            .iter()
-            .any(|c| c.eq_ignore_ascii_case("chunked"));
-        if has_chunked {
-            if let Some(last) = transfer_encodings.last() {
-                if !last.eq_ignore_ascii_case("chunked") {
-                    return Err(HttpError::ChunkedNotFinal);
-                }
-            }
-        }
-
-        // Only "chunked" is supported
-        for coding in &transfer_encodings {
-            if !coding.eq_ignore_ascii_case("chunked") {
-                return Err(HttpError::UnsupportedTransferEncoding(coding.clone()));
-            }
-        }
-
+        validate_request_transfer_codings(&transfer_codings)?;
         return Ok(RequestBodyKind::Chunked);
     }
 
@@ -358,7 +488,7 @@ const MAX_TRAILER_BYTES: usize = 64 * 1024;
 fn is_hop_by_hop_header(name: &str, value: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     match lower.as_str() {
-        "transfer-encoding" => !value.eq_ignore_ascii_case("chunked"),
+        "transfer-encoding" => !is_chunked_transfer_encoding(value),
         _ => matches!(
             lower.as_str(),
             "connection"
@@ -397,6 +527,11 @@ pub fn filter_hop_by_hop(headers: &[(String, String)]) -> Vec<(String, String)> 
         .iter()
         .filter(|(name, value)| {
             let lower = name.to_ascii_lowercase();
+            // `Transfer-Encoding: chunked` is framing we re-emit unchanged; it
+            // must survive even if a peer nominates it via `Connection`.
+            if lower == "transfer-encoding" {
+                return is_chunked_transfer_encoding(value);
+            }
             !is_hop_by_hop_header(&lower, value) && !nominated.contains(&lower)
         })
         .cloned()
@@ -485,7 +620,18 @@ async fn read_response_head<R: AsyncRead + Unpin>(
             ));
         }
 
-        head_buf.push(temp[0]);
+        let b = temp[0];
+        if b == b'\n' && head_buf.last().copied() != Some(b'\r') {
+            return Err(HttpError::MalformedResponse(
+                "bare LF in response head".into(),
+            ));
+        }
+        if head_buf.last().copied() == Some(b'\r') && b != b'\n' {
+            return Err(HttpError::MalformedResponse(
+                "bare CR in response head".into(),
+            ));
+        }
+        head_buf.push(b);
 
         if head_buf.len() >= 2 {
             let len = head_buf.len();
@@ -515,23 +661,25 @@ async fn read_response_head<R: AsyncRead + Unpin>(
         .next()
         .ok_or_else(|| HttpError::MalformedResponse("empty response".into()))?;
 
-    let parts: Vec<&str> = status_line.split_whitespace().collect();
-    if parts.len() < 2 {
+    let mut status_parts = status_line.splitn(3, ' ');
+    let version = status_parts.next().unwrap_or("").to_string();
+    if !version.starts_with("HTTP/") {
         return Err(HttpError::MalformedResponse(format!(
             "invalid status line: {status_line}"
         )));
     }
-
-    let version = parts[0].to_string();
-    let status: u16 = parts[1]
+    let status_str = status_parts.next().ok_or_else(|| {
+        HttpError::MalformedResponse(format!("invalid status line: {status_line}"))
+    })?;
+    let status: u16 = status_str
         .parse()
         .map_err(|e| HttpError::MalformedResponse(format!("invalid status code: {e}")))?;
-    let reason = parts.get(2).unwrap_or(&"").to_string();
+    let reason = status_parts.next().unwrap_or("").to_string();
 
     // Parse response headers
     let mut headers = Vec::new();
     let mut content_length = None;
-    let mut is_chunked = false;
+    let mut transfer_codings: Vec<String> = Vec::new();
     let mut connection_close = false;
 
     let mut header_count = 0;
@@ -543,37 +691,48 @@ async fn read_response_head<R: AsyncRead + Unpin>(
         if header_count > MAX_HEADER_LINES {
             return Err(HttpError::TooManyHeaders);
         }
-        if let Some((name, value)) = parse_header_line(line) {
-            if name.eq_ignore_ascii_case("Content-Length") {
-                let parsed = value
-                    .parse::<u64>()
-                    .map_err(|_| HttpError::InvalidContentLength)?;
-                if content_length.is_some_and(|previous| previous != parsed) {
-                    return Err(HttpError::ConflictingContentLength);
-                }
-                content_length = Some(parsed);
-            } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
-                for coding in value.split(',') {
-                    let coding_name = coding.trim().split(';').next().unwrap_or("").trim();
-                    if coding_name.eq_ignore_ascii_case("chunked") {
-                        is_chunked = true;
-                    }
-                }
-            } else if name.eq_ignore_ascii_case("Connection") {
-                // Check for "close" token (case-insensitive)
-                connection_close = value
-                    .split(',')
-                    .any(|t| t.trim().eq_ignore_ascii_case("close"));
+        let (name, value) = parse_header_line(line).ok_or_else(|| {
+            HttpError::MalformedResponse(format!("malformed response header line: {line}"))
+        })?;
+        if name.eq_ignore_ascii_case("Content-Length") {
+            let parsed = value
+                .parse::<u64>()
+                .map_err(|_| HttpError::InvalidContentLength)?;
+            if content_length.is_some_and(|previous| previous != parsed) {
+                return Err(HttpError::ConflictingContentLength);
             }
-            headers.push((name, value));
+            content_length = Some(parsed);
+        } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
+            let codings =
+                parse_transfer_coding_names(&value).map_err(HttpError::MalformedResponse)?;
+            if codings.is_empty() {
+                return Err(HttpError::MalformedResponse(
+                    "empty transfer encoding".into(),
+                ));
+            }
+            transfer_codings.extend(codings);
+        } else if name.eq_ignore_ascii_case("Connection") {
+            // Check for "close" token (case-insensitive)
+            connection_close = value
+                .split(',')
+                .any(|t| t.trim().eq_ignore_ascii_case("close"));
         }
+        headers.push((name, value));
     }
 
-    // Per RFC 7230 §3.3.3, when both Content-Length and Transfer-Encoding
-    // are present, Transfer-Encoding takes precedence. A proxy MUST ignore
-    // Content-Length if Transfer-Encoding is present.
-    if is_chunked {
+    let mut is_chunked = false;
+    if !transfer_codings.is_empty() {
+        validate_response_transfer_codings(&transfer_codings)?;
+        is_chunked = true;
+        // Per RFC 7230 §3.3.3, when both Content-Length and Transfer-Encoding
+        // are present, Transfer-Encoding takes precedence; the forwarded head
+        // must drop Content-Length and carry exactly one chunked coding.
         content_length = None;
+        headers.retain(|(name, _)| {
+            !name.eq_ignore_ascii_case("Content-Length")
+                && !name.eq_ignore_ascii_case("Transfer-Encoding")
+        });
+        headers.push(("Transfer-Encoding".to_string(), "chunked".to_string()));
     }
 
     Ok(ForwardResponse {
@@ -643,6 +802,24 @@ pub async fn forward_response(
     upstream: &mut BoxStream,
     client: &mut BoxStream,
 ) -> Result<ForwardResult, HttpError> {
+    forward_response_inner(upstream, client, None).await
+}
+
+/// Forward the upstream response while honoring the request method for
+/// responses that must not carry a body (notably HEAD per RFC 9110 §9.3.2).
+pub async fn forward_response_for_method(
+    upstream: &mut BoxStream,
+    client: &mut BoxStream,
+    method: &str,
+) -> Result<ForwardResult, HttpError> {
+    forward_response_inner(upstream, client, Some(method)).await
+}
+
+async fn forward_response_inner(
+    upstream: &mut BoxStream,
+    client: &mut BoxStream,
+    method: Option<&str>,
+) -> Result<ForwardResult, HttpError> {
     // Buffer upstream reads so single-byte header scans do not issue a
     // syscall per header byte. The BufReader preserves any
     // bytes read ahead of the body for the subsequent relay loops.
@@ -670,104 +847,117 @@ pub async fn forward_response(
     client.write_all(head.as_bytes()).await?;
     bytes_forwarded += head.len() as u64;
 
+    let no_body = method.is_some_and(|m| m.eq_ignore_ascii_case("HEAD"))
+        || (100..200).contains(&response.status)
+        || response.status == 204
+        || response.status == 304;
+
     // Relay body based on framing
     let mut eof_framing = false;
-    match (response.content_length, response.is_chunked) {
-        (Some(len), _) => {
-            let mut remaining = len;
-            let mut buf = [0u8; 8192];
-            while remaining > 0 {
-                let to_read = (remaining as usize).min(buf.len());
-                let n = upstream_buf.read(&mut buf[..to_read]).await?;
-                if n == 0 {
-                    return Err(HttpError::MalformedResponse(
-                        "unexpected EOF in response body".into(),
-                    ));
-                }
-                client.write_all(&buf[..n]).await?;
-                bytes_forwarded += n as u64;
-                remaining -= n as u64;
-            }
-        }
-        (None, true) => {
-            let mut size_line_buf = Vec::new();
-            loop {
-                size_line_buf.clear();
-                read_bounded_line_into(&mut upstream_buf, &mut size_line_buf, 1024).await?;
-
-                let size_str = String::from_utf8_lossy(&size_line_buf);
-                let size_str = size_str.trim_end_matches("\r\n");
-                let size_str = size_str.split(';').next().unwrap_or("").trim();
-                let chunk_size = u64::from_str_radix(size_str, 16).map_err(|e| {
-                    HttpError::MalformedResponse(format!("invalid chunk size: {e}"))
-                })?;
-                if chunk_size > MAX_RESPONSE_CHUNK_SIZE {
-                    return Err(HttpError::MalformedResponse(
-                        "response chunk too large".into(),
-                    ));
-                }
-
-                client.write_all(&size_line_buf).await?;
-                bytes_forwarded += size_line_buf.len() as u64;
-
-                if chunk_size == 0 {
-                    let mut trailer_total = 0usize;
-                    loop {
-                        let mut trailer = Vec::new();
-                        read_bounded_line_into(&mut upstream_buf, &mut trailer, 8192).await?;
-                        trailer_total += trailer.len();
-                        if trailer_total > MAX_TRAILER_BYTES {
-                            return Err(HttpError::MalformedResponse(
-                                "response trailers exceed maximum total size".into(),
-                            ));
-                        }
-                        client.write_all(&trailer).await?;
-                        bytes_forwarded += trailer.len() as u64;
-                        if trailer == b"\r\n" {
-                            break;
-                        }
-                        if !trailer.ends_with(b"\r\n") {
-                            break;
-                        }
-                    }
-                    break;
-                }
-
-                let mut remaining =
-                    usize::try_from(chunk_size.checked_add(2).ok_or_else(|| {
-                        HttpError::MalformedResponse("response chunk size overflow".into())
-                    })?)
-                    .map_err(|_| HttpError::MalformedResponse("response chunk too large".into()))?;
+    if !no_body {
+        match (response.content_length, response.is_chunked) {
+            (Some(len), _) => {
+                let mut remaining = len;
                 let mut buf = [0u8; 8192];
                 while remaining > 0 {
-                    let to_read = remaining.min(buf.len());
+                    let to_read = (remaining as usize).min(buf.len());
                     let n = upstream_buf.read(&mut buf[..to_read]).await?;
                     if n == 0 {
-                        return Ok(ForwardResult {
-                            report: ForwardResponseReport { bytes_forwarded },
-                            status: response.status,
-                            upstream_alive: false,
-                            client_should_close: true,
-                        });
+                        return Err(HttpError::MalformedResponse(
+                            "unexpected EOF in response body".into(),
+                        ));
                     }
                     client.write_all(&buf[..n]).await?;
                     bytes_forwarded += n as u64;
-                    remaining -= n;
+                    remaining -= n as u64;
                 }
             }
-        }
-        (None, false) => {
-            // No Content-Length and no Transfer-Encoding: the response body
-            // ends at connection close, so the upstream is fully drained.
-            eof_framing = true;
-            let mut buf = [0u8; 8192];
-            loop {
-                let n = upstream_buf.read(&mut buf).await?;
-                if n == 0 {
-                    break;
+            (None, true) => {
+                let mut size_line_buf = Vec::new();
+                loop {
+                    size_line_buf.clear();
+                    read_bounded_line_into(&mut upstream_buf, &mut size_line_buf, 1024).await?;
+
+                    let size_str = String::from_utf8_lossy(&size_line_buf);
+                    let size_str = size_str.trim_end_matches("\r\n");
+                    let size_str = size_str.split(';').next().unwrap_or("").trim();
+                    let chunk_size = u64::from_str_radix(size_str, 16).map_err(|e| {
+                        HttpError::MalformedResponse(format!("invalid chunk size: {e}"))
+                    })?;
+                    if chunk_size > MAX_RESPONSE_CHUNK_SIZE {
+                        return Err(HttpError::MalformedResponse(
+                            "response chunk too large".into(),
+                        ));
+                    }
+
+                    client.write_all(&size_line_buf).await?;
+                    bytes_forwarded += size_line_buf.len() as u64;
+
+                    if chunk_size == 0 {
+                        let mut trailer_total = 0usize;
+                        loop {
+                            let mut trailer = Vec::new();
+                            read_bounded_line_into(&mut upstream_buf, &mut trailer, 8192).await?;
+                            trailer_total += trailer.len();
+                            if trailer_total > MAX_TRAILER_BYTES {
+                                return Err(HttpError::MalformedResponse(
+                                    "response trailers exceed maximum total size".into(),
+                                ));
+                            }
+                            client.write_all(&trailer).await?;
+                            bytes_forwarded += trailer.len() as u64;
+                            if trailer == b"\r\n" {
+                                break;
+                            }
+                        }
+                        break;
+                    }
+
+                    let mut remaining = chunk_size;
+                    let mut buf = [0u8; 8192];
+                    while remaining > 0 {
+                        let to_read = remaining.min(buf.len() as u64) as usize;
+                        let n = upstream_buf.read(&mut buf[..to_read]).await?;
+                        if n == 0 {
+                            return Err(HttpError::MalformedResponse(
+                                "unexpected EOF in response chunk".into(),
+                            ));
+                        }
+                        client.write_all(&buf[..n]).await?;
+                        bytes_forwarded += n as u64;
+                        remaining -= n as u64;
+                    }
+                    let mut crlf = [0u8; 2];
+                    if let Err(e) = upstream_buf.read_exact(&mut crlf).await {
+                        if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                            return Err(HttpError::MalformedResponse(
+                                "unexpected EOF in response chunk".into(),
+                            ));
+                        }
+                        return Err(HttpError::from(e));
+                    }
+                    if crlf != *b"\r\n" {
+                        return Err(HttpError::MalformedResponse(
+                            "missing CRLF after response chunk data".into(),
+                        ));
+                    }
+                    client.write_all(&crlf).await?;
+                    bytes_forwarded += 2;
                 }
-                client.write_all(&buf[..n]).await?;
-                bytes_forwarded += n as u64;
+            }
+            (None, false) => {
+                // No Content-Length and no Transfer-Encoding: the response body
+                // ends at connection close, so the upstream is fully drained.
+                eof_framing = true;
+                let mut buf = [0u8; 8192];
+                loop {
+                    let n = upstream_buf.read(&mut buf).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    client.write_all(&buf[..n]).await?;
+                    bytes_forwarded += n as u64;
+                }
             }
         }
     }
@@ -896,14 +1086,13 @@ async fn read_forward_request(stream: &mut BoxStream) -> Result<ForwardRequest, 
         if line.is_empty() {
             break;
         }
-        if let Some((name, value)) = parse_header_line(line) {
-            // Skip Proxy-Authorization header (don't forward it)
-            if name.eq_ignore_ascii_case("Proxy-Authorization") {
-                continue;
-            }
-
-            headers.push((name, value));
+        let (name, value) = parse_header_line(line)
+            .ok_or_else(|| HttpError::MalformedRequest(format!("malformed header line: {line}")))?;
+        // Skip Proxy-Authorization header (don't forward it)
+        if name.eq_ignore_ascii_case("Proxy-Authorization") {
+            continue;
         }
+        headers.push((name, value));
     }
 
     // Determine body framing from headers
@@ -949,18 +1138,28 @@ fn parse_absolute_uri(uri: &str) -> Result<(TargetAddr, String), HttpError> {
         )));
     };
 
-    let path_start = rest.find('/').unwrap_or(rest.len());
-    let authority = &rest[..path_start];
-    let path = if path_start < rest.len() {
-        &rest[path_start..]
+    // The authority ends at the first path, query, or fragment delimiter.
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let raw_authority = &rest[..authority_end];
+    // Strip userinfo (last `@` per RFC 3986 authority syntax).
+    let authority = raw_authority
+        .rsplit_once('@')
+        .map_or(raw_authority, |(_, host)| host);
+    if authority.is_empty() {
+        return Err(HttpError::TargetParseError("empty host".into()));
+    }
+    let path = if authority_end == rest.len() {
+        "/".to_string()
+    } else if rest[authority_end..].starts_with('/') {
+        rest[authority_end..].to_string()
     } else {
-        "/"
+        format!("/{}", &rest[authority_end..])
     };
 
     // Parse authority with default port
     let target = parse_authority_with_default(authority, default_port)?;
 
-    Ok((target, path.to_string()))
+    Ok((target, path))
 }
 
 /// Parse an authority (host:port) into a TargetAddr with a default port.
@@ -1040,23 +1239,17 @@ fn parse_authority_with_default(
 /// per RFC 7230 §3.2.4.
 fn parse_header_line(line: &str) -> Option<(String, String)> {
     let colon_pos = line.find(':')?;
-    let name = line[..colon_pos].trim().to_string();
-    let value = line[colon_pos + 1..].trim().to_string();
+    let name = &line[..colon_pos];
+    let value = line[colon_pos + 1..].trim_matches(|c| c == ' ' || c == '\t');
 
-    if name.is_empty() {
+    if name.is_empty() || !name.bytes().all(is_http_token_byte) {
         return None;
     }
-    if name.bytes().any(|b| b == b'\0' || b == b'\r' || b == b'\n') {
-        return None;
-    }
-    if value
-        .bytes()
-        .any(|b| b == b'\0' || b == b'\r' || b == b'\n')
-    {
+    if !value.bytes().all(is_header_value_byte) {
         return None;
     }
 
-    Some((name, value))
+    Some((name.to_string(), value.to_string()))
 }
 
 #[cfg(test)]
@@ -2015,5 +2208,211 @@ mod tests {
             forward_response(&mut upstream, &mut client).await,
             Err(HttpError::TooManyInformationalResponses)
         ));
+    }
+
+    #[test]
+    fn test_determine_body_duplicate_chunked_rejected() {
+        let headers = vec![("Transfer-Encoding".into(), "chunked, chunked".into())];
+        assert!(matches!(
+            determine_request_body_kind(&headers),
+            Err(HttpError::MalformedRequest(message)) if message.contains("duplicate")
+        ));
+    }
+
+    #[test]
+    fn test_determine_body_chunked_with_parameters_and_quoted_comma() {
+        let headers = vec![(
+            "Transfer-Encoding".into(),
+            "gzip; q=\"a,b\", chunked".into(),
+        )];
+        assert!(matches!(
+            determine_request_body_kind(&headers),
+            Err(HttpError::UnsupportedTransferEncoding(coding)) if coding == "gzip"
+        ));
+        let headers = vec![("Transfer-Encoding".into(), "Chunked".into())];
+        assert_eq!(
+            determine_request_body_kind(&headers).unwrap(),
+            RequestBodyKind::Chunked
+        );
+    }
+
+    #[test]
+    fn test_filter_hop_by_hop_preserves_chunked_even_if_nominated() {
+        let headers = vec![
+            ("Connection".into(), "Transfer-Encoding".into()),
+            ("Transfer-Encoding".into(), "chunked".into()),
+            ("Content-Type".into(), "text/plain".into()),
+        ];
+        let filtered = filter_hop_by_hop(&headers);
+        let names: Vec<_> = filtered.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(names.contains(&"Transfer-Encoding"));
+        assert!(names.contains(&"Content-Type"));
+        assert!(!names.contains(&"Connection"));
+    }
+
+    #[test]
+    fn test_parse_absolute_uri_query_fragment_and_userinfo() {
+        let (target, path) =
+            parse_absolute_uri("http://user:secret@example.com:8080/path?x=1#frag").unwrap();
+        assert_eq!(target.host, TargetHost::Domain("example.com".into()));
+        assert_eq!(target.port, 8080);
+        assert_eq!(path, "/path?x=1#frag");
+
+        let (target, path) = parse_absolute_uri("http://example.com?x=1").unwrap();
+        assert_eq!(target.port, 80);
+        assert_eq!(path, "/?x=1");
+
+        let (_target, path) = parse_absolute_uri("http://example.com#frag").unwrap();
+        assert_eq!(path, "/#frag");
+        assert!(parse_absolute_uri("http://@/path").is_err());
+    }
+
+    #[test]
+    fn test_parse_header_line_rejects_invalid_token_and_controls() {
+        assert!(parse_header_line("Bad Name: x").is_none());
+        assert!(parse_header_line("X-Test: a\x00b").is_none());
+        assert!(parse_header_line("X-Test: a\x7fb").is_none());
+        assert!(parse_header_line("X-Test: a\tb").is_some());
+    }
+
+    #[tokio::test]
+    async fn test_read_response_head_rejects_unsupported_or_duplicate_te_and_strips_cl() {
+        let mut stream = &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"[..];
+        assert!(matches!(
+            read_response_head(&mut stream).await,
+            Err(HttpError::MalformedResponse(_))
+        ));
+        let mut stream = &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, chunked\r\n\r\n"[..];
+        assert!(matches!(
+            read_response_head(&mut stream).await,
+            Err(HttpError::MalformedResponse(_))
+        ));
+        let mut stream =
+            &b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"[..];
+        let response = read_response_head(&mut stream).await.unwrap();
+        assert!(response.is_chunked);
+        assert_eq!(response.content_length, None);
+        assert!(!response
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("Content-Length")));
+        assert_eq!(
+            response
+                .headers
+                .iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case("Transfer-Encoding"))
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn test_read_response_head_preserves_reason_spacing_and_rejects_malformed_header() {
+        let mut stream = &b"HTTP/1.1 200 Hello  World\r\nX-Test: ok\r\n\r\n"[..];
+        let response = read_response_head(&mut stream).await.unwrap();
+        assert_eq!(response.reason, "Hello  World");
+
+        let mut stream = &b"HTTP/1.1 200 OK\r\nNotAHeader\r\n\r\n"[..];
+        assert!(matches!(
+            read_response_head(&mut stream).await,
+            Err(HttpError::MalformedResponse(message)) if message.contains("malformed response header")
+        ));
+
+        let mut stream = &b"XYZ 200 OK\r\n\r\n"[..];
+        assert!(matches!(
+            read_response_head(&mut stream).await,
+            Err(HttpError::MalformedResponse(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_read_response_head_rejects_bare_lf() {
+        let mut stream = &b"HTTP/1.1 200 OK\n\n"[..];
+        assert!(matches!(
+            read_response_head(&mut stream).await,
+            Err(HttpError::MalformedResponse(message)) if message.contains("bare LF")
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_forward_response_rejects_chunk_body_eof_and_bad_crlf() {
+        use tokio::io::AsyncWriteExt;
+
+        for response in [
+            &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab"[..],
+            &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX"[..],
+        ] {
+            let (upstream_read, mut upstream_write) = tokio::io::duplex(1024);
+            let bytes = response.to_vec();
+            tokio::spawn(async move {
+                upstream_write.write_all(&bytes).await.unwrap();
+            });
+            let (_client_read, client_write) = tokio::io::duplex(1024);
+            let mut upstream: BoxStream = Box::new(upstream_read);
+            let mut client: BoxStream = Box::new(client_write);
+            assert!(matches!(
+                forward_response(&mut upstream, &mut client).await,
+                Err(HttpError::MalformedResponse(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_forward_response_skips_head_204_and_304_bodies() {
+        use tokio::io::AsyncWriteExt;
+
+        for (method, response) in [
+            (
+                Some("HEAD"),
+                &b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n"[..],
+            ),
+            (
+                None,
+                &b"HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\n"[..],
+            ),
+            (
+                None,
+                &b"HTTP/1.1 304 Not Modified\r\nContent-Length: 5\r\n\r\n"[..],
+            ),
+        ] {
+            let (upstream_read, mut upstream_write) = tokio::io::duplex(1024);
+            let bytes = response.to_vec();
+            tokio::spawn(async move {
+                upstream_write.write_all(&bytes).await.unwrap();
+            });
+            let (_client_read, client_write) = tokio::io::duplex(1024);
+            let mut upstream: BoxStream = Box::new(upstream_read);
+            let mut client: BoxStream = Box::new(client_write);
+            let result = match method {
+                Some(method) => {
+                    forward_response_for_method(&mut upstream, &mut client, method).await
+                }
+                None => forward_response(&mut upstream, &mut client).await,
+            };
+            assert!(
+                result.is_ok(),
+                "response body must be skipped: {:?}",
+                result.err()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_read_forward_request_rejects_bare_lf_and_malformed_header() {
+        use tokio::io::AsyncWriteExt;
+
+        for raw in [
+            &b"GET http://example.com/ HTTP/1.1\nHost: example.com\n\n"[..],
+            &b"GET http://example.com/ HTTP/1.1\r\nBadHeader\r\n\r\n"[..],
+        ] {
+            let (mut client_read, client_write) = tokio::io::duplex(1024);
+            let bytes = raw.to_vec();
+            tokio::spawn(async move {
+                client_read.write_all(&bytes).await.unwrap();
+            });
+            let stream: BoxStream = Box::new(client_write);
+            let result = forward_request(stream).await;
+            assert!(matches!(result, Err(HttpError::MalformedRequest(_))));
+        }
     }
 }

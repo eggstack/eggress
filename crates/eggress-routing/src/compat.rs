@@ -60,7 +60,7 @@ impl CompatRegexRule {
 
 /// Writes `hostname:port` into `buf`, returning the filled slice or `None`
 /// when the buffer is too small.
-fn fmt_target<'a>(hostname: &str, port: u16, buf: &'a mut [u8]) -> Option<&'a str> {
+pub(crate) fn fmt_target<'a>(hostname: &str, port: u16, buf: &'a mut [u8]) -> Option<&'a str> {
     let bytes = hostname.as_bytes();
     if bytes.len() + 5 > buf.len() {
         return None;

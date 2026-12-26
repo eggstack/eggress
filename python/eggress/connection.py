@@ -39,7 +39,12 @@ except ImportError:
     _ConnectionCancelledError = EggressError  # type: ignore[no-redef]
     _UseAfterCloseError = EggressError  # type: ignore[no-redef]
     _UdpAssociationError = EggressError  # type: ignore[no-redef]
-    _PyConnection = None  # type: ignore[assignment]
+
+    def _PyConnection(*_args, **_kwargs):  # type: ignore[no-redef]
+        from eggress import _raise_native_extension_error
+
+        _raise_native_extension_error()
+
     _HAS_NATIVE_CONNECTION = False
 
 
@@ -98,13 +103,16 @@ class Connection:
     __slots__ = ("_inner", "_state", "_closed")
 
     def __init__(self, *uris: str, **kwargs: Any) -> None:
+        if kwargs:
+            unexpected = ", ".join(sorted(kwargs))
+            raise TypeError(f"unexpected keyword argument(s): {unexpected}")
         if not uris:
             raise ConnectionError("at least one URI argument is required")
 
         try:
             self._inner = _PyConnection(list(uris))
-        except UnsupportedFeatureError as e:
-            raise ConnectionError(str(e)) from e
+        except UnsupportedFeatureError:
+            raise
         except EggressError as e:
             raise ConnectionError(str(e)) from e
 

@@ -323,8 +323,21 @@ impl ChainExecutor {
         };
 
         for (i, hop) in chain.iter().enumerate() {
+            // QUIC/H3 opening already performs the application handshake. For
+            // raw QUIC, continue with the ordinary proxy application handler
+            // (e.g. quic+http) over the newly opened stream.
+            let application_protocols = application_protocols(&hop.protocols);
+            let handler = if application_protocols.is_empty() {
+                None
+            } else {
+                Some(find_handler(&self.handlers, &application_protocols)?)
+            };
+            // Trojan and the QUIC/H3 transports own their TLS handshake. The
+            // generic `+tls` wrapper must not wrap them a second time, and
+            // `?insecure` selects their own insecure verifier.
+            let owns_tls = transport_owns_tls(hop) || handler.is_some_and(handler_owns_tls);
             // Apply TLS wrapping if configured for this hop
-            if hop.tls {
+            if hop.tls && !owns_tls {
                 let wrapper =
                     self.tls_wrapper
                         .as_ref()
@@ -360,7 +373,7 @@ impl ChainExecutor {
                         protocol: "tls".to_string(),
                         source: e,
                     })?;
-            } else if hop.insecure {
+            } else if hop.insecure && !hop.tls && !owns_tls {
                 return Err(ChainError::InvalidChain {
                     reason: format!("hop {i}: insecure=true requires tls=true"),
                 });
@@ -375,14 +388,9 @@ impl ChainExecutor {
                 target.clone()
             };
 
-            // QUIC/H3 opening already performs the application handshake. For
-            // raw QUIC, continue with the ordinary proxy application handler
-            // (e.g. quic+http) over the newly opened stream.
-            let application_protocols = application_protocols(&hop.protocols);
-            if application_protocols.is_empty() {
+            let Some(handler) = handler else {
                 continue;
-            }
-            let handler = find_handler(&self.handlers, &application_protocols)?;
+            };
 
             current_stream = handler
                 .handshake(current_stream, &next_target, hop, i)
@@ -425,8 +433,27 @@ impl ChainExecutor {
                 });
             }
             if hop.insecure && !hop.tls {
+                let application = application_protocols(&hop.protocols);
+                let handler_owns = !application.is_empty()
+                    && find_handler(&self.handlers, &application)
+                        .map(handler_owns_tls)
+                        .unwrap_or(false);
+                if !transport_owns_tls(hop) && !handler_owns {
+                    return Err(ChainError::InvalidChain {
+                        reason: format!("hop {i}: insecure=true requires tls=true"),
+                    });
+                }
+            }
+            if i > 0
+                && hop
+                    .protocols
+                    .iter()
+                    .any(|protocol| matches!(protocol, ProtocolSpec::Quic | ProtocolSpec::Http3))
+            {
                 return Err(ChainError::InvalidChain {
-                    reason: format!("hop {i}: insecure=true requires tls=true"),
+                    reason: format!(
+                        "hop {i}: QUIC/H3 transport protocols are only supported at hop 0"
+                    ),
                 });
             }
         }
@@ -477,6 +504,18 @@ fn application_protocols(protocols: &[ProtocolSpec]) -> Vec<ProtocolSpec> {
         .copied()
         .filter(|protocol| !matches!(protocol, ProtocolSpec::Http3 | ProtocolSpec::Quic))
         .collect()
+}
+
+/// Transport protocols whose open step performs its own TLS handshake.
+fn transport_owns_tls(hop: &ProxyHopSpec) -> bool {
+    hop.protocols
+        .iter()
+        .any(|protocol| matches!(protocol, ProtocolSpec::Quic | ProtocolSpec::Http3))
+}
+
+/// Protocol handlers that perform their own TLS handshake (Trojan).
+fn handler_owns_tls(handler: &dyn HopHandler) -> bool {
+    matches!(handler.protocol(), ProtocolSpec::Trojan)
 }
 
 /// Format a list of protocols as a string.
@@ -1499,6 +1538,28 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_chain_rejects_non_first_quic_or_h3_hop() {
+        let executor = ChainExecutor::new(vec![]);
+        for protocol in [ProtocolSpec::Quic, ProtocolSpec::Http3] {
+            let chain = vec![
+                make_hop(ProtocolSpec::Http, "127.0.0.1", 8080),
+                make_hop(protocol, "127.0.0.1", 443),
+            ];
+            let error = executor.validate_chain(&chain).unwrap_err();
+            assert!(
+                error.to_string().contains("only supported at hop 0"),
+                "unexpected error: {error}"
+            );
+        }
+        // A QUIC/H3 transport at hop 0 remains valid.
+        let chain = vec![
+            make_hop(ProtocolSpec::Http3, "127.0.0.1", 443),
+            make_hop(ProtocolSpec::Socks5, "127.0.0.1", 1080),
+        ];
+        assert!(executor.validate_chain(&chain).is_ok());
+    }
+
+    #[test]
     fn test_validate_chain_empty_host() {
         let executor = ChainExecutor::new(vec![]);
         let chain = vec![make_hop(ProtocolSpec::Http, "", 8080)];
@@ -1772,5 +1833,110 @@ mod tests {
         }
 
         server_jh.abort();
+    }
+
+    #[tokio::test]
+    async fn test_trojan_tls_hop_skips_generic_tls_wrapper() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_jh = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
+
+        let (handler, _captured) = MockHandler::new(ProtocolSpec::Trojan);
+        let tls_called = Arc::new(AtomicBool::new(false));
+        let tls_called_clone = tls_called.clone();
+        let tls_wrapper: TlsWrapper = Box::new(move |stream, _server_name, _alpn, _insecure| {
+            let called = tls_called_clone.clone();
+            Box::pin(async move {
+                called.store(true, Ordering::Relaxed);
+                Ok(stream)
+            })
+        });
+        let executor = ChainExecutor::new(vec![Box::new(handler)]).with_tls_wrapper(tls_wrapper);
+
+        let mut hop = make_hop_with_creds(
+            ProtocolSpec::Trojan,
+            &addr.ip().to_string(),
+            addr.port(),
+            "",
+            "secret",
+        );
+        hop.tls = true;
+
+        let target = make_target("example.com", 80);
+        executor
+            .execute(&[hop], &target)
+            .await
+            .expect("Trojan-owned TLS hop must execute without outer TLS wrapping");
+        assert!(
+            !tls_called.load(Ordering::Relaxed),
+            "generic TLS wrapper must not run for Trojan-owned TLS"
+        );
+
+        server_jh.abort();
+    }
+
+    #[tokio::test]
+    async fn test_trojan_insecure_without_tls_flag_is_allowed() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_jh = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        });
+
+        let (handler, _captured) = MockHandler::new(ProtocolSpec::Trojan);
+        let executor = ChainExecutor::new(vec![Box::new(handler)]);
+        let mut hop = make_hop_with_creds(
+            ProtocolSpec::Trojan,
+            &addr.ip().to_string(),
+            addr.port(),
+            "",
+            "secret",
+        );
+        hop.insecure = true;
+
+        let target = make_target("example.com", 80);
+        executor
+            .execute(&[hop], &target)
+            .await
+            .expect("?insecure on a Trojan hop must reach the TLS-owning handler");
+
+        server_jh.abort();
+    }
+
+    #[tokio::test]
+    async fn test_insecure_without_tls_still_rejected_for_generic_protocol() {
+        let (handler, _captured) = MockHandler::new(ProtocolSpec::Http);
+        let executor = ChainExecutor::new(vec![Box::new(handler)]);
+        let mut hop = make_hop(ProtocolSpec::Http, "127.0.0.1", 8080);
+        hop.insecure = true;
+        let target = make_target("example.com", 80);
+        let Err(error) = executor.execute(&[hop], &target).await else {
+            panic!("non-TLS protocol with ?insecure must still be rejected");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("insecure=true requires tls=true"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn test_transport_owned_tls_allows_insecure_without_tls_flag() {
+        for protocol in [ProtocolSpec::Quic, ProtocolSpec::Http3] {
+            let (handler, _captured) = MockHandler::new(protocol);
+            let executor = ChainExecutor::new(vec![Box::new(handler)]);
+            let mut hop = make_hop(protocol, "127.0.0.1", 443);
+            hop.insecure = true;
+            executor
+                .validate_chain(&[hop])
+                .expect("QUIC/H3 transport owns TLS and accepts ?insecure without +tls");
+        }
     }
 }

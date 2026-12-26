@@ -196,6 +196,7 @@ pub(crate) fn init_supervisor(
         reverse_registry: Arc::new(eggress_admin::ReverseRegistry::new()),
         #[cfg(feature = "reverse")]
         reverse_metrics,
+        process_config: Mutex::new(rt_config.process.clone()),
     });
 
     // Bridge transparent proxy atomics to MetricsRegistry for /metrics

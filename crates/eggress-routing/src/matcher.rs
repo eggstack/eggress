@@ -87,6 +87,10 @@ pub enum MatchExpr {
     /// and preserves a trailing dot. Use an inline `(?i)` flag when a regex
     /// should match hostnames case-insensitively.
     HostRegex(regex::Regex),
+    /// Match `hostname:port` against a compatibility regex.
+    /// Used by pproxy-style rules files, whose patterns see the formatted
+    /// `host:port` target rather than a bare hostname.
+    HostPortRegex(regex::Regex),
     DestinationCidr(ipnet::IpNet),
     DestinationPort(PortMatcher),
     /// Match the decimal destination port against a compatibility regex.
@@ -203,6 +207,14 @@ impl MatchExpr {
                 // applied here to preserve regex author expectations.
                 let host_str = target_host_str(&request.target.host);
                 re.is_match(host_str.as_ref())
+            }
+            MatchExpr::HostPortRegex(re) => {
+                let host_str = target_host_str(&request.target.host);
+                let mut buf = [0u8; 320];
+                match crate::compat::fmt_target(&host_str, request.target.port, &mut buf) {
+                    Some(target) => re.is_match(target),
+                    None => re.is_match(&format!("{}:{}", host_str, request.target.port)),
+                }
             }
             MatchExpr::DestinationCidr(cidr) => {
                 if let TargetHost::Ip(ip) = &request.target.host {

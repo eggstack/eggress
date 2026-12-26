@@ -314,7 +314,7 @@ pub(crate) fn redact_uri_for_error(uri: &str) -> String {
 /// `scheme://` hop are redacted per [`redact_uri_token`], so a reproduction
 /// line keeps its flags, `__` chain separators, and query strings while
 /// never echoing a username, password, or fragment credential.
-pub fn redact_argv_for_annotation(args: &[String]) -> String {
+pub fn redact_argv_tokens(args: &[String]) -> Vec<String> {
     args.iter()
         .map(|arg| {
             if arg.contains("://") {
@@ -323,8 +323,17 @@ pub fn redact_argv_for_annotation(args: &[String]) -> String {
                 arg.clone()
             }
         })
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect()
+}
+
+/// Redact credentials from a raw compatibility argv slice for annotation.
+///
+/// Flags and non-URI tokens are preserved verbatim. Tokens containing a
+/// `scheme://` hop are redacted per [`redact_uri_token`], so a reproduction
+/// line keeps its flags, `__` chain separators, and query strings while
+/// never echoing a username, password, or fragment credential.
+pub fn redact_argv_for_annotation(args: &[String]) -> String {
+    redact_argv_tokens(args).join(" ")
 }
 
 /// Shared host formatting (bracket IPv6 literals).

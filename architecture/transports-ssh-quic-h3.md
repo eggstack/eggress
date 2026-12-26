@@ -75,8 +75,10 @@ Single-file crate. All types and logic live in `src/lib.rs`.
   behind the `pproxy-compat` feature.
 - `SshSessionCache::new()` retains verified native known-hosts behavior;
   `eggress-embed::outbound::OutboundConnector` selects it for TOML chains and
-  selects `new_compatibility()` only for its explicitly pproxy-compatible
-  constructor.
+  selects `new_compatibility()` for its pproxy-compatible constructors
+  (`from_pproxy_uri` and `from_pproxy_uri_with_required_hybrid`). The hybrid
+  TLS requirement attached by the latter upgrades TCP TLS hops only; SSH hops
+  keep the compatibility host-key policy as documented on the constructor.
 - The outbound chain handler reuses SSH sessions only at hop zero. Nested SSH
   hops authenticate over the supplied prefix stream with a fresh session,
   retained by the returned channel until it closes.
@@ -132,15 +134,23 @@ Quinn types upward.
 
 1. Client TLS (:251-269): `insecure` + feature flag → `InsecureVerifier`;
    otherwise `rustls_platform_verifier`. ALPN from config.
-2. Connection caching (:291): single `Mutex<Option<QuicConnection>>`.
+2. Address handling: `connect()` resolves every address for the endpoint and
+   binds one ephemeral endpoint per resolved family (`0.0.0.0:0` and/or
+   `[::]:0`), tolerating a single-family bind failure when the other family
+   succeeds. Connections try the resolved candidates in resolver order with a
+   per-candidate timeout and aggregate all candidate failures. QUIC/H3 own
+   their TLS layer: a chain hop using `quic`/`h3` is supported only at hop 0,
+   an optional `+tls` does not add a second handshake, and `?insecure` is
+   passed to the QUIC verifier (requiring the `insecure-quic` feature).
+3. Connection caching (:291): single `Mutex<Option<QuicConnection>>`.
    `open_stream()` (:318) retries once after clearing a dead connection.
-3. Server accept loop (:371+): each connection spawns a task looping
+4. Server accept loop (:371+): each connection spawns a task looping
    on `accept_bi()`; each bi-stream is spawned independently to handler.
-4. `accept_connection()` (:437-452) accepts without spawning a stream loop —
+5. `accept_connection()` (:437-452) accepts without spawning a stream loop —
    the H3 crate owns stream dispatch.
-5. Server config (:95+): PEM cert/key → `rustls::ServerConfig` with
+6. Server config (:95+): PEM cert/key → `rustls::ServerConfig` with
    `with_no_client_auth()`, ALPN, bidi-stream limits, idle timeout.
-6. Constants: `DEFAULT_IDLE_TIMEOUT = 60s`, `DEFAULT_MAX_STREAMS = 1024`
+7. Constants: `DEFAULT_IDLE_TIMEOUT = 60s`, `DEFAULT_MAX_STREAMS = 1024`
    (:20-21). Back-pressure bounds: `MAX_CONCURRENT_CONNECTION_TASKS = 1024`
    (:27), `MAX_CONCURRENT_STREAM_TASKS = 4096` (:32) behind
    `QuicListener::run`.
@@ -151,7 +161,7 @@ Quinn types upward.
   Without the feature, `insecure: true` returns a runtime error. Unlike TLS's
   `insecure-tls` (available in `#[cfg(test)]`), QUIC's bypass requires the
   explicit compile-time feature even in tests.
-- `QuicClient::connect` binds `0.0.0.0:0` — ephemeral endpoint.
+- `QuicClient::connect` binds only the ephemeral endpoint family (or families) needed by the resolved addresses, and tries all resolved candidates in order rather than only the first address.
 - `QuicConnection::close` uses QUIC error code `0u32` (:186).
 - WebTransport, MASQUE, HTTP/3 datagrams, and QUIC 0-RTT application data
   are not implemented here; this transport carries TCP-shaped streams only.

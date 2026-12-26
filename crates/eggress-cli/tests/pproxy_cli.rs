@@ -84,7 +84,7 @@ fn translate_verbose_flag_warns() {
 }
 
 #[test]
-fn translate_unknown_flag_warns() {
+fn translate_unknown_flag_is_parse_error() {
     let output = eggress_bin()
         .args([
             "pproxy",
@@ -96,9 +96,33 @@ fn translate_unknown_flag_warns() {
         ])
         .output()
         .expect("failed to run eggress");
-    assert!(output.status.success());
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("unknown-flag"));
+    assert!(stderr.contains("bogus-flag"), "stderr: {stderr}");
+}
+
+#[test]
+fn translate_invalid_alive_value_is_parse_error() {
+    let output = eggress_bin()
+        .args([
+            "pproxy",
+            "translate",
+            "--",
+            "-l",
+            "socks5://127.0.0.1:1080",
+            "-a",
+            "user:pass",
+        ])
+        .output()
+        .expect("failed to run eggress");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("-a value 'user:pass' is not a valid integer"),
+        "stderr: {stderr}"
+    );
 }
 
 #[test]
@@ -275,9 +299,8 @@ fn translate_chain_of_two_upstreams() {
     assert!(stdout.contains("first-available"));
 }
 
-// `check --json` must keep its recognized display paths redacted. `raw_args`
-// and `chain_info[].raw` are documented raw fields (see the
-// `cli.check_json_chain_info` manifest entry) and stay unredacted here.
+// `check --json` redacts every display path, including `raw_args` and
+// `chain_info[].raw`, so credentials never appear in the JSON output.
 #[test]
 fn check_json_redacts_parsed_uris_and_diagnostics() {
     let output = eggress_bin()
@@ -326,5 +349,19 @@ fn check_json_redacts_parsed_uris_and_diagnostics() {
     assert!(
         !diagnostics.contains("s3cr3t-listen") && !diagnostics.contains("hunter2-up"),
         "diagnostics leaked credentials: {diagnostics}"
+    );
+    let raw_args = json["raw_args"].to_string();
+    assert!(
+        !raw_args.contains("s3cr3t-listen") && !raw_args.contains("hunter2-up"),
+        "raw_args leaked credentials: {raw_args}"
+    );
+    assert!(
+        raw_args.contains("****:****@"),
+        "raw_args must use redacted forms: {raw_args}"
+    );
+    let chain_info = json["parsed_uris"]["chain_info"].to_string();
+    assert!(
+        !chain_info.contains("s3cr3t-listen") && !chain_info.contains("hunter2-up"),
+        "chain_info leaked credentials: {chain_info}"
     );
 }

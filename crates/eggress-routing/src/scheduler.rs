@@ -217,6 +217,17 @@ impl Scheduler for RandomScheduler {
             super::upstream::UpstreamRuntime::is_enabled,
         )
     }
+
+    fn preview(
+        &self,
+        _group: &UpstreamGroup,
+        candidates: &[Arc<UpstreamRuntime>],
+        _request: &RouteRequest<'_>,
+    ) -> Option<Arc<UpstreamRuntime>> {
+        // A preview must not consume a random draw; report the first eligible
+        // member deterministically.
+        candidates.iter().find(|m| is_eligible(m)).cloned()
+    }
 }
 
 /// Selects the least-loaded eligible member, rotating ties for fairness.
@@ -259,6 +270,20 @@ impl Scheduler for LeastConnectionsScheduler {
             candidates,
             super::upstream::UpstreamRuntime::is_enabled,
         )
+    }
+
+    fn preview(
+        &self,
+        _group: &UpstreamGroup,
+        candidates: &[Arc<UpstreamRuntime>],
+        _request: &RouteRequest<'_>,
+    ) -> Option<Arc<UpstreamRuntime>> {
+        // Preview must not advance the tie-breaking cursor.
+        candidates
+            .iter()
+            .filter(|m| is_eligible(m))
+            .min_by_key(|m| m.current_load())
+            .cloned()
     }
 }
 
@@ -439,5 +464,83 @@ mod tests {
 
         let selected4 = scheduler.select(&group, &candidates, &request).unwrap();
         assert!(Arc::ptr_eq(&selected4, &a));
+    }
+
+    #[test]
+    fn random_scheduler_preview_does_not_consume_rng() {
+        let rng = Arc::new(DeterministicRandom::new(vec![1, 0]));
+        let scheduler = RandomScheduler::with_rng(rng);
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let group = UpstreamGroup {
+            id: crate::UpstreamGroupId("test".into()),
+            scheduler: Arc::new(FirstAvailableScheduler),
+            scheduler_kind: SchedulerKind::Random,
+            members: Arc::from(vec![a.clone(), b.clone()]),
+            fallback: GroupFallback::Reject,
+        };
+        let target = TargetAddr {
+            host: TargetHost::Domain("example.com".to_string()),
+            port: 80,
+        };
+        let identity = ClientIdentity::Anonymous;
+        let request = crate::RouteRequest {
+            target: &target,
+            source: None,
+            listener: "test",
+            inbound_protocol: ProtocolId::Http,
+            identity: &identity,
+            transport: crate::TransportKind::Tcp,
+        };
+        let candidates = vec![a.clone(), b.clone()];
+
+        for _ in 0..3 {
+            let preview = scheduler.preview(&group, &candidates, &request).unwrap();
+            assert!(Arc::ptr_eq(&preview, &a));
+        }
+        let first = scheduler.select(&group, &candidates, &request).unwrap();
+        assert!(Arc::ptr_eq(&first, &b), "preview must not consume the RNG");
+        let second = scheduler.select(&group, &candidates, &request).unwrap();
+        assert!(Arc::ptr_eq(&second, &a));
+    }
+
+    #[test]
+    fn least_connections_preview_does_not_advance_cursor() {
+        let scheduler = LeastConnectionsScheduler::new();
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let group = UpstreamGroup {
+            id: crate::UpstreamGroupId("test".into()),
+            scheduler: Arc::new(FirstAvailableScheduler),
+            scheduler_kind: SchedulerKind::LeastConnections,
+            members: Arc::from(vec![a.clone(), b.clone()]),
+            fallback: GroupFallback::Reject,
+        };
+        let target = TargetAddr {
+            host: TargetHost::Domain("example.com".to_string()),
+            port: 80,
+        };
+        let identity = ClientIdentity::Anonymous;
+        let request = crate::RouteRequest {
+            target: &target,
+            source: None,
+            listener: "test",
+            inbound_protocol: ProtocolId::Http,
+            identity: &identity,
+            transport: crate::TransportKind::Tcp,
+        };
+        let candidates = vec![a.clone(), b.clone()];
+
+        for _ in 0..3 {
+            let preview = scheduler.preview(&group, &candidates, &request).unwrap();
+            assert!(Arc::ptr_eq(&preview, &a));
+        }
+        let first = scheduler.select(&group, &candidates, &request).unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &a),
+            "preview must not advance the tie-breaking cursor"
+        );
+        let second = scheduler.select(&group, &candidates, &request).unwrap();
+        assert!(Arc::ptr_eq(&second, &b));
     }
 }

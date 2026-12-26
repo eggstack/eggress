@@ -1212,4 +1212,175 @@ mod tests {
             "no TLS handshake must be attempted when the wrapper rejects the override+insecure combination"
         );
     }
+
+    #[cfg(feature = "extended")]
+    fn start_local_trojan_tls_server(
+        cert_pem: String,
+        key_pem: String,
+        password: &'static str,
+    ) -> (
+        std::net::SocketAddr,
+        Arc<std::sync::atomic::AtomicUsize>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        use eggress_transport_tls::TlsServerConfigBuilder;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        eggress_transport_tls::install_default_crypto_provider();
+        let server_config = TlsServerConfigBuilder::new()
+            .with_certificate_pem(cert_pem.as_bytes())
+            .unwrap()
+            .with_key_pem(key_pem.as_bytes())
+            .unwrap()
+            .build()
+            .unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        let tls_accepts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = tls_accepts.clone();
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    return;
+                };
+                let server_config = server_config.clone();
+                let counter = counter.clone();
+                tokio::spawn(async move {
+                    let boxed: eggress_core::BoxStream = Box::new(stream);
+                    let Ok(tls) = eggress_transport_tls::tls_accept(boxed, server_config).await
+                    else {
+                        return;
+                    };
+                    counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Ok((mut trojan_stream, _accepted)) =
+                        eggress_protocol_trojan::trojan_accept(tls, password).await
+                    else {
+                        return;
+                    };
+                    let mut buf = [0u8; 256];
+                    loop {
+                        match trojan_stream.read(&mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                if trojan_stream.write_all(&buf[..n]).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        (addr, tls_accepts, handle)
+    }
+
+    #[cfg(feature = "extended")]
+    #[tokio::test]
+    async fn trojan_and_trojan_tls_hops_perform_a_single_tls_handshake() {
+        use std::sync::atomic::Ordering;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (server_cert_pem, server_key_pem) = generate_cert_and_key(&["127.0.0.1"]);
+        let (addr, tls_accepts, server) =
+            start_local_trojan_tls_server(server_cert_pem.clone(), server_key_pem, "secret");
+
+        let trusted = eggress_transport_tls::TlsClientConfigBuilder::new()
+            .with_custom_ca_pem(server_cert_pem.as_bytes())
+            .unwrap()
+            .build()
+            .unwrap();
+        let executor = build_chain_executor_with_options(
+            OutboundExecutorOptions::new().with_tls_override(trusted),
+        );
+        let target: TargetAddr = "example.com:443".parse().unwrap();
+
+        for scheme in ["trojan", "trojan+tls"] {
+            let chain =
+                eggress_uri::parse_proxy_chain(&format!("{scheme}://secret@{addr}")).unwrap();
+            let mut stream = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                executor.execute(&chain.hops, &target),
+            )
+            .await
+            .expect("Trojan TLS handshake must not hang")
+            .expect("exactly one TLS handshake must satisfy both wrapper and Trojan layers");
+            stream.write_all(b"hello").await.unwrap();
+            stream.flush().await.unwrap();
+            let mut buf = [0u8; 5];
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                stream.read_exact(&mut buf),
+            )
+            .await
+            .expect("echo must complete")
+            .unwrap();
+            assert_eq!(&buf, b"hello", "{scheme} round-trip");
+        }
+        assert_eq!(
+            tls_accepts.load(Ordering::Relaxed),
+            2,
+            "each Trojan connection must perform exactly one TLS handshake"
+        );
+        server.abort();
+    }
+
+    #[cfg(all(feature = "extended", feature = "insecure-tls"))]
+    #[tokio::test]
+    async fn trojan_insecure_hop_uses_insecure_verifier_without_tls_flag() {
+        use std::sync::atomic::Ordering;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (server_cert_pem, server_key_pem) = generate_cert_and_key(&["127.0.0.1"]);
+        let (addr, tls_accepts, server) =
+            start_local_trojan_tls_server(server_cert_pem, server_key_pem, "secret");
+        let executor = build_chain_executor_with_options(OutboundExecutorOptions::new());
+        let target: TargetAddr = "example.com:443".parse().unwrap();
+
+        for scheme in ["trojan", "trojan+tls"] {
+            let chain =
+                eggress_uri::parse_proxy_chain(&format!("{scheme}://secret@{addr}?insecure=true"))
+                    .unwrap();
+            let mut stream = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                executor.execute(&chain.hops, &target),
+            )
+            .await
+            .expect("insecure Trojan handshake must not hang")
+            .expect("?insecure must reach Trojan-owned TLS for both URI forms");
+            stream.write_all(b"hello").await.unwrap();
+            stream.flush().await.unwrap();
+            let mut buf = [0u8; 5];
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                stream.read_exact(&mut buf),
+            )
+            .await
+            .expect("echo must complete")
+            .unwrap();
+            assert_eq!(&buf, b"hello", "{scheme} insecure round-trip");
+        }
+        assert_eq!(tls_accepts.load(Ordering::Relaxed), 2);
+        server.abort();
+    }
+
+    #[cfg(all(feature = "extended", not(feature = "insecure-tls")))]
+    #[tokio::test]
+    async fn trojan_insecure_request_fails_closed_without_insecure_tls_feature() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let executor = build_chain_executor_with_options(OutboundExecutorOptions::new());
+        let chain =
+            eggress_uri::parse_proxy_chain(&format!("trojan://secret@{addr}?insecure=true"))
+                .unwrap();
+        let target: TargetAddr = "example.com:443".parse().unwrap();
+        let Err(error) = executor.execute(&chain.hops, &target).await else {
+            panic!("insecure=true without the insecure-tls feature must fail closed");
+        };
+        let message = error.to_string();
+        assert!(message.contains("insecure"), "{message}");
+        assert!(message.contains("insecure-tls"), "{message}");
+        drop(listener);
+    }
 }

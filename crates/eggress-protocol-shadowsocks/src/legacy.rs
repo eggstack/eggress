@@ -1111,7 +1111,7 @@ impl LegacyStream {
             read_state,
             write_iv: Zeroizing::new(iv),
             write_state,
-            ota_read: false,
+            ota_read: method.ota,
             ota_write: method.ota,
             ota_sequence_read: 0,
             ota_sequence_write: 0,
@@ -1222,81 +1222,93 @@ impl AsyncRead for LegacyStream {
     ) -> Poll<std::io::Result<()>> {
         if !self.plain.is_empty() {
             let count = output.remaining().min(self.plain.len());
-            let bytes: Vec<u8> = self.plain.drain(..count).collect();
-            output.put_slice(&bytes);
+            if count > 0 {
+                let bytes: Vec<u8> = self.plain.drain(..count).collect();
+                output.put_slice(&bytes);
+            }
             return Poll::Ready(Ok(()));
         }
         let mut raw = [0u8; 8192];
-        let mut read = ReadBuf::new(&mut raw);
-        match Pin::new(&mut self.inner).poll_read(cx, &mut read) {
-            Poll::Ready(Ok(())) => {
-                let filled = read.filled();
-                if filled.is_empty() {
-                    if self.ota_read && !self.ota_pending.is_empty() {
-                        return Poll::Ready(Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "truncated OTA chunk",
-                        )));
-                    }
-                    return Poll::Ready(Ok(()));
-                }
-                if self.read_state.is_none() {
-                    let needed = self.method.iv_len().saturating_sub(self.read_iv.len());
-                    let take = needed.min(filled.len());
-                    self.read_iv.extend_from_slice(&filled[..take]);
-                    if self.read_iv.len() < self.method.iv_len() {
-                        return Poll::Ready(Ok(()));
-                    }
-                    self.read_state = match CipherState::new(self.method, &self.key, &self.read_iv)
-                    {
-                        Ok(state) => Some(state),
-                        Err(error) => {
+        loop {
+            let mut read = ReadBuf::new(&mut raw);
+            match Pin::new(&mut self.inner).poll_read(cx, &mut read) {
+                Poll::Ready(Ok(())) => {
+                    let filled = read.filled();
+                    if filled.is_empty() {
+                        if self.ota_read && !self.ota_pending.is_empty() {
                             return Poll::Ready(Err(std::io::Error::new(
                                 std::io::ErrorKind::InvalidData,
-                                format!("invalid legacy cipher state: {error}"),
+                                "truncated OTA chunk",
                             )));
                         }
-                    };
-                    let tail = &filled[take..];
-                    let mut data = tail.to_vec();
-                    let Some(st) = self.read_state.as_mut() else {
-                        return Poll::Ready(Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "missing legacy cipher state",
-                        )));
-                    };
-                    st.apply(&mut data, true);
-                    if let Err(error) = self.decode_plain(&data) {
-                        return Poll::Ready(Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            error.to_string(),
-                        )));
+                        return Poll::Ready(Ok(()));
                     }
-                } else {
-                    let mut data = filled.to_vec();
-                    let Some(st) = self.read_state.as_mut() else {
-                        return Poll::Ready(Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            "missing legacy cipher state",
-                        )));
-                    };
-                    st.apply(&mut data, true);
-                    if let Err(error) = self.decode_plain(&data) {
-                        return Poll::Ready(Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            error.to_string(),
-                        )));
+                    if self.read_state.is_none() {
+                        let needed = self.method.iv_len().saturating_sub(self.read_iv.len());
+                        let take = needed.min(filled.len());
+                        self.read_iv.extend_from_slice(&filled[..take]);
+                        if self.read_iv.len() < self.method.iv_len() {
+                            // The peer's IV is split across reads: keep polling.
+                            // Returning Ready with zero bytes would signal EOF.
+                            continue;
+                        }
+                        self.read_state =
+                            match CipherState::new(self.method, &self.key, &self.read_iv) {
+                                Ok(state) => Some(state),
+                                Err(error) => {
+                                    return Poll::Ready(Err(std::io::Error::new(
+                                        std::io::ErrorKind::InvalidData,
+                                        format!("invalid legacy cipher state: {error}"),
+                                    )));
+                                }
+                            };
+                        let tail = &filled[take..];
+                        if !tail.is_empty() {
+                            let mut data = tail.to_vec();
+                            let Some(st) = self.read_state.as_mut() else {
+                                return Poll::Ready(Err(std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    "missing legacy cipher state",
+                                )));
+                            };
+                            st.apply(&mut data, true);
+                            if let Err(error) = self.decode_plain(&data) {
+                                return Poll::Ready(Err(std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    error.to_string(),
+                                )));
+                            }
+                        }
+                    } else {
+                        let mut data = filled.to_vec();
+                        let Some(st) = self.read_state.as_mut() else {
+                            return Poll::Ready(Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "missing legacy cipher state",
+                            )));
+                        };
+                        st.apply(&mut data, true);
+                        if let Err(error) = self.decode_plain(&data) {
+                            return Poll::Ready(Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                error.to_string(),
+                            )));
+                        }
                     }
+                    if !self.plain.is_empty() {
+                        let count = output.remaining().min(self.plain.len());
+                        if count > 0 {
+                            let bytes: Vec<u8> = self.plain.drain(..count).collect();
+                            output.put_slice(&bytes);
+                        }
+                        return Poll::Ready(Ok(()));
+                    }
+                    // Bytes were consumed but produced no plaintext yet (for
+                    // example a partial OTA chunk); read more before reporting.
                 }
-                let count = output.remaining().min(self.plain.len());
-                if count > 0 {
-                    let bytes: Vec<u8> = self.plain.drain(..count).collect();
-                    output.put_slice(&bytes);
-                }
-                Poll::Ready(Ok(()))
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => return Poll::Pending,
             }
-            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-            Poll::Pending => Poll::Pending,
         }
     }
 }
@@ -1579,7 +1591,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ota_roundtrip_rejects_bad_hmac() {
+    async fn ota_roundtrip_uses_framing_both_directions() {
         let method = LegacyMethod::parse("aes-128-cfb!").unwrap();
         let target = TargetAddr {
             host: TargetHost::Domain("example.com".into()),
@@ -1592,11 +1604,87 @@ mod tests {
             .await
             .unwrap();
         client.write_all(b"payload").await.unwrap();
+        client.flush().await.unwrap();
         let (mut server_stream, received) = server.await.unwrap().unwrap();
         assert_eq!(received, target);
         let mut payload = vec![0; 7];
         server_stream.read_exact(&mut payload).await.unwrap();
         assert_eq!(payload, b"payload");
+
+        // Server responses are OTA-framed too; the OTA client must decode them.
+        server_stream.write_all(b"reply!!").await.unwrap();
+        server_stream.flush().await.unwrap();
+        let mut answer = vec![0; 7];
+        client.read_exact(&mut answer).await.unwrap();
+        assert_eq!(answer, b"reply!!");
+    }
+
+    struct TrickleStream {
+        bytes: VecDeque<u8>,
+        max_per_read: usize,
+    }
+
+    impl AsyncRead for TrickleStream {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            let count = self.max_per_read.min(self.bytes.len()).min(buf.remaining());
+            for _ in 0..count {
+                let byte = self.bytes.pop_front().unwrap();
+                buf.put_slice(&[byte]);
+            }
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for TrickleStream {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_client_waits_for_split_iv() {
+        let method = LegacyMethod::parse("aes-128-cfb").unwrap();
+        let key = derive_key(b"password", method.key_len());
+        let client_iv = vec![0x11; method.iv_len()];
+        let write_state = CipherState::new(method, &key, &client_iv).unwrap();
+        let server_iv = vec![0x5a; method.iv_len()];
+        let mut state = CipherState::new(method, &key, &server_iv).unwrap();
+        let mut ciphertext = b"hello".to_vec();
+        state.apply(&mut ciphertext, false);
+        let mut wire = server_iv;
+        wire.extend_from_slice(&ciphertext);
+
+        let stream = TrickleStream {
+            bytes: wire.into(),
+            max_per_read: 4,
+        };
+        let mut client =
+            LegacyStream::client(Box::new(stream), method, key, client_iv, write_state).unwrap();
+        let mut out = [0u8; 5];
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client.read_exact(&mut out),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(&out, b"hello");
     }
 
     #[test]

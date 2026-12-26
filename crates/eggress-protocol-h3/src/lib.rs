@@ -1,6 +1,9 @@
 //! HTTP/3 CONNECT protocol adapters over the optional QUIC transport.
 
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use base64::Engine;
 use bytes::{Buf, Bytes};
@@ -8,7 +11,7 @@ use eggress_core::BoxStream;
 use eggress_transport_quic::{QuicClient, QuicConnection, QuicError};
 use http::{Request, Response, StatusCode};
 use subtle::ConstantTimeEq;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 
@@ -19,11 +22,39 @@ const MAX_ACTIVE_REQUESTS_PER_CONNECTION: usize = 256;
 
 /// Maximum bytes accepted for a single H3 DATA payload.
 ///
-/// Matches the WebSocket tunnel's 8 MiB `max_message_size` default.
-/// Oversized DATA payloads are skipped (not forwarded) so one large message
-/// cannot force an unbounded `copy_to_bytes` allocation; the stream stays
-/// open for subsequent messages. The 64 KiB duplex buffer size is unchanged.
+/// Matches the WebSocket tunnel's 8 MiB `max_message_size` default. A larger
+/// DATA payload fails the tunnel stream and resets both directions instead of
+/// silently dropping bytes (which would corrupt the byte stream). The 64 KiB
+/// duplex buffer size is unchanged.
 const MAX_H3_DATA_MESSAGE: usize = 8 * 1024 * 1024;
+
+/// Reader wrapper that surfaces an oversized-DATA failure as an I/O error
+/// once the peer side of the bridge has been closed.
+struct LimitReader<R> {
+    inner: R,
+    failed: Arc<AtomicBool>,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for LimitReader<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        match Pin::new(&mut self.inner).poll_read(cx, buf) {
+            Poll::Ready(Ok(()))
+                if buf.filled().len() == before && self.failed.load(Ordering::Acquire) =>
+            {
+                Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "HTTP/3 DATA payload exceeds maximum size",
+                )))
+            }
+            other => other,
+        }
+    }
+}
 
 /// HTTP/3 CONNECT errors.
 #[derive(Debug, thiserror::Error)]
@@ -144,24 +175,72 @@ impl H3Client {
             .send_request(request)
             .await
             .map_err(|e| H3Error::Stream(e.to_string()))?;
-        stream
-            .finish()
-            .await
-            .map_err(|e| H3Error::Stream(e.to_string()))?;
         let response = stream
             .recv_response()
             .await
             .map_err(|e| H3Error::Stream(e.to_string()))?;
         if response.status() != StatusCode::OK {
+            let _ = stream.finish().await;
             return Err(H3Error::Rejected(response.status()));
         }
         let (send, recv) = stream.split();
-        Ok(bridge_client_stream(send, recv))
+        Ok(Box::new(OwnedH3Stream {
+            inner: bridge_client_stream(send, recv),
+            _session: session,
+        }))
     }
 
     pub async fn close(&self) {
         self.session.lock().await.take();
         self.quic.close();
+    }
+}
+
+/// Keeps the H3 session's SendRequest alive for as long as the tunnel
+/// stream exists. Dropping the last SendRequest closes the whole HTTP/3
+/// connection, so a temporary H3Client must not tear down active tunnels.
+struct OwnedH3Stream {
+    inner: BoxStream,
+    _session: Arc<H3Session>,
+}
+
+impl AsyncRead for OwnedH3Stream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for OwnedH3Stream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[std::io::IoSlice<'_>],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
     }
 }
 
@@ -191,6 +270,27 @@ where
     F: Fn(H3Request, BoxStream, std::net::SocketAddr) -> Fut + Send + Sync + Clone + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
+    serve_connection_with_data_limit(
+        connection,
+        cancel,
+        authorization,
+        handler,
+        MAX_H3_DATA_MESSAGE,
+    )
+    .await
+}
+
+async fn serve_connection_with_data_limit<F, Fut>(
+    connection: QuicConnection,
+    cancel: CancellationToken,
+    authorization: Option<(String, String)>,
+    handler: F,
+    max_data: usize,
+) -> Result<(), H3Error>
+where
+    F: Fn(H3Request, BoxStream, std::net::SocketAddr) -> Fut + Send + Sync + Clone + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
     let peer = connection.remote_address();
     let request_permits = Arc::new(Semaphore::new(MAX_ACTIVE_REQUESTS_PER_CONNECTION));
     let mut h3_connection = h3::server::builder()
@@ -204,10 +304,18 @@ where
         }
         .map_err(|e| H3Error::Connection(e.to_string()))?;
         let Some(resolver) = resolver else { break };
-        let (request, mut stream) = resolver
-            .resolve_request()
-            .await
-            .map_err(|e| H3Error::Stream(e.to_string()))?;
+        let (request, mut stream) = tokio::select! {
+            resolved = resolver.resolve_request() => match resolved {
+                Ok(pair) => pair,
+                Err(error) => {
+                    // A per-request failure must not tear down other streams
+                    // multiplexed on the same H3 connection.
+                    tracing::debug!(%error, "H3 request resolution failed; continuing");
+                    continue;
+                }
+            },
+            _ = cancel.cancelled() => break,
+        };
         if request.method() != http::Method::CONNECT {
             let _ = stream
                 .send_response(h3_response(StatusCode::METHOD_NOT_ALLOWED))
@@ -215,11 +323,17 @@ where
             let _ = stream.finish().await;
             continue;
         }
-        let authority = request
+        let Some(authority) = request
             .uri()
             .authority()
             .map(|authority| authority.as_str().to_string())
-            .ok_or(H3Error::InvalidAuthority)?;
+        else {
+            let _ = stream
+                .send_response(h3_response(StatusCode::BAD_REQUEST))
+                .await;
+            let _ = stream.finish().await;
+            continue;
+        };
         let request = H3Request {
             authority,
             headers: request.headers().clone(),
@@ -248,12 +362,13 @@ where
             permit = request_permits.clone().acquire_owned() => permit,
             _ = cancel.cancelled() => break,
         };
-        stream
-            .send_response(h3_response(StatusCode::OK))
-            .await
-            .map_err(|e| H3Error::Stream(e.to_string()))?;
+        if let Err(error) = stream.send_response(h3_response(StatusCode::OK)).await {
+            tracing::debug!(%error, "H3 CONNECT response send failed; dropping request");
+            let _ = stream.finish().await;
+            continue;
+        }
         let (send, recv) = stream.split();
-        let local = bridge_server_stream(send, recv);
+        let local = bridge_server_stream(send, recv, max_data);
         let handler = handler.clone();
         tokio::spawn(async move {
             let _permit = permit;
@@ -266,8 +381,14 @@ where
 fn parse_basic_authorization(value: &str) -> Option<(String, String)> {
     // Shared predicate: keep in lockstep with `parse_basic_auth` in
     // crates/eggress-protocol-http/src/connect/server.rs (same accept/reject rules).
-    let encoded = value.trim().strip_prefix("Basic ")?;
-    let encoded = encoded.trim();
+    let trimmed = value.trim();
+    let (scheme, rest) = trimmed
+        .split_once([' ', '\t'])
+        .map_or((trimmed, ""), |(scheme, rest)| (scheme, rest));
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let encoded = rest.trim();
     if encoded.is_empty() || encoded.len() > 12_288 {
         return None;
     }
@@ -296,89 +417,206 @@ where
     R: h3::quic::RecvStream + Send + 'static,
 {
     let (application, peer) = tokio::io::duplex(64 * 1024);
-    let (mut application_reader, application_writer) = tokio::io::split(application);
-    let (peer_reader, mut peer_writer) = tokio::io::split(peer);
+    let (application_reader, application_writer) = tokio::io::split(application);
+    let (mut peer_reader, mut peer_writer) = tokio::io::split(peer);
+    let cancel = CancellationToken::new();
+    let failed = Arc::new(AtomicBool::new(false));
+    let send_cancel = cancel.clone();
     tokio::spawn(async move {
         let mut buf = vec![0u8; 16 * 1024];
         loop {
-            match application_reader.read(&mut buf).await {
+            let read = tokio::select! {
+                biased;
+                _ = send_cancel.cancelled() => {
+                    send.stop_stream(h3::error::Code::H3_REQUEST_CANCELLED);
+                    break;
+                }
+                read = peer_reader.read(&mut buf) => read,
+            };
+            match read {
                 Ok(0) => {
                     let _ = send.finish().await;
                     break;
                 }
                 Ok(n) => {
-                    if send
-                        .send_data(Bytes::copy_from_slice(&buf[..n]))
-                        .await
-                        .is_err()
-                    {
+                    let sent = tokio::select! {
+                        biased;
+                        _ = send_cancel.cancelled() => {
+                            send.stop_stream(h3::error::Code::H3_REQUEST_CANCELLED);
+                            break;
+                        }
+                        sent = send.send_data(Bytes::copy_from_slice(&buf[..n])) => sent,
+                    };
+                    if sent.is_err() {
+                        send_cancel.cancel();
                         break;
                     }
                 }
-                Err(_) => break,
+                Err(_) => {
+                    send.stop_stream(h3::error::Code::H3_REQUEST_CANCELLED);
+                    send_cancel.cancel();
+                    break;
+                }
             }
         }
     });
+    let recv_cancel = cancel.clone();
+    let recv_failed = failed.clone();
     tokio::spawn(async move {
-        while let Ok(Some(mut data)) = recv.recv_data().await {
-            if data.remaining() > MAX_H3_DATA_MESSAGE {
-                continue;
-            }
-            let bytes = data.copy_to_bytes(data.remaining());
-            if peer_writer.write_all(&bytes).await.is_err() {
-                return;
+        loop {
+            let data = tokio::select! {
+                biased;
+                _ = recv_cancel.cancelled() => {
+                    recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                    break;
+                }
+                data = recv.recv_data() => data,
+            };
+            match data {
+                Ok(Some(mut data)) => {
+                    if data.remaining() > MAX_H3_DATA_MESSAGE {
+                        tracing::warn!(
+                            size = data.remaining(),
+                            max = MAX_H3_DATA_MESSAGE,
+                            "HTTP/3 DATA payload exceeds limit; failing tunnel stream"
+                        );
+                        recv_failed.store(true, Ordering::Release);
+                        recv_cancel.cancel();
+                        recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                        break;
+                    }
+                    let bytes = data.copy_to_bytes(data.remaining());
+                    if peer_writer.write_all(&bytes).await.is_err() {
+                        recv_cancel.cancel();
+                        recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                        break;
+                    }
+                }
+                Ok(None) => {
+                    let _ = peer_writer.shutdown().await;
+                    break;
+                }
+                Err(_) => {
+                    recv_cancel.cancel();
+                    recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                    break;
+                }
             }
         }
-        let _ = peer_writer.shutdown().await;
     });
-    Box::new(tokio::io::join(peer_reader, application_writer))
+    Box::new(tokio::io::join(
+        LimitReader {
+            inner: application_reader,
+            failed,
+        },
+        application_writer,
+    ))
 }
 
 fn bridge_server_stream<S, R>(
     mut send: h3::server::RequestStream<S, Bytes>,
     mut recv: h3::server::RequestStream<R, Bytes>,
+    max_data: usize,
 ) -> BoxStream
 where
     S: h3::quic::SendStream<Bytes> + Send + 'static,
     R: h3::quic::RecvStream + Send + 'static,
 {
     let (application, peer) = tokio::io::duplex(64 * 1024);
-    let (mut application_reader, application_writer) = tokio::io::split(application);
-    let (peer_reader, mut peer_writer) = tokio::io::split(peer);
+    let (application_reader, application_writer) = tokio::io::split(application);
+    let (mut peer_reader, mut peer_writer) = tokio::io::split(peer);
+    let cancel = CancellationToken::new();
+    let failed = Arc::new(AtomicBool::new(false));
+    let send_cancel = cancel.clone();
     tokio::spawn(async move {
         let mut buf = vec![0u8; 16 * 1024];
         loop {
-            match application_reader.read(&mut buf).await {
+            let read = tokio::select! {
+                biased;
+                _ = send_cancel.cancelled() => {
+                    send.stop_stream(h3::error::Code::H3_REQUEST_CANCELLED);
+                    break;
+                }
+                read = peer_reader.read(&mut buf) => read,
+            };
+            match read {
                 Ok(0) => {
                     let _ = send.finish().await;
                     break;
                 }
                 Ok(n) => {
-                    if send
-                        .send_data(Bytes::copy_from_slice(&buf[..n]))
-                        .await
-                        .is_err()
-                    {
+                    let sent = tokio::select! {
+                        biased;
+                        _ = send_cancel.cancelled() => {
+                            send.stop_stream(h3::error::Code::H3_REQUEST_CANCELLED);
+                            break;
+                        }
+                        sent = send.send_data(Bytes::copy_from_slice(&buf[..n])) => sent,
+                    };
+                    if sent.is_err() {
+                        send_cancel.cancel();
                         break;
                     }
                 }
-                Err(_) => break,
+                Err(_) => {
+                    send.stop_stream(h3::error::Code::H3_REQUEST_CANCELLED);
+                    send_cancel.cancel();
+                    break;
+                }
             }
         }
     });
+    let recv_cancel = cancel.clone();
+    let recv_failed = failed.clone();
     tokio::spawn(async move {
-        while let Ok(Some(mut data)) = recv.recv_data().await {
-            if data.remaining() > MAX_H3_DATA_MESSAGE {
-                continue;
-            }
-            let bytes = data.copy_to_bytes(data.remaining());
-            if peer_writer.write_all(&bytes).await.is_err() {
-                return;
+        loop {
+            let data = tokio::select! {
+                biased;
+                _ = recv_cancel.cancelled() => {
+                    recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                    break;
+                }
+                data = recv.recv_data() => data,
+            };
+            match data {
+                Ok(Some(mut data)) => {
+                    if data.remaining() > max_data {
+                        tracing::warn!(
+                            size = data.remaining(),
+                            max = max_data,
+                            "HTTP/3 DATA payload exceeds limit; failing tunnel stream"
+                        );
+                        recv_failed.store(true, Ordering::Release);
+                        recv_cancel.cancel();
+                        recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                        break;
+                    }
+                    let bytes = data.copy_to_bytes(data.remaining());
+                    if peer_writer.write_all(&bytes).await.is_err() {
+                        recv_cancel.cancel();
+                        recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                        break;
+                    }
+                }
+                Ok(None) => {
+                    let _ = peer_writer.shutdown().await;
+                    break;
+                }
+                Err(_) => {
+                    recv_cancel.cancel();
+                    recv.stop_sending(h3::error::Code::H3_REQUEST_CANCELLED);
+                    break;
+                }
             }
         }
-        let _ = peer_writer.shutdown().await;
     });
-    Box::new(tokio::io::join(peer_reader, application_writer))
+    Box::new(tokio::io::join(
+        LimitReader {
+            inner: application_reader,
+            failed,
+        },
+        application_writer,
+    ))
 }
 
 #[cfg(test)]
@@ -463,7 +701,8 @@ mod tests {
                 |_, mut stream, _| async move {
                     let mut data = [0u8; 5];
                     stream.read_exact(&mut data).await.unwrap();
-                    stream.write_all(&data).await.unwrap();
+                    assert_eq!(&data, b"hello");
+                    stream.write_all(b"world").await.unwrap();
                 },
             )
             .await
@@ -489,7 +728,7 @@ mod tests {
         stream.write_all(b"hello").await.unwrap();
         let mut output = [0u8; 5];
         stream.read_exact(&mut output).await.unwrap();
-        assert_eq!(&output, b"hello");
+        assert_eq!(&output, b"world");
 
         cancel.cancel();
         server_task.await.unwrap();
@@ -579,5 +818,177 @@ mod tests {
         })
         .await
         .expect("bounded local H3 CONNECT fixture");
+    }
+
+    #[cfg(feature = "insecure-quic")]
+    #[tokio::test]
+    async fn h3_oversized_data_fails_stream() {
+        let params = CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let certificate = params.self_signed(&key).unwrap();
+        let listener = QuicListener::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            QuicServerConfig {
+                certificate_pem: certificate.pem().into_bytes(),
+                private_key_pem: key.serialize_pem().into_bytes(),
+                idle_timeout: Duration::from_secs(60),
+                max_concurrent_streams: 16,
+                alpn_protocols: vec![b"h3".to_vec()],
+            },
+        )
+        .await
+        .unwrap();
+        let cancel = CancellationToken::new();
+        let server = listener.clone();
+        let server_cancel = cancel.clone();
+        let (result_tx, mut result_rx) = tokio::sync::mpsc::channel(1);
+        let server_task = tokio::spawn(async move {
+            let connection = server
+                .accept_connection(&server_cancel)
+                .await
+                .unwrap()
+                .unwrap();
+            serve_connection_with_data_limit(
+                connection,
+                server_cancel,
+                None,
+                move |_, mut stream, _| {
+                    let tx = result_tx.clone();
+                    async move {
+                        let mut buf = Vec::new();
+                        let result = stream.read_to_end(&mut buf).await;
+                        let _ = tx.send(result.map(|_| buf.len())).await;
+                    }
+                },
+                64,
+            )
+            .await
+            .unwrap();
+        });
+
+        let address = listener.local_addr().unwrap();
+        let client = QuicClient::connect(
+            "127.0.0.1",
+            address.port(),
+            QuicClientConfig {
+                insecure: true,
+                alpn_protocols: vec![b"h3".to_vec()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let h3 = H3Client::new(client, None);
+        let mut stream = h3
+            .connect(&"example.com:443".parse().unwrap())
+            .await
+            .unwrap();
+        let _ = stream.write_all(&vec![b'x'; 4096]).await;
+        let outcome = tokio::time::timeout(Duration::from_secs(5), result_rx.recv())
+            .await
+            .expect("server handler should finish promptly")
+            .expect("handler result");
+        let error = outcome.expect_err("oversized DATA must fail the tunnel stream");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("exceeds maximum size"));
+
+        cancel.cancel();
+        server_task.await.unwrap();
+    }
+
+    #[cfg(feature = "insecure-quic")]
+    #[tokio::test]
+    async fn h3_non_connect_request_does_not_close_connection() {
+        let params = CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let certificate = params.self_signed(&key).unwrap();
+        let listener = QuicListener::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            QuicServerConfig {
+                certificate_pem: certificate.pem().into_bytes(),
+                private_key_pem: key.serialize_pem().into_bytes(),
+                idle_timeout: Duration::from_secs(60),
+                max_concurrent_streams: 16,
+                alpn_protocols: vec![b"h3".to_vec()],
+            },
+        )
+        .await
+        .unwrap();
+        let cancel = CancellationToken::new();
+        let server = listener.clone();
+        let server_cancel = cancel.clone();
+        let server_task = tokio::spawn(async move {
+            let connection = server
+                .accept_connection(&server_cancel)
+                .await
+                .unwrap()
+                .unwrap();
+            serve_connection(
+                connection,
+                server_cancel,
+                None,
+                |_, mut stream, _| async move {
+                    let mut data = [0u8; 3];
+                    stream.read_exact(&mut data).await.unwrap();
+                    assert_eq!(&data, b"abc");
+                    stream.write_all(b"ok").await.unwrap();
+                },
+            )
+            .await
+            .unwrap();
+        });
+
+        let address = listener.local_addr().unwrap();
+        let client = QuicClient::connect(
+            "127.0.0.1",
+            address.port(),
+            QuicClientConfig {
+                insecure: true,
+                alpn_protocols: vec![b"h3".to_vec()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let connection = client.get_connection().await.unwrap();
+        let (mut driver, mut sender) = h3::client::new(connection.into_h3()).await.unwrap();
+        let driver_task = tokio::spawn(async move {
+            let _ = driver.wait_idle().await;
+        });
+
+        let get = Request::builder()
+            .method(http::Method::GET)
+            .uri("https://example.com/")
+            .body(())
+            .unwrap();
+        let mut stream = sender.send_request(get).await.unwrap();
+        stream.finish().await.unwrap();
+        let response = stream.recv_response().await.unwrap();
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        let connect = Request::builder()
+            .method(http::Method::CONNECT)
+            .uri("https://example.com:443/")
+            .body(())
+            .unwrap();
+        let mut stream = sender.send_request(connect).await.unwrap();
+        let response = stream.recv_response().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        stream.send_data(Bytes::from_static(b"abc")).await.unwrap();
+        stream.finish().await.unwrap();
+        let mut collected = Vec::new();
+        while let Some(mut chunk) = stream.recv_data().await.unwrap() {
+            while chunk.has_remaining() {
+                let bytes = chunk.chunk();
+                collected.extend_from_slice(bytes);
+                let len = bytes.len();
+                chunk.advance(len);
+            }
+        }
+        assert_eq!(collected, b"ok");
+
+        cancel.cancel();
+        server_task.await.unwrap();
+        driver_task.abort();
     }
 }

@@ -178,7 +178,11 @@ pub(crate) fn validate_match_expr(
             let has_all = composite.all.is_some();
             let has_any = composite.any_of.is_some();
             let has_not = composite.not.is_some();
-            if !has_all && !has_any && !has_not {
+            let composite_keys = [has_all, has_any, has_not]
+                .into_iter()
+                .filter(|present| *present)
+                .count();
+            if composite_keys != 1 {
                 errors.push(ConfigError::validation(
                     &format!("{path}.match"),
                     "composite must have exactly one of: all, any_of, not",
@@ -216,6 +220,32 @@ pub(crate) fn validate_match_expr(
             }
         }
         crate::model::MatchExprConfig::Leaf(leaf) => {
+            let leaf_matchers = [
+                leaf.host_exact.is_some(),
+                leaf.host_suffix.is_some(),
+                leaf.host_regex.is_some(),
+                leaf.destination_port_regex.is_some(),
+                leaf.destination_port.is_some(),
+                leaf.destination_port_range.is_some(),
+                leaf.destination_port_set.is_some(),
+                leaf.destination_cidr.is_some(),
+                leaf.source_cidr.is_some(),
+                leaf.source_port.is_some(),
+                leaf.listener.is_some(),
+                leaf.protocol.is_some(),
+                leaf.identity.is_some(),
+                leaf.transport.is_some(),
+                leaf.reverse_listener.is_some(),
+            ]
+            .into_iter()
+            .filter(|present| *present)
+            .count();
+            if leaf_matchers == 0 {
+                errors.push(ConfigError::validation(
+                    &format!("{path}.match"),
+                    "leaf matcher must specify at least one condition",
+                ));
+            }
             if let Some(ref regex_str) = leaf.host_regex {
                 if regex::Regex::new(regex_str).is_err() {
                     errors.push(ConfigError::validation(

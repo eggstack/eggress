@@ -18,9 +18,22 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::HttpError;
 use eggress_core::connector::{ConnectOptions, DirectConnector};
-use eggress_core::{BoxStream, ConnectError, TargetAddr};
+use eggress_core::{BoxStream, ConnectError, TargetAddr, TargetHost};
 
 const H2_RELAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Format the CONNECT `:authority` for an outbound H2 CONNECT request.
+///
+/// IPv6 literals must be bracketed in authority-form; `TargetAddr` already
+/// knows the bracket form, while a default port on a domain/IPv4 target keeps
+/// the historical port-less authority.
+fn connect_authority(target: &TargetAddr) -> String {
+    match &target.host {
+        TargetHost::Ip(std::net::IpAddr::V6(_)) => target.to_string(),
+        _ if target.port == 443 => target.host.to_string(),
+        _ => format!("{}:{}", target.host, target.port),
+    }
+}
 
 // ===== H2 Protocol Metrics (atomic counters for bridging into MetricsRegistry) =====
 
@@ -394,10 +407,7 @@ where
         Ok(())
     });
 
-    let authority = match target.port {
-        443 => target.host.to_string(),
-        port => format!("{}:{}", target.host, port),
-    };
+    let authority = connect_authority(target);
 
     let mut builder = http::Request::builder()
         .method(http::Method::CONNECT)
@@ -918,10 +928,7 @@ where
 
     let entry = pool.create_entry(stream).await?;
 
-    let authority = match target.port {
-        443 => target.host.to_string(),
-        port => format!("{}:{}", target.host, port),
-    };
+    let authority = connect_authority(target);
 
     let mut builder = http::Request::builder()
         .method(http::Method::CONNECT)
@@ -983,10 +990,7 @@ async fn try_pooled_connection(
 ) -> Option<Result<(h2::SendStream<Bytes>, h2::RecvStream, H2PoolGuard), H2ConnectError>> {
     let entry = pool.try_acquire_entry()?;
 
-    let authority = match target.port {
-        443 => target.host.to_string(),
-        port => format!("{}:{}", target.host, port),
-    };
+    let authority = connect_authority(target);
 
     let mut builder = http::Request::builder()
         .method(http::Method::CONNECT)
@@ -1320,4 +1324,18 @@ mod tests {
     // RST_STREAM and GOAWAY fault injection tests are at the integration level
     // in upstream_protocols.rs::h2_upstream_rst_stream_recovery and
     // h2_upstream_goaway_recovery.
+
+    #[test]
+    fn connect_authority_brackets_ipv6_literals() {
+        let v6: TargetAddr = "[::1]:8443".parse().unwrap();
+        assert_eq!(connect_authority(&v6), "[::1]:8443");
+        let v6_default: TargetAddr = "[::1]:443".parse().unwrap();
+        assert_eq!(connect_authority(&v6_default), "[::1]:443");
+        let domain: TargetAddr = "example.com:8443".parse().unwrap();
+        assert_eq!(connect_authority(&domain), "example.com:8443");
+        let domain_default: TargetAddr = "example.com:443".parse().unwrap();
+        assert_eq!(connect_authority(&domain_default), "example.com");
+        let v4: TargetAddr = "127.0.0.1:8080".parse().unwrap();
+        assert_eq!(connect_authority(&v4), "127.0.0.1:8080");
+    }
 }

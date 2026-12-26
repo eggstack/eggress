@@ -54,6 +54,13 @@ except ImportError:
 _HAS_NATIVE_OUTBOUND: bool = _PyOutboundConnector is not None
 
 
+def _require_native_outbound() -> None:
+    if not _HAS_NATIVE_OUTBOUND:
+        from eggress import _raise_native_extension_error
+
+        _raise_native_extension_error()
+
+
 class OutboundStream:
     """Synchronous native stream returned by :meth:`connect_tcp`.
 
@@ -267,6 +274,7 @@ class OutboundConnector:
         Raises:
             ConnectionError: If the URI cannot be translated to a valid config.
         """
+        _require_native_outbound()
         inner = _PyOutboundConnector.from_pproxy_uri(uri)
         return OutboundConnector(inner)
 
@@ -284,6 +292,7 @@ class OutboundConnector:
         Raises:
             ConnectionError: If the config is invalid or has no upstreams.
         """
+        _require_native_outbound()
         inner = _PyOutboundConnector.from_toml(config_toml)
         return OutboundConnector(inner)
 
@@ -303,6 +312,7 @@ class OutboundConnector:
         Raises:
             ConnectionError: If the config is invalid.
         """
+        _require_native_outbound()
         return _PyOutboundConnector.validate_config(config_toml)
 
     @property

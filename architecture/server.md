@@ -60,10 +60,10 @@ pub trait UdpService: Send + Sync { /* create_association, is_enabled, active_co
 1. **Metrics start** — `record_session_start()` if metrics configured (`lib.rs:134-136`).
 2. **Handshake with timeout** — `tokio::time::timeout(handshake_timeout, accept_with_fixed_target_for_peer(...))` wraps the entire accept phase (`lib.rs:138-151`). Timeout → `HandshakeTimedOut`.
 3. **Protocol detection** (`accept/`) — first byte: `0x05` → SOCKS5, `0x04` → SOCKS4, otherwise → HTTP method detection via `detect_http_method()` (16-byte method/prefix cap). Single-protocol listeners (Shadowsocks, Trojan, Raw, Echo) skip detection.
-4. **Authentication** — per-connection or `AuthReuseCache` lookup. SOCKS5/4/HTTP use `subtle::ConstantTimeEq`.
+4. **Authentication** — per-connection or `AuthReuseCache` lookup. SOCKS5/4/HTTP/H2/WebSocket compare configured credentials with `subtle::ConstantTimeEq`. Only a verified configured username becomes `ClientIdentity::Username`; a no-auth listener ignores any client-supplied `Proxy-Authorization` and reports `ClientIdentity::Anonymous`, so identity rules cannot be spoofed.
 5. **Dispatch** — `execute()` on `AcceptedSession`: Tunnel → `execute_tunnel`, HttpForward → `execute_http_forward`, UdpAssociate → `execute_udp_associate`, Echo → `execute_echo`.
 6. **Route open** — `open_route()` calls `routing.route()` then `DirectConnector.connect_with_options()` (direct) or `ChainExecutor.execute()` (upstream). Wrapped in `tokio::time::timeout(connect_timeout, ...)` (`execute/mod.rs:332`). Does NOT cover HTTP body upload (`execute/mod.rs`).
-7. **Deferred success reply** — sent only after route opens: HTTP 200, SOCKS4 granted, SOCKS5 REP=0x00, Shadowsocks/Trojan/Raw: no reply.
+7. **Deferred success reply** — sent only after route opens: HTTP 200, H2 200, SOCKS4 granted, SOCKS5 REP=0x00, Shadowsocks/Trojan/Raw: no reply. An H2 route failure instead sends 403 `PolicyDenied`, 504 `Timeout`, or 502 for any other error with `END_STREAM`.
 8. **Relay** — `eggress_core::relay::relay()` (compatibility facade over
    `eggress-relay`: 64 KiB buffers, one-second bounded post-half-close drain;
    any directional I/O failure collapses to legacy `TerminationReason::Error`).
@@ -118,7 +118,7 @@ pub trait UdpService: Send + Sync { /* create_association, is_enabled, active_co
 | `HostUnreachable` | 502 | 0x04 | Failed | close |
 | Other (`Hop`, `UpstreamAuth`, `Other`) | 502 | 0x01 | Failed | close |
 
-H2/WebSocket failure: stream shutdown (no framed error code). HTTP forward failures use the same `http_failure_status()` mapping.
+H2 route failures use a framed HTTP response (`PolicyDenied` 403, `Timeout` 504, otherwise 502; `send_h2_failure()`), not a bare stream shutdown. WebSocket failures still close the stream without a framed error code. HTTP forward failures use the same `http_failure_status()` mapping.
 
 ### `SessionOpenError` — key `From` conversions
 
@@ -177,6 +177,7 @@ Trojan, WebSocket] (extended), [ShadowsocksR] (pproxy-legacy), Raw, Unix,
 - **Transparent unsafe**: workspace's single `unsafe` block — `getsockopt(SO_ORIGINAL_DST)` FFI. Three `#[allow(unsafe_code)]` annotations in `listener/transparent.rs`: `query_original_dst` (sockaddr init + getsockopt), `parse_sockaddr` (sockaddr_in/in6 reinterpretation with length validation), plus tests.
 - **Unix socket safety**: `UnixListener::bind()` refuses to unlink non-socket files or symlinks (`listener/unix.rs:74-95`); only `FileType::is_socket()` passes.
 - **Trojan fallback**: on password mismatch, if `fallback` is set, relay to fallback target instead of rejecting (`accept/`).
+- **Verified identity**: `ClientIdentity::Username` is produced only from a verified configured credential pair; unauthenticated listeners ignore `Proxy-Authorization` and report `Anonymous` (`accept/forward.rs`, `accept/handlers.rs`, `advanced.rs`).
 - **H2/WS listener auth**: `serve_h2_connection()` and `serve_websocket_connection()` perform per-stream/per-connection auth with the same CT comparison.
 
 ## Concurrency & lifecycle
@@ -212,11 +213,11 @@ Run: `cargo test -p eggress-server`
 
 1. `execute_tunnel` vs `execute_http_forward`: share `open_route()` but differ in relay strategy (raw relay vs HTTP pump with keep-alive).
 2. `FailureCategory::Relay` covers both `ConnectionReset` and `TimedOut` I/O errors — no distinction.
-3. `SessionReport::rejected()` produces `RouteFailed` + `PolicyDenied`; NOT a separate `SessionOutcome`.
+3. `SessionReport::rejected()` produces `RouteFailed` + `PolicyDenied` carrying the rejecting rule id, and the rejection path records the `route_decisions` metric (`record_route_decision(rule, "reject", "rejected")`) before replying; NOT a separate `SessionOutcome`.
 4. Non-extended build: `shadowsocks_metrics` field becomes `Option<()>`.
 5. `HttpOnlyHopHandler` (in `eggress-outbound`) rewrites origin-form to absolute-form for pproxy `httponly` compat — not a general rewriter.
 6. `PrefixedStream` (`accept/prefixed.rs`) replays bytes consumed during detection — every accept path wraps the stream.
-7. `open_route()` maps `RouteError::NoEligibleUpstream` and `RouteError::UnknownGroup` to `PolicyDenied` (`execute/mod.rs`).
+7. `open_route()` maps `RouteError::Rejected { rule, .. }` to `PolicyDenied` (preserving the rule id), and `RouteError::NoEligibleUpstream`/`RouteError::UnknownGroup` to `UpstreamUnavailable` (`execute/mod.rs`).
 8. Concrete hop handlers live in `eggress-outbound`; do not reintroduce a
    server-local registry. Shared helpers (`target_to_socks_addr`,
    classifier) are consumed from `eggress-outbound`, never duplicated.

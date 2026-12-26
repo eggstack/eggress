@@ -77,6 +77,8 @@ A correct hash followed by a malformed CRLF produces `AuthFailed` -- identical t
 
 `trojan_connect` (`tcp.rs:229-274`) performs TLS via `eggress_transport_tls::TlsClientConfigBuilder` with system root certificates. A default config is memoized in a `OnceLock<Arc<rustls::ClientConfig>>` (`tcp.rs:238`). Only successful builds are cached — failed builds are not cached, so later `tls_config=None` calls retry building (never poisoned).
 
+In outbound chains the Trojan hop owns its TLS layer: `trojan://` and `trojan+tls://` perform exactly one handshake because the generic `+tls` wrapper is skipped for TLS-owning handlers. `?insecure` without `+tls` is passed to the handler's insecure verifier, which fails closed with an explicit `TrojanError::Tls` error when no insecure config is available instead of falling back to verified TLS; a `tls_override` combined with `?insecure` is rejected explicitly.
+
 ## Feature gates
 
 No optional features. Dependencies: `sha2`, `subtle`, `rustls`, `tokio-rustls`, `eggress-transport-tls`, plus `thiserror`, `tokio`, `bytes`, `eggress-core`, `eggress-uri`.

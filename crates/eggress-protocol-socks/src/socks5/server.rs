@@ -155,6 +155,9 @@ fn parse_socks_addr(atyp: u8, rest: &[u8]) -> Result<(SocksAddr, &[u8]), Socks5E
                 return Err(Socks5Error::UnexpectedEof);
             }
             let len = rest[0] as usize;
+            if len == 0 {
+                return Err(Socks5Error::MalformedMessage("empty domain".into()));
+            }
             if rest.len() < 1 + len + 2 {
                 return Err(Socks5Error::UnexpectedEof);
             }
@@ -371,6 +374,9 @@ pub async fn read_connect_request<R: AsyncRead + Unpin>(
         }
         ATYP_DOMAIN => {
             let len = reader.read_u8().await? as usize;
+            if len == 0 {
+                return Err(Socks5Error::MalformedMessage("empty domain".into()));
+            }
             let mut domain = vec![0u8; len];
             reader.read_exact(&mut domain).await?;
             let domain = String::from_utf8(domain)
@@ -420,6 +426,9 @@ pub async fn read_socks5_request<R: AsyncRead + Unpin>(
         }
         ATYP_DOMAIN => {
             let len = reader.read_u8().await? as usize;
+            if len == 0 {
+                return Err(Socks5Error::MalformedMessage("empty domain".into()));
+            }
             let mut domain = vec![0u8; len];
             reader.read_exact(&mut domain).await?;
             let domain = String::from_utf8(domain)
@@ -1169,5 +1178,22 @@ mod tests {
         let pkt = vec![0x00, 0x01, 0x00, ATYP_IPV4, 1, 2, 3, 4, 0x00, 0x50];
         let result = decode_socks5_udp_datagram(&pkt);
         assert!(matches!(result, Err(UdpCodecError::BadReserved)));
+    }
+
+    #[tokio::test]
+    async fn zero_length_domain_rejected_in_all_tcp_parsers() {
+        let empty_domain = [0x05u8, 0x01, 0x00, ATYP_DOMAIN, 0x00, 0x00, 0x50];
+        assert!(matches!(
+            parse_connect_request(&empty_domain),
+            Err(Socks5Error::MalformedMessage(_))
+        ));
+        assert!(matches!(
+            read_connect_request(&mut &empty_domain[..]).await,
+            Err(Socks5Error::MalformedMessage(_))
+        ));
+        assert!(matches!(
+            read_socks5_request(&mut &empty_domain[..]).await,
+            Err(Socks5Error::MalformedMessage(_))
+        ));
     }
 }

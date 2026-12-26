@@ -96,10 +96,13 @@ where
 {
     let mut buf = [0u8; 1];
     stream.read_exact(&mut buf).await?;
-    if buf[0] == HANDSHAKE_REJECT {
-        return Err(ProtocolError::AuthFailed);
+    match buf[0] {
+        HANDSHAKE_ACCEPT => Ok(()),
+        HANDSHAKE_REJECT => Err(ProtocolError::AuthFailed),
+        other => Err(ProtocolError::ConfigInvalid(format!(
+            "invalid reverse handshake response byte: {other:#04x}"
+        ))),
     }
-    Ok(())
 }
 
 /// Write the 1-byte handshake response (accept).
@@ -139,6 +142,44 @@ where
 /// so callers can log it without leaking credentials. The full raw bytes are
 /// only retained for the duration of the auth phase and then dropped.
 pub async fn server_auth_handshake<S>(
+    stream: &mut S,
+    expected_user: Option<&str>,
+    expected_pass: Option<&str>,
+) -> Result<String, ProtocolError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    server_auth_handshake_with_timeout(stream, expected_user, expected_pass, None).await
+}
+
+/// Server-side auth handshake with an optional deadline covering the
+/// credential read and the accept/reject reply write.
+///
+/// `None` preserves the historical unbounded behavior. A deadline expiry is
+/// reported as `ProtocolError::Io` with `ErrorKind::TimedOut`; the error never
+/// contains credential bytes.
+pub async fn server_auth_handshake_with_timeout<S>(
+    stream: &mut S,
+    expected_user: Option<&str>,
+    expected_pass: Option<&str>,
+    deadline: Option<std::time::Duration>,
+) -> Result<String, ProtocolError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let handshake = server_auth_handshake_inner(stream, expected_user, expected_pass);
+    match deadline {
+        Some(limit) => tokio::time::timeout(limit, handshake).await.map_err(|_| {
+            ProtocolError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "reverse auth handshake timed out",
+            ))
+        })?,
+        None => handshake.await,
+    }
+}
+
+async fn server_auth_handshake_inner<S>(
     stream: &mut S,
     expected_user: Option<&str>,
     expected_pass: Option<&str>,
@@ -521,5 +562,46 @@ mod tests {
         drop(conn_a);
         drop(conn_b);
         let _ = relay_handle.await;
+    }
+
+    #[tokio::test]
+    async fn read_handshake_requires_exact_accept_byte() {
+        for (byte, expected) in [
+            (HANDSHAKE_ACCEPT, Ok(())),
+            (HANDSHAKE_REJECT, Err("auth")),
+            (0x7f, Err("invalid")),
+        ] {
+            let (mut reader, mut writer) = tokio::io::duplex(8);
+            writer.write_all(&[byte]).await.unwrap();
+            match expected {
+                Ok(()) => read_handshake(&mut reader).await.unwrap(),
+                Err(kind) => {
+                    let error = read_handshake(&mut reader).await.unwrap_err();
+                    match kind {
+                        "auth" => assert!(matches!(error, ProtocolError::AuthFailed)),
+                        _ => assert!(matches!(error, ProtocolError::ConfigInvalid(_))),
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn server_auth_handshake_with_timeout_releases_stalled_peer() {
+        let (mut server_side, _client_side) = tokio::io::duplex(64);
+        let result = server_auth_handshake_with_timeout(
+            &mut server_side,
+            Some("user"),
+            Some("pass"),
+            Some(std::time::Duration::from_millis(20)),
+        )
+        .await;
+        match result {
+            Err(ProtocolError::Io(error)) => {
+                assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+                assert!(!error.to_string().contains("pass"));
+            }
+            other => panic!("expected timeout error, got {other:?}"),
+        }
     }
 }

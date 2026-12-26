@@ -56,7 +56,7 @@ pub fn classify_upstream_chain(chain: &ProxyChainSpec) -> UpstreamCapabilities {
         1 => {
             let hop = &chain.hops[0];
             if hop.protocols.len() == 1 {
-                classify_single_protocol(hop.protocols[0])
+                classify_single_protocol(hop.protocols[0], hop.credentials.is_some())
             } else if hop.protocols.contains(&ProtocolSpec::Quic)
                 && hop.protocols.iter().any(|protocol| {
                     matches!(
@@ -98,18 +98,30 @@ pub fn classify_upstream_chain(chain: &ProxyChainSpec) -> UpstreamCapabilities {
         _ => {
             let udp_supported = chain.hops.iter().all(|hop| {
                 hop.protocols.len() == 1
-                    && matches!(
-                        hop.protocols[0],
-                        ProtocolSpec::Socks5 | ProtocolSpec::Shadowsocks
-                    )
+                    && match hop.protocols[0] {
+                        ProtocolSpec::Socks5 => true,
+                        ProtocolSpec::Shadowsocks => hop.credentials.is_some(),
+                        _ => false,
+                    }
             });
             UpstreamCapabilities {
                 tcp_connect: CapabilityResult::Supported,
                 udp_associate: if udp_supported {
                     CapabilityResult::Supported
                 } else {
+                    let all_udp_protocols = chain.hops.iter().all(|hop| {
+                        hop.protocols.len() == 1
+                            && matches!(
+                                hop.protocols[0],
+                                ProtocolSpec::Socks5 | ProtocolSpec::Shadowsocks
+                            )
+                    });
                     CapabilityResult::UnsupportedChain {
-                        reason: "multi-hop contains a non-UDP protocol".to_string(),
+                        reason: if all_udp_protocols {
+                            "multi-hop contains a credential-less Shadowsocks hop".to_string()
+                        } else {
+                            "multi-hop contains a non-UDP protocol".to_string()
+                        },
                     }
                 },
             }
@@ -117,7 +129,7 @@ pub fn classify_upstream_chain(chain: &ProxyChainSpec) -> UpstreamCapabilities {
     }
 }
 
-fn classify_single_protocol(protocol: ProtocolSpec) -> UpstreamCapabilities {
+fn classify_single_protocol(protocol: ProtocolSpec, has_credentials: bool) -> UpstreamCapabilities {
     match protocol {
         ProtocolSpec::Http | ProtocolSpec::HttpOnly => UpstreamCapabilities {
             tcp_connect: CapabilityResult::Supported,
@@ -131,9 +143,19 @@ fn classify_single_protocol(protocol: ProtocolSpec) -> UpstreamCapabilities {
                 protocol: "Socks4".to_string(),
             },
         },
-        ProtocolSpec::Socks5 | ProtocolSpec::Shadowsocks => UpstreamCapabilities {
+        ProtocolSpec::Socks5 => UpstreamCapabilities {
             tcp_connect: CapabilityResult::Supported,
             udp_associate: CapabilityResult::Supported,
+        },
+        ProtocolSpec::Shadowsocks => UpstreamCapabilities {
+            tcp_connect: CapabilityResult::Supported,
+            udp_associate: if has_credentials {
+                CapabilityResult::Supported
+            } else {
+                CapabilityResult::UnsupportedProtocol {
+                    protocol: "Shadowsocks (missing credentials)".to_string(),
+                }
+            },
         },
         ProtocolSpec::ShadowsocksR => UpstreamCapabilities {
             tcp_connect: CapabilityResult::Supported,
@@ -291,12 +313,42 @@ mod tests {
 
     #[test]
     fn single_shadowsocks_hop() {
-        let c = chain(vec![hop(vec![ProtocolSpec::Shadowsocks])]);
+        let c = chain(vec![hop_with_creds(vec![ProtocolSpec::Shadowsocks])]);
         let caps = classify_upstream_chain(&c);
         assert!(caps.is_tcp_supported());
         assert!(caps.is_udp_supported());
         assert_eq!(caps.tcp_connect, CapabilityResult::Supported);
         assert_eq!(caps.udp_associate, CapabilityResult::Supported);
+    }
+
+    #[test]
+    fn single_shadowsocks_hop_without_credentials_udp_unsupported() {
+        let c = chain(vec![hop(vec![ProtocolSpec::Shadowsocks])]);
+        let caps = classify_upstream_chain(&c);
+        assert!(caps.is_tcp_supported());
+        assert!(!caps.is_udp_supported());
+        assert_eq!(
+            caps.udp_associate,
+            CapabilityResult::UnsupportedProtocol {
+                protocol: "Shadowsocks (missing credentials)".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn multi_hop_shadowsocks_without_credentials_udp_unsupported() {
+        let c = chain(vec![
+            hop_with_creds(vec![ProtocolSpec::Shadowsocks]),
+            hop(vec![ProtocolSpec::Shadowsocks]),
+        ]);
+        let caps = classify_upstream_chain(&c);
+        assert!(caps.is_tcp_supported());
+        assert!(!caps.is_udp_supported());
+        assert!(matches!(
+            caps.udp_associate,
+            CapabilityResult::UnsupportedChain { ref reason }
+                if reason.starts_with("multi-hop")
+        ));
     }
 
     #[test]

@@ -37,6 +37,20 @@ fn extract_shadowsocks_creds(
     }
 }
 
+/// A hop that the composed multi-hop UDP relay can handle. Mirrors the
+/// per-hop checks in `udp_capability` for multi-hop chains.
+fn hop_supports_composed_udp(hop: &eggress_uri::ProxyHopSpec) -> bool {
+    if hop.protocols.len() != 1 {
+        return false;
+    }
+    match hop.protocols[0] {
+        ProtocolSpec::Socks5 => true,
+        #[cfg(feature = "shadowsocks")]
+        ProtocolSpec::Shadowsocks => extract_shadowsocks_creds(hop).is_some(),
+        _ => false,
+    }
+}
+
 pub fn udp_capability(chain: &ProxyChainSpec) -> UdpRelayCapability {
     match chain.hops.len() {
         0 => UdpRelayCapability::UnsupportedProtocol {
@@ -119,9 +133,7 @@ pub fn udp_capability_from_chain(chain: &ProxyChainSpec) -> UdpRelayCapability {
                     },
                     _ => UdpRelayCapability::SupportedSocks5,
                 }
-            } else if chain.hops.iter().all(|hop| {
-                hop.protocols.len() == 1 && matches!(hop.protocols[0], ProtocolSpec::Socks5)
-            }) {
+            } else if chain.hops.iter().all(hop_supports_composed_udp) {
                 UdpRelayCapability::SupportedComposed
             } else {
                 UdpRelayCapability::UnsupportedMultiHop
@@ -194,6 +206,12 @@ mod tests {
             plugins: Vec::new(),
             auth_prefix: None,
         }
+    }
+
+    fn shadowsocks_hop_with_creds() -> ProxyHopSpec {
+        let mut hop = hop_with_creds(vec![ProtocolSpec::Shadowsocks]);
+        hop.credentials.as_mut().unwrap().username = "aes-256-gcm".to_string();
+        hop
     }
 
     #[cfg(not(feature = "shadowsocks"))]
@@ -352,6 +370,18 @@ mod tests {
 
     #[test]
     fn from_chain_matches_original_shadowsocks() {
+        let c = chain(vec![shadowsocks_hop_with_creds()]);
+        let original = udp_capability(&c);
+        let new = udp_capability_from_chain(&c);
+        assert!(matches!(
+            original,
+            UdpRelayCapability::SupportedShadowsocks { .. }
+        ));
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
+    }
+
+    #[test]
+    fn from_chain_matches_original_shadowsocks_invalid_method() {
         let c = chain(vec![hop_with_creds(vec![ProtocolSpec::Shadowsocks])]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
@@ -361,6 +391,28 @@ mod tests {
     #[test]
     fn from_chain_matches_original_shadowsocks_no_creds() {
         let c = chain(vec![hop(vec![ProtocolSpec::Shadowsocks])]);
+        let original = udp_capability(&c);
+        let new = udp_capability_from_chain(&c);
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
+    }
+
+    #[test]
+    fn from_chain_matches_original_multi_hop_shadowsocks_with_creds() {
+        let c = chain(vec![
+            shadowsocks_hop_with_creds(),
+            hop(vec![ProtocolSpec::Socks5]),
+        ]);
+        let original = udp_capability(&c);
+        let new = udp_capability_from_chain(&c);
+        assert_eq!(format!("{original:?}"), format!("{:?}", new));
+    }
+
+    #[test]
+    fn from_chain_matches_original_multi_hop_shadowsocks_no_creds() {
+        let c = chain(vec![
+            shadowsocks_hop_with_creds(),
+            hop(vec![ProtocolSpec::Shadowsocks]),
+        ]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
         assert_eq!(format!("{original:?}"), format!("{:?}", new));

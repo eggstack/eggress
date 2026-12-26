@@ -170,13 +170,6 @@ impl eggress_server::UdpService for RuntimeUdpService {
         let udp_config = self.udp_config.clone();
         let listener = listener.to_string();
         Box::pin(async move {
-            let assoc = registry
-                .create_association(&listener, client_tcp_peer, identity, generation)
-                .await?;
-            // No direct registry increment here: the spawned relay records
-            // the canonical subsystem counter, promoted exactly once by the
-            // metrics bridge at render time (see eggress-metrics docs).
-
             let relay_socket =
                 std::sync::Arc::new(tokio::net::UdpSocket::bind(udp_config.bind).await?);
             let local_addr = relay_socket.local_addr()?;
@@ -184,6 +177,12 @@ impl eggress_server::UdpService for RuntimeUdpService {
             let advertised_ip =
                 compute_advertise_ip(udp_config.advertise, local_addr.ip(), client_tcp_peer)?;
             let relay_addr = std::net::SocketAddr::new(advertised_ip, local_addr.port());
+
+            // Register only after all fallible setup succeeds so bind/advertise
+            // failures and cancellation cannot leak an association slot.
+            let assoc = registry
+                .create_association(&listener, client_tcp_peer, identity, generation)
+                .await?;
 
             let relay_config = eggress_udp::relay::RelayConfig {
                 routing: routing as Arc<dyn RouteService>,

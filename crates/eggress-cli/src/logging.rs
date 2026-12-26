@@ -10,8 +10,14 @@ use crate::cli::LogFormat;
 /// Install process-wide logging with an explicit [`LogFormat`].
 /// An explicit `RUST_LOG` environment value remains authoritative.
 pub fn init_logging(format: LogFormat) {
+    init_logging_with_filter(format, "info");
+}
+
+/// Install process-wide logging with a format and a default filter used only
+/// when `RUST_LOG` is unset. An explicit `RUST_LOG` remains authoritative.
+pub fn init_logging_with_filter(format: LogFormat, default_filter: &str) {
     let builder = fmt().with_env_filter(
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter)),
     );
 
     match format {

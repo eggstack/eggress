@@ -156,15 +156,21 @@ pub(crate) fn compile_matcher(
             ));
         }
     }
+    // A rule with no legacy matcher fields is a catch-all, matching the
+    // documented `[[rules]]` shorthand and `any = true`.
     if rule.any.unwrap_or(false)
         || (rule.host_exact.is_none()
             && rule.host_suffix.is_none()
             && rule.host_regex.is_none()
-            && rule.destination_port.is_none())
+            && rule.destination_port.is_none()
+            && rule.destination_port_regex.is_none())
     {
         return Ok(eggress_routing::MatchExpr::Any);
     }
-    Err(ConfigError::validation(&rule.id, "ambiguous matcher"))
+    Err(ConfigError::validation(
+        &rule.id,
+        "rule must specify at most one legacy matcher field",
+    ))
 }
 
 const MAX_EXPRESSION_DEPTH: usize = 10;
@@ -198,6 +204,20 @@ pub(crate) fn compile_match_config_limited(
 
     match config {
         MatchExprConfig::Composite(composite) => {
+            let composite_keys = [
+                composite.all.is_some(),
+                composite.any_of.is_some(),
+                composite.not.is_some(),
+            ]
+            .into_iter()
+            .filter(|present| *present)
+            .count();
+            if composite_keys != 1 {
+                return Err(ConfigError::validation(
+                    "match",
+                    "composite must have exactly one of: all, any_of, not",
+                ));
+            }
             if let Some(ref all) = composite.all {
                 if all.is_empty() {
                     return Err(ConfigError::validation("match.all", "must not be empty"));
@@ -329,7 +349,10 @@ pub(crate) fn compile_leaf_matcher(
     }
 
     match matchers.len() {
-        0 => Ok(eggress_routing::MatchExpr::Any),
+        0 => Err(ConfigError::validation(
+            "match",
+            "leaf matcher must specify at least one condition",
+        )),
         1 => match matchers.into_iter().next() {
             Some(m) => Ok(m),
             None => Err(ConfigError::validation(
@@ -433,7 +456,7 @@ pub(crate) fn compile_rules(
         for (idx, compat) in compat_rules.into_iter().enumerate() {
             compiled_rules.push(eggress_routing::CompiledRule {
                 id: eggress_routing::RuleId(Arc::from(format!("rules-file-{}", idx + 1).as_str())),
-                matcher: eggress_routing::MatchExpr::HostRegex(compat.pattern),
+                matcher: eggress_routing::MatchExpr::HostPortRegex(compat.pattern),
                 action: group_ids
                     .iter()
                     .next()

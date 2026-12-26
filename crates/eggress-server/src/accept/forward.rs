@@ -47,7 +47,6 @@ pub(crate) async fn parse_connect_request<W: AsyncWrite + Unpin>(
 
     // Parse Proxy-Authorization header
     let mut proxy_auth = None;
-    let mut parsed_username: Option<String> = None;
     for line in lines {
         if line.is_empty() {
             break;
@@ -55,9 +54,6 @@ pub(crate) async fn parse_connect_request<W: AsyncWrite + Unpin>(
         if let Some((name, value)) = parse_header_line_str(line) {
             if name.eq_ignore_ascii_case("Proxy-Authorization") {
                 proxy_auth = parse_basic_auth(&value);
-                if let Some((user, _)) = &proxy_auth {
-                    parsed_username = Some(user.clone());
-                }
             }
         }
     }
@@ -66,30 +62,31 @@ pub(crate) async fn parse_connect_request<W: AsyncWrite + Unpin>(
     // intentionally ignores credentials on the new connection, matching the
     // pproxy AuthTable behavior.
     let cached = cached_identity(auth, peer_ip);
-    if cached.is_none() {
-        if let Some((username, password, _)) = auth_credentials(auth) {
-            match proxy_auth {
-                Some((user, pass)) => {
-                    use subtle::ConstantTimeEq;
-                    let user_ok: bool = user.as_bytes().ct_eq(username.as_bytes()).into();
-                    let pass_ok: bool = pass.as_bytes().ct_eq(password.as_bytes()).into();
-                    if !user_ok || !pass_ok {
-                        let _ = write_proxy_auth_required(stream).await;
-                        return Err(AcceptError::AuthenticationFailed);
-                    }
-                }
-                None => {
+    let identity = if let Some(identity) = cached {
+        identity
+    } else if let Some((username, password, _)) = auth_credentials(auth) {
+        match proxy_auth {
+            Some((user, pass)) => {
+                use subtle::ConstantTimeEq;
+                let user_ok: bool = user.as_bytes().ct_eq(username.as_bytes()).into();
+                let pass_ok: bool = pass.as_bytes().ct_eq(password.as_bytes()).into();
+                if !user_ok || !pass_ok {
                     let _ = write_proxy_auth_required(stream).await;
                     return Err(AcceptError::AuthenticationFailed);
                 }
             }
+            None => {
+                let _ = write_proxy_auth_required(stream).await;
+                return Err(AcceptError::AuthenticationFailed);
+            }
         }
-    }
-
-    let identity = cached.unwrap_or(match parsed_username {
-        Some(user) => ClientIdentity::Username(user),
-        None => ClientIdentity::Anonymous,
-    });
+        // The username is reported from the verified credential pair, not
+        // from unauthenticated header content.
+        ClientIdentity::Username(username.to_string())
+    } else {
+        // An unauthenticated listener ignores Proxy-Authorization entirely.
+        ClientIdentity::Anonymous
+    };
     if matches!(identity, ClientIdentity::Username(_)) {
         record_authenticated(auth, peer_ip, &identity);
     }
@@ -134,6 +131,14 @@ pub(crate) async fn read_http_head<R: AsyncBufRead + Unpin>(
         }
         head_buf.extend_from_slice(&line);
 
+        if line.ends_with(b"\n") && !line.ends_with(b"\r\n") {
+            return Err(AcceptError::Protocol(
+                eggress_protocol_http::HttpError::MalformedRequest(
+                    "bare LF in request head".into(),
+                )
+                .into(),
+            ));
+        }
         if line.ends_with(b"\r\n") {
             header_count += 1;
             if header_count > MAX_HEADER_LINES {

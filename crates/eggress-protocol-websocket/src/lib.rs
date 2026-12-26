@@ -19,6 +19,22 @@ use crate::error::WebSocketError;
 
 const DEFAULT_MAX_MESSAGE_SIZE: usize = 8 * 1024 * 1024;
 
+fn bounded_config(
+    config: Option<tokio_tungstenite::tungstenite::protocol::WebSocketConfig>,
+    max_message_size: usize,
+) -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+    let config = config.unwrap_or_default();
+    let max_message = config
+        .max_message_size
+        .map_or(max_message_size, |value| value.min(max_message_size));
+    let max_frame = config
+        .max_frame_size
+        .map_or(max_message_size, |value| value.min(max_message_size));
+    config
+        .max_message_size(Some(max_message))
+        .max_frame_size(Some(max_frame))
+}
+
 pub struct WebSocketStreamAdapter<S> {
     read_half: SplitStream<WebSocketStream<S>>,
     write_half: SplitSink<WebSocketStream<S>, Message>,
@@ -246,9 +262,12 @@ impl WebSocketTunnelServer {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let ws_stream = tokio_tungstenite::accept_async(stream)
-            .await
-            .map_err(|e| WebSocketError::Handshake(e.to_string()))?;
+        let ws_stream = tokio_tungstenite::accept_async_with_config(
+            stream,
+            Some(bounded_config(None, self.max_message_size)),
+        )
+        .await
+        .map_err(|e| WebSocketError::Handshake(e.to_string()))?;
 
         Ok(WebSocketStreamAdapter::new(ws_stream, self.max_message_size).into_boxed())
     }
@@ -270,9 +289,12 @@ impl WebSocketTunnelServer {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let ws_stream = tokio_tungstenite::accept_async_with_config(stream, Some(config))
-            .await
-            .map_err(|e| WebSocketError::Handshake(e.to_string()))?;
+        let ws_stream = tokio_tungstenite::accept_async_with_config(
+            stream,
+            Some(bounded_config(Some(config), self.max_message_size)),
+        )
+        .await
+        .map_err(|e| WebSocketError::Handshake(e.to_string()))?;
 
         Ok(WebSocketStreamAdapter::new(ws_stream, self.max_message_size).into_boxed())
     }
@@ -311,7 +333,7 @@ where
         credentials.map(|(user, pass)| (user.to_string(), Zeroizing::new(pass.to_string())));
     let accepted_user = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
     let accepted_user_for_callback = accepted_user.clone();
-    let ws_stream = tokio_tungstenite::accept_hdr_async(
+    let ws_stream = tokio_tungstenite::accept_hdr_async_with_config(
         stream,
         move |request: &Request, response: Response| {
             let Some((expected_user, expected_password)) = expected.as_ref() else {
@@ -339,6 +361,7 @@ where
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(user);
             Ok(response)
         },
+        Some(bounded_config(None, max_message_size)),
     )
     .await
     .map_err(|e| WebSocketError::Handshake(e.to_string()))?;
@@ -356,8 +379,14 @@ where
 fn parse_basic_auth(value: &str) -> Option<(String, Zeroizing<String>)> {
     // Shared predicate: keep in lockstep with `parse_basic_auth` in
     // crates/eggress-protocol-http/src/connect/server.rs (same accept/reject rules).
-    let encoded = value.trim().strip_prefix("Basic ")?;
-    let encoded = encoded.trim();
+    let trimmed = value.trim();
+    let (scheme, rest) = trimmed
+        .split_once([' ', '\t'])
+        .map_or((trimmed, ""), |(scheme, rest)| (scheme, rest));
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let encoded = rest.trim();
     // Bound the Base64 decode allocation: 4096-char fields encode to at
     // most ~11 KiB, so anything larger cannot be valid.
     if encoded.is_empty() || encoded.len() > 12_288 {
@@ -393,9 +422,13 @@ impl WebSocketTunnelClient {
     }
 
     pub async fn connect(&self, url: &str) -> Result<BoxStream, WebSocketError> {
-        let (ws_stream, _) = tokio_tungstenite::connect_async(url)
-            .await
-            .map_err(|e| WebSocketError::Connect(e.to_string()))?;
+        let (ws_stream, _) = tokio_tungstenite::connect_async_with_config(
+            url,
+            Some(bounded_config(None, self.max_message_size)),
+            false,
+        )
+        .await
+        .map_err(|e| WebSocketError::Connect(e.to_string()))?;
 
         Ok(WebSocketStreamAdapter::new(ws_stream, self.max_message_size).into_boxed())
     }
@@ -405,9 +438,13 @@ impl WebSocketTunnelClient {
         url: &str,
         config: tokio_tungstenite::tungstenite::protocol::WebSocketConfig,
     ) -> Result<BoxStream, WebSocketError> {
-        let (ws_stream, _) = tokio_tungstenite::connect_async_with_config(url, Some(config), false)
-            .await
-            .map_err(|e| WebSocketError::Connect(e.to_string()))?;
+        let (ws_stream, _) = tokio_tungstenite::connect_async_with_config(
+            url,
+            Some(bounded_config(Some(config), self.max_message_size)),
+            false,
+        )
+        .await
+        .map_err(|e| WebSocketError::Connect(e.to_string()))?;
 
         Ok(WebSocketStreamAdapter::new(ws_stream, self.max_message_size).into_boxed())
     }
@@ -420,9 +457,13 @@ impl WebSocketTunnelClient {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let (ws_stream, _) = tokio_tungstenite::client_async(url, stream)
-            .await
-            .map_err(|e| WebSocketError::Connect(e.to_string()))?;
+        let (ws_stream, _) = tokio_tungstenite::client_async_with_config(
+            url,
+            stream,
+            Some(bounded_config(None, self.max_message_size)),
+        )
+        .await
+        .map_err(|e| WebSocketError::Connect(e.to_string()))?;
 
         Ok(WebSocketStreamAdapter::new(ws_stream, self.max_message_size).into_boxed())
     }
@@ -436,9 +477,13 @@ impl WebSocketTunnelClient {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let (ws_stream, _) = tokio_tungstenite::client_async_with_config(url, stream, Some(config))
-            .await
-            .map_err(|e| WebSocketError::Connect(e.to_string()))?;
+        let (ws_stream, _) = tokio_tungstenite::client_async_with_config(
+            url,
+            stream,
+            Some(bounded_config(Some(config), self.max_message_size)),
+        )
+        .await
+        .map_err(|e| WebSocketError::Connect(e.to_string()))?;
 
         Ok(WebSocketStreamAdapter::new(ws_stream, self.max_message_size).into_boxed())
     }
@@ -801,5 +846,71 @@ mod tests {
         assert_eq!(&reply, b"over-stream!");
 
         server_handle.await.unwrap();
+    }
+
+    #[test]
+    fn test_bounded_config_clamps_limit() {
+        let defaulted = bounded_config(None, 1024);
+        assert_eq!(defaulted.max_message_size, Some(1024));
+        assert_eq!(defaulted.max_frame_size, Some(1024));
+
+        let smaller = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+            .max_message_size(Some(100))
+            .max_frame_size(Some(200));
+        let preserved = bounded_config(Some(smaller), 1024);
+        assert_eq!(preserved.max_message_size, Some(100));
+        assert_eq!(preserved.max_frame_size, Some(200));
+
+        let expansive = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+            .max_message_size(Some(64 * 1024 * 1024))
+            .max_frame_size(Some(64 * 1024 * 1024));
+        let clamped = bounded_config(Some(expansive), 1024);
+        assert_eq!(clamped.max_message_size, Some(1024));
+        assert_eq!(clamped.max_frame_size, Some(1024));
+    }
+
+    #[tokio::test]
+    async fn test_accept_upgrade_with_config_respects_adapter_limit() {
+        let server_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_addr = server_listener.local_addr().unwrap();
+
+        let server_handle = tokio::spawn(async move {
+            let (stream, _) = server_listener.accept().await.unwrap();
+            let server = WebSocketTunnelServer::new(1024);
+            let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+                .max_message_size(Some(64 * 1024 * 1024))
+                .max_frame_size(Some(64 * 1024 * 1024));
+            let mut bs = server
+                .accept_upgrade_with_config(stream, config)
+                .await
+                .unwrap();
+            let mut buf = [0u8; 2048];
+            assert!(bs.read_exact(&mut buf).await.is_err());
+        });
+
+        let (ws_stream, _) = tokio_tungstenite::connect_async(format!("ws://{server_addr}"))
+            .await
+            .unwrap();
+        let (mut sink, _stream) = ws_stream.split();
+        sink.send(Message::Binary(vec![0u8; 2048].into()))
+            .await
+            .unwrap();
+        server_handle.await.unwrap();
+    }
+
+    #[test]
+    fn test_parse_basic_auth_scheme_is_case_insensitive() {
+        let encoded = base64::engine::general_purpose::STANDARD.encode("alice:s3cret");
+        for header in [
+            format!("Basic {encoded}"),
+            format!("basic {encoded}"),
+            format!("BASIC\t{encoded}"),
+        ] {
+            let (user, pass) = parse_basic_auth(&header).unwrap();
+            assert_eq!(user, "alice");
+            assert_eq!(&*pass, "s3cret");
+        }
+        assert!(parse_basic_auth(&format!("Bearer {encoded}")).is_none());
+        assert!(parse_basic_auth("Basic !!!").is_none());
     }
 }

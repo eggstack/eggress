@@ -43,7 +43,7 @@ impl RawTunnelListener {
     pub async fn run(&self) -> Result<(), RawTunnelError> {
         loop {
             let (stream, peer) = self.listener.accept().await?;
-            let Ok(permit) = self.semaphore.clone().acquire_owned().await else {
+            let Ok(permit) = self.semaphore.clone().try_acquire_owned() else {
                 tracing::warn!("raw tunnel connection limit reached, rejecting {}", peer);
                 drop(stream);
                 continue;
@@ -71,8 +71,12 @@ async fn handle_raw_connection(
         .connect_with_options(
             &target,
             &ConnectOptions {
+                // The target is operator-configured (commonly loopback or a
+                // private host), so the reserved literal-IP rejection would
+                // make the tunnel unusable. Domain targets still reject
+                // private/reserved DNS results to block rebinding.
                 enforce_dns_rebinding_check,
-                enforce_literal_ip_check: enforce_dns_rebinding_check,
+                enforce_literal_ip_check: false,
                 ..ConnectOptions::default()
             },
         )
@@ -230,11 +234,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_reserved_literal_target_is_rejected() {
-        let tunnel_listener =
-            RawTunnelListener::bind("127.0.0.1:0", "127.0.0.1:1".parse().unwrap())
-                .await
-                .unwrap();
+    async fn test_private_literal_target_is_allowed_by_bind() {
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        let upstream_handle = tokio::spawn(async move {
+            let (mut stream, _) = upstream_listener.accept().await.unwrap();
+            let mut buf = [0u8; 32];
+            let n = stream.read(&mut buf).await.unwrap();
+            stream.write_all(&buf[..n]).await.unwrap();
+        });
+
+        let target: TargetAddr = format!("{}:{}", upstream_addr.ip(), upstream_addr.port())
+            .parse()
+            .unwrap();
+        let tunnel_listener = RawTunnelListener::bind("127.0.0.1:0", target)
+            .await
+            .unwrap();
+        let tunnel_addr = tunnel_listener.local_addr().unwrap();
+        let tunnel_handle = tokio::spawn(async move {
+            tunnel_listener.run().await.unwrap();
+        });
+
+        let mut client = TcpStream::connect(tunnel_addr).await.unwrap();
+        client.write_all(b"loopback").await.unwrap();
+        let mut response = [0u8; 8];
+        client.read_exact(&mut response).await.unwrap();
+        assert_eq!(&response, b"loopback");
+
+        tunnel_handle.abort();
+        upstream_handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_loopback_domain_target_still_rejected() {
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        let target: TargetAddr = format!("localhost:{}", upstream_addr.port())
+            .parse()
+            .unwrap();
+        let tunnel_listener = RawTunnelListener::bind("127.0.0.1:0", target)
+            .await
+            .unwrap();
         let tunnel_addr = tunnel_listener.local_addr().unwrap();
         let tunnel_handle = tokio::spawn(async move {
             tunnel_listener.run().await.unwrap();
@@ -248,6 +288,33 @@ mod tests {
                 .unwrap();
         assert_eq!(result.unwrap(), 0);
 
+        tunnel_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn test_connection_limit_rejects_immediately() {
+        let tunnel_listener =
+            RawTunnelListener::bind_unchecked("127.0.0.1:0", "127.0.0.1:1".parse().unwrap())
+                .await
+                .unwrap();
+        let semaphore = tunnel_listener.semaphore.clone();
+        let held: Vec<_> = (0..DEFAULT_MAX_CONNECTIONS)
+            .map(|_| semaphore.clone().try_acquire_owned().unwrap())
+            .collect();
+        let tunnel_addr = tunnel_listener.local_addr().unwrap();
+        let tunnel_handle = tokio::spawn(async move {
+            tunnel_listener.run().await.unwrap();
+        });
+
+        let mut client = TcpStream::connect(tunnel_addr).await.unwrap();
+        let mut byte = [0u8; 1];
+        let result =
+            tokio::time::timeout(std::time::Duration::from_secs(1), client.read(&mut byte))
+                .await
+                .unwrap();
+        assert_eq!(result.unwrap(), 0);
+
+        drop(held);
         tunnel_handle.abort();
     }
 }

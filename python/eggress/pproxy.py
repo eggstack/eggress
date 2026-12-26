@@ -201,7 +201,7 @@ def check_pproxy_args(args: Sequence[str]) -> CompatibilityReport:
 
     warn_diags: list[Diagnostic] = []
     for w in result.warnings:
-        code = getattr(w, "category", "warning")
+        code = getattr(w, "code", None) or getattr(w, "category", "warning")
         # Use the native tier from the structured diagnostic; fall back to
         # the Rust-level manifest_tier_for_category mapping.  Do NOT
         # maintain a separate Python tier table.
@@ -211,34 +211,45 @@ def check_pproxy_args(args: Sequence[str]) -> CompatibilityReport:
             feature_id=None,
             tier=native_tier,
             message=getattr(w, "message", str(w)),
-            suggestion=None,
+            suggestion=getattr(w, "suggestion", None),
         ))
 
     unsupported_diags: list[Diagnostic] = []
     for u in result.unsupported:
         feat = getattr(u, "feature", None)
-        # Use the native tier from the structured diagnostic for
-        # unsupported features.  Do NOT maintain a separate Python
-        # intentional-non-parity set; the Rust reporter owns that mapping.
+        # Use the native code and tier from the structured diagnostic.
+        # Do NOT maintain a separate Python classification table.
+        native_code = getattr(u, "code", None) or "unsupported_protocol"
         native_tier = getattr(u, "tier", None)
         unsupported_diags.append(Diagnostic(
-            code="unsupported_protocol",
+            code=native_code,
             feature_id=feat,
             tier=native_tier,
             message=getattr(u, "message", str(u)),
-            suggestion=None,
+            suggestion=getattr(u, "suggestion", None),
         ))
 
     diagnostics = list(warn_diags) + list(unsupported_diags)
     tier = result.tier
 
+    def _redact_uri_arg(uri: str) -> str:
+        try:
+            return redact_pproxy_uri(uri)
+        except Exception:
+            return "<redacted>"
+
     parsed_uris: dict[str, UriInfo] = {}
+    raw_args: list[str] = []
     i = 0
     arg_list = list(args)
     while i < len(arg_list):
-        if arg_list[i] in ("-l", "-r", "--listen", "--remote") and i + 1 < len(arg_list):
+        arg = arg_list[i]
+        raw_args.append(_redact_uri_arg(arg) if "://" in arg else arg)
+        if arg in ("-l", "-r", "--listen", "--remote") and i + 1 < len(arg_list):
             uri = arg_list[i + 1]
-            parsed_uris[uri] = check_pproxy_uri(uri)
+            redacted = _redact_uri_arg(uri)
+            raw_args.append(redacted)
+            parsed_uris[redacted] = check_pproxy_uri(uri)
             i += 2
         else:
             i += 1
@@ -275,7 +286,7 @@ def check_pproxy_args(args: Sequence[str]) -> CompatibilityReport:
         features=features,
         toml=redact_config_toml(result.toml) if result.toml else None,
         parsed_uris=parsed_uris,
-        raw_args=list(args),
+        raw_args=raw_args,
     )
 
 
@@ -995,15 +1006,22 @@ def explain_pproxy_uri(uri: str) -> dict:
 # --- Route explanation and upstream test helpers ---
 
 
-def route_explain(config_toml: str, target: str) -> dict:
+def route_explain(
+    config_toml: str,
+    target: str,
+    listener: str | None = None,
+    protocol: str | None = None,
+) -> dict:
     """Explain which rule/upstream group/scheduler applies for a target.
 
     Compiles the given TOML config and runs the routing engine against the
-    target address. Returns a dict with: target, listener, protocol, transport,
-    matched_rule, action, upstream_group, scheduler, eligible_upstreams,
-    selected_upstream, chain, generation.
+    target address. Optional listener and protocol values set the route
+    request context (defaults: empty listener, socks5 protocol). Returns a
+    dict with: target, listener, protocol, transport, matched_rule, action,
+    upstream_group, scheduler, eligible_upstreams, selected_upstream, chain,
+    generation.
     """
-    return _route_explain(config_toml, target)
+    return _route_explain(config_toml, target, listener, protocol)
 
 
 def check_upstream(uri: str, timeout: float = 5.0) -> dict:

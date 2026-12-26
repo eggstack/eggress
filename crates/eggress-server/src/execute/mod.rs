@@ -13,7 +13,7 @@ use eggress_core::BoxStream;
 use eggress_core::{TargetAddr, TargetHost};
 use eggress_outbound::target_to_socks_addr;
 use eggress_routing::{RouteRequest, SelectedRoute};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 /// Concrete outbound chain-executor factory (single authority in
 /// `eggress-outbound`; re-exported here so listener sessions and
@@ -326,15 +326,36 @@ fn failure_reason_label(error: &SessionOpenError) -> &'static str {
     }
 }
 
+struct RouteOpenError {
+    error: SessionOpenError,
+    rule_id: Option<String>,
+}
+
 async fn open_route(
     config: &ConnectionConfig,
     request: &RouteRequest<'_>,
-) -> Result<OpenedRoute, SessionOpenError> {
-    let selected = config.routing.route(request).map_err(|e| match e {
-        eggress_routing::RouteError::Rejected { .. } => SessionOpenError::PolicyDenied,
-        eggress_routing::RouteError::NoEligibleUpstream(_)
-        | eggress_routing::RouteError::UnknownGroup(_) => SessionOpenError::UpstreamUnavailable,
-    })?;
+) -> Result<OpenedRoute, RouteOpenError> {
+    let selected = match config.routing.route(request) {
+        Ok(selected) => selected,
+        Err(eggress_routing::RouteError::Rejected { rule, reason }) => {
+            let rule_id = rule.0.to_string();
+            tracing::debug!(rule = %rule_id, %reason, "route rejected by policy");
+            if let Some(metrics) = &config.metrics {
+                metrics.record_route_decision(&rule_id, "reject", "rejected");
+            }
+            return Err(RouteOpenError {
+                error: SessionOpenError::PolicyDenied,
+                rule_id: Some(rule_id),
+            });
+        }
+        Err(eggress_routing::RouteError::NoEligibleUpstream(_))
+        | Err(eggress_routing::RouteError::UnknownGroup(_)) => {
+            return Err(RouteOpenError {
+                error: SessionOpenError::UpstreamUnavailable,
+                rule_id: None,
+            });
+        }
+    };
 
     let route = route_description(&selected);
     let (rule_id, upstream_group, upstream_id, selection_reason) = route_metadata(&selected);
@@ -422,7 +443,10 @@ async fn open_route(
             if let (Some(metrics), Some(protocol)) = (&config.metrics, upstream_protocol) {
                 metrics.record_upstream_failure(protocol, failure_reason_label(&e));
             }
-            Err(e)
+            Err(RouteOpenError {
+                error: e,
+                rule_id: None,
+            })
         }
         Err(_timeout) => {
             if let Some(metrics) = &config.metrics {
@@ -430,7 +454,10 @@ async fn open_route(
                     metrics.record_upstream_failure(protocol, "timeout");
                 }
             }
-            Err(SessionOpenError::Timeout)
+            Err(RouteOpenError {
+                error: SessionOpenError::Timeout,
+                rule_id: None,
+            })
         }
     }
 }
@@ -524,13 +551,186 @@ async fn execute_tunnel(
                 },
             }
         }
-        Err(SessionOpenError::PolicyDenied) => {
+        Err(RouteOpenError {
+            error: SessionOpenError::PolicyDenied,
+            rule_id,
+        }) => {
             let _ = reply::send_tunnel_failure(&mut pending, &SessionOpenError::PolicyDenied).await;
-            SessionReport::rejected(protocol, target, "reject".to_string())
+            SessionReport::rejected(
+                protocol,
+                target,
+                rule_id.unwrap_or_else(|| "reject".to_string()),
+            )
         }
-        Err(error) => {
+        Err(RouteOpenError { error, .. }) => {
             let _ = reply::send_tunnel_failure(&mut pending, &error).await;
             SessionReport::open_failed(error, protocol, target, "error".to_string())
+        }
+    }
+}
+
+struct H2StreamAdapter {
+    reader: eggress_protocol_http::H2StreamRead,
+    writer: eggress_protocol_http::H2StreamWrite,
+}
+
+impl AsyncRead for H2StreamAdapter {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.reader).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for H2StreamAdapter {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.writer).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.writer).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.writer).poll_shutdown(cx)
+    }
+}
+
+fn h2_failure_status(error: &SessionOpenError) -> http::StatusCode {
+    match error {
+        SessionOpenError::PolicyDenied => http::StatusCode::FORBIDDEN,
+        SessionOpenError::Timeout => http::StatusCode::GATEWAY_TIMEOUT,
+        _ => http::StatusCode::BAD_GATEWAY,
+    }
+}
+
+fn send_h2_failure(
+    response: &mut h2::server::SendResponse<bytes::Bytes>,
+    error: &SessionOpenError,
+) {
+    let status = h2_failure_status(error);
+    let reply = http::Response::builder()
+        .status(status)
+        .body(())
+        .expect("static response builds");
+    if let Err(send_error) = response.send_response(reply, true) {
+        tracing::debug!("H2 send {} response failed: {send_error}", status.as_u16());
+    }
+}
+
+/// Execute a CONNECT stream on an HTTP/2 listener. The 200 response is deferred
+/// until the upstream route has been opened so route failures produce an HTTP
+/// error status instead of a successful tunnel that immediately closes.
+pub(crate) async fn execute_h2_tunnel(
+    request_body: h2::RecvStream,
+    mut response: h2::server::SendResponse<bytes::Bytes>,
+    target: TargetAddr,
+    identity: eggress_core::ClientIdentity,
+    config: &ConnectionConfig,
+) -> SessionReport {
+    let protocol = Some("h2".to_string());
+    let target_string = Some(target.to_string());
+
+    let request = RouteRequest {
+        target: &target,
+        source: config.context.source,
+        listener: &config.context.listener,
+        inbound_protocol: eggress_core::ProtocolId::Http2,
+        identity: &identity,
+        transport: eggress_routing::TransportKind::Tcp,
+    };
+
+    match open_route(config, &request).await {
+        Ok(opened) => {
+            let route = opened.route_description;
+            let rule_id = opened.rule_id;
+            let upstream_group = opened.upstream_group;
+            let upstream_id = opened.upstream_id;
+            let selection_reason = opened.selection_reason;
+            let _active_lease = opened.active_lease;
+
+            let send_stream = match response.send_response(
+                http::Response::builder()
+                    .status(http::StatusCode::OK)
+                    .body(())
+                    .expect("static response builds"),
+                false,
+            ) {
+                Ok(stream) => stream,
+                Err(error) => {
+                    tracing::debug!("H2 send 200 response failed: {error}");
+                    return SessionReport {
+                        protocol,
+                        target: target_string,
+                        route,
+                        bytes_upstream: 0,
+                        bytes_downstream: 0,
+                        outcome: SessionOutcome::ClientProtocolError,
+                        failure: Some(FailureCategory::Protocol),
+                        rule_id,
+                        upstream_group,
+                        upstream_id,
+                        selection_reason,
+                    };
+                }
+            };
+            let client: BoxStream = Box::new(H2StreamAdapter {
+                reader: eggress_protocol_http::H2StreamRead::new(request_body),
+                writer: eggress_protocol_http::H2StreamWrite::new(send_stream),
+            });
+            let result = relay(client, opened.stream).await;
+            tracing::debug!(
+                "relay complete: upstream={}B downstream={}B reason={:?}",
+                result.bytes_upstream,
+                result.bytes_downstream,
+                result.termination_reason
+            );
+            let (outcome, failure) = match result.termination_reason {
+                eggress_core::relay::TerminationReason::Error => {
+                    (SessionOutcome::RelayFailed, Some(FailureCategory::Relay))
+                }
+                _ => (SessionOutcome::Completed, None),
+            };
+            SessionReport {
+                protocol,
+                target: target_string,
+                route,
+                bytes_upstream: result.bytes_upstream,
+                bytes_downstream: result.bytes_downstream,
+                outcome,
+                failure,
+                rule_id,
+                upstream_group,
+                upstream_id,
+                selection_reason,
+            }
+        }
+        Err(RouteOpenError {
+            error: SessionOpenError::PolicyDenied,
+            rule_id,
+        }) => {
+            send_h2_failure(&mut response, &SessionOpenError::PolicyDenied);
+            SessionReport::rejected(
+                protocol,
+                target_string,
+                rule_id.unwrap_or_else(|| "reject".to_string()),
+            )
+        }
+        Err(RouteOpenError { error, .. }) => {
+            send_h2_failure(&mut response, &error);
+            SessionReport::open_failed(error, protocol, target_string, "error".to_string())
         }
     }
 }
@@ -684,44 +884,47 @@ async fn execute_http_forward(
 
                 total_bytes_upstream += head_bytes + body_report.wire_bytes;
 
-                let forward_result =
-                    match eggress_protocol_http::forward_response(&mut opened.stream, &mut client)
-                        .await
-                    {
-                        Ok(result) => result,
-                        Err(eggress_protocol_http::HttpError::UpgradeUnsupported) => {
-                            let _ = reply::send_http_upgrade_unsupported(&mut client).await;
-                            return SessionReport {
-                                protocol: None,
-                                target: last_target,
-                                route: last_route,
-                                bytes_upstream: total_bytes_upstream,
-                                bytes_downstream: total_bytes_downstream,
-                                outcome: SessionOutcome::RelayFailed,
-                                failure: Some(FailureCategory::Protocol),
-                                rule_id: last_rule_id,
-                                upstream_group: last_upstream_group,
-                                upstream_id: last_upstream_id,
-                                selection_reason: last_selection_reason,
-                            };
-                        }
-                        Err(_e) => {
-                            let _ = client.shutdown().await;
-                            return SessionReport {
-                                protocol: None,
-                                target: last_target,
-                                route: last_route,
-                                bytes_upstream: total_bytes_upstream,
-                                bytes_downstream: total_bytes_downstream,
-                                outcome: SessionOutcome::RelayFailed,
-                                failure: Some(FailureCategory::Relay),
-                                rule_id: last_rule_id,
-                                upstream_group: last_upstream_group,
-                                upstream_id: last_upstream_id,
-                                selection_reason: last_selection_reason,
-                            };
-                        }
-                    };
+                let forward_result = match eggress_protocol_http::forward_response_for_method(
+                    &mut opened.stream,
+                    &mut client,
+                    &request.method,
+                )
+                .await
+                {
+                    Ok(result) => result,
+                    Err(eggress_protocol_http::HttpError::UpgradeUnsupported) => {
+                        let _ = reply::send_http_upgrade_unsupported(&mut client).await;
+                        return SessionReport {
+                            protocol: None,
+                            target: last_target,
+                            route: last_route,
+                            bytes_upstream: total_bytes_upstream,
+                            bytes_downstream: total_bytes_downstream,
+                            outcome: SessionOutcome::RelayFailed,
+                            failure: Some(FailureCategory::Protocol),
+                            rule_id: last_rule_id,
+                            upstream_group: last_upstream_group,
+                            upstream_id: last_upstream_id,
+                            selection_reason: last_selection_reason,
+                        };
+                    }
+                    Err(_e) => {
+                        let _ = client.shutdown().await;
+                        return SessionReport {
+                            protocol: None,
+                            target: last_target,
+                            route: last_route,
+                            bytes_upstream: total_bytes_upstream,
+                            bytes_downstream: total_bytes_downstream,
+                            outcome: SessionOutcome::RelayFailed,
+                            failure: Some(FailureCategory::Relay),
+                            rule_id: last_rule_id,
+                            upstream_group: last_upstream_group,
+                            upstream_id: last_upstream_id,
+                            selection_reason: last_selection_reason,
+                        };
+                    }
+                };
 
                 total_bytes_downstream += forward_result.report.bytes_forwarded;
 
@@ -763,13 +966,20 @@ async fn execute_http_forward(
                     }
                 }
             }
-            Err(SessionOpenError::PolicyDenied) => {
+            Err(RouteOpenError {
+                error: SessionOpenError::PolicyDenied,
+                rule_id,
+            }) => {
                 let _ =
                     reply::send_http_forward_failure(&mut client, &SessionOpenError::PolicyDenied)
                         .await;
-                return SessionReport::rejected(None, last_target, "reject".to_string());
+                return SessionReport::rejected(
+                    None,
+                    last_target,
+                    rule_id.unwrap_or_else(|| "reject".to_string()),
+                );
             }
-            Err(error) => {
+            Err(RouteOpenError { error, .. }) => {
                 let _ = reply::send_http_forward_failure(&mut client, &error).await;
                 return SessionReport::open_failed(error, None, last_target, "error".to_string());
             }

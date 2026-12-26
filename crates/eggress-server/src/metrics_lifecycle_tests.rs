@@ -10,6 +10,7 @@ struct RecordingMetrics {
     terminals: AtomicUsize,
     auth_failures: AtomicUsize,
     terminal_reports: Mutex<Vec<execute::SessionOutcome>>,
+    route_decisions: Mutex<Vec<(String, String, String)>>,
 }
 
 impl RecordingMetrics {
@@ -19,6 +20,7 @@ impl RecordingMetrics {
             terminals: AtomicUsize::new(0),
             auth_failures: AtomicUsize::new(0),
             terminal_reports: Mutex::new(Vec::new()),
+            route_decisions: Mutex::new(Vec::new()),
         }
     }
 }
@@ -40,7 +42,13 @@ impl SessionMetrics for RecordingMetrics {
     fn record_auth_failure(&self) {
         self.auth_failures.fetch_add(1, Ordering::SeqCst);
     }
-    fn record_route_decision(&self, _: &str, _: &str, _: &str) {}
+    fn record_route_decision(&self, rule: &str, action: &str, outcome: &str) {
+        self.route_decisions.lock().unwrap().push((
+            rule.to_string(),
+            action.to_string(),
+            outcome.to_string(),
+        ));
+    }
     fn record_upstream_open(&self, _: &str, _: &str) {}
     fn record_upstream_failure(&self, _: &str, _: &str) {}
 }
@@ -270,8 +278,65 @@ async fn no_double_finalization_for_route_failure() {
         report.outcome,
         execute::SessionOutcome::RouteFailed | execute::SessionOutcome::ClientProtocolError
     ));
+    assert_eq!(report.rule_id.as_deref(), Some("block"));
 
     let m = &*metrics;
     assert_eq!(m.starts.load(Ordering::SeqCst), 1);
     assert_eq!(m.terminals.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        m.route_decisions.lock().unwrap().as_slice(),
+        [(
+            "block".to_string(),
+            "reject".to_string(),
+            "rejected".to_string()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn connect_route_rejection_reports_rule_id_and_metric() {
+    let rules = vec![eggress_routing::CompiledRule {
+        id: eggress_routing::RuleId(std::sync::Arc::from("block-tunnel")),
+        matcher: eggress_routing::MatchExpr::Any,
+        action: eggress_routing::RouteActionSpec::Reject(eggress_core::RejectReason::Blocked),
+    }];
+    let routing: Arc<dyn eggress_routing::RouteService> =
+        Arc::new(Router::new(rules, eggress_routing::RouteActionSpec::Direct));
+    let metrics = Arc::new(RecordingMetrics::new());
+    let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let m = metrics.clone();
+    let proxy_jh = tokio::spawn(async move {
+        let (stream, _) = proxy_listener.accept().await.unwrap();
+        let boxed: eggress_core::BoxStream = Box::new(stream);
+        let mut cfg = metrics_config(m);
+        cfg.routing = routing;
+        serve_connection(boxed, cfg).await
+    });
+
+    let mut stream = tokio::net::TcpStream::connect(proxy_addr).await.unwrap();
+    let request = "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n";
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    assert!(
+        String::from_utf8_lossy(&response).contains("403"),
+        "expected 403 rejection, got: {}",
+        String::from_utf8_lossy(&response)
+    );
+
+    let report = proxy_jh.await.unwrap();
+    assert!(matches!(
+        report.outcome,
+        execute::SessionOutcome::RouteFailed
+    ));
+    assert_eq!(report.rule_id.as_deref(), Some("block-tunnel"));
+    assert_eq!(
+        metrics.route_decisions.lock().unwrap().as_slice(),
+        [(
+            "block-tunnel".to_string(),
+            "reject".to_string(),
+            "rejected".to_string()
+        )]
+    );
 }

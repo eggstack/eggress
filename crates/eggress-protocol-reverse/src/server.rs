@@ -1,5 +1,5 @@
 use crate::metrics::ReverseMetrics;
-use crate::{redact_auth, server_auth_handshake, ControlState, ProtocolError};
+use crate::{redact_auth, server_auth_handshake_with_timeout, ControlState, ProtocolError};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -28,7 +28,8 @@ pub struct ReverseServerConfig {
     pub auth_password: Option<String>,
     /// Maximum concurrent control connections.
     pub max_control_connections: u32,
-    /// Read timeout in milliseconds (for idle control connections).
+    /// Read timeout in milliseconds, applied to the auth handshake and to
+    /// idle control connections. Zero disables both deadlines.
     pub read_timeout_ms: u64,
     /// Optional list of allowed external bind addresses. When `Some` and
     /// non-empty, the server rejects bind addresses not in the list.
@@ -501,10 +502,13 @@ impl ReverseServer {
         // Authenticate if configured
         let redacted = if config.auth_username.is_some() && config.auth_password.is_some() {
             let authenticating_start = Instant::now();
-            let result = server_auth_handshake(
+            let auth_timeout = (config.read_timeout_ms > 0)
+                .then(|| std::time::Duration::from_millis(config.read_timeout_ms));
+            let result = server_auth_handshake_with_timeout(
                 &mut boxed,
                 config.auth_username.as_deref(),
                 config.auth_password.as_deref(),
+                auth_timeout,
             )
             .await;
             let elapsed = authenticating_start.elapsed().as_millis() as u64;

@@ -46,7 +46,8 @@ fn presence_changed<T>(old: &Option<T>, new: &Option<T>) -> bool {
 /// - Transparent/unix listener configuration
 /// - Process-level settings (log format, log level, shutdown grace)
 /// - Timeout configuration
-/// - Admin bind address
+/// - Admin bind address, auth material, metrics toggle, and allowed hosts
+/// - Reverse tunnel topology (servers and clients spawn once at startup)
 ///
 /// **UDP-specific reload semantics:**
 /// - UDP limits apply to new associations only; existing associations keep their limits.
@@ -327,6 +328,8 @@ pub fn classify_reload_config(
             admin.enabled,
             admin.bind.as_str(),
             admin.allowed_hosts.as_slice(),
+            admin.metrics,
+            admin.auth.as_ref(),
         )
     });
     let new_admin_endpoint = new_config.admin.as_ref().map(|admin| {
@@ -334,11 +337,14 @@ pub fn classify_reload_config(
             admin.enabled,
             admin.bind.as_str(),
             admin.allowed_hosts.as_slice(),
+            admin.metrics,
+            admin.auth.as_ref(),
         )
     });
     if old_admin_endpoint != new_admin_endpoint {
         return Err(
-            "admin endpoint bind/allowed_hosts configuration changed; restart required".to_string(),
+            "admin endpoint bind/allowed_hosts/auth/metrics configuration changed; restart required"
+                .to_string(),
         );
     }
 

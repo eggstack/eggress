@@ -298,32 +298,51 @@ impl ReverseClient {
             Box::new(tcp)
         };
 
-        // Authenticate
+        // Authenticate. The configured read timeout also bounds the
+        // handshake so a stalled server cannot pin the client indefinitely.
         let authenticating_start = Instant::now();
-        if let (Some(ref username), Some(ref password)) =
+        let handshake_timeout = (self.config.read_timeout_ms > 0)
+            .then(|| Duration::from_millis(self.config.read_timeout_ms));
+        let authenticated = if let (Some(ref username), Some(ref password)) =
             (&self.config.auth_username, &self.config.auth_password)
         {
-            client_auth_handshake(&mut boxed, username, password).await?;
-            if let Some(ref m) = self.metrics {
-                m.record_state_duration(
-                    ControlState::Authenticating,
-                    authenticating_start.elapsed().as_millis() as u64,
-                );
-            }
+            let handshake = client_auth_handshake(&mut boxed, username, password);
+            match handshake_timeout {
+                Some(limit) => tokio::time::timeout(limit, handshake).await.map_err(|_| {
+                    ProtocolError::Io(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "reverse auth handshake timed out",
+                    ))
+                })?,
+                None => handshake.await,
+            }?;
+            true
+        } else {
+            // No auth: just read the handshake response
+            let handshake = crate::read_handshake(&mut boxed);
+            match handshake_timeout {
+                Some(limit) => tokio::time::timeout(limit, handshake).await.map_err(|_| {
+                    ProtocolError::Io(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "reverse handshake timed out",
+                    ))
+                })?,
+                None => handshake.await,
+            }?;
+            false
+        };
+        if let Some(ref m) = self.metrics {
+            m.record_state_duration(
+                ControlState::Authenticating,
+                authenticating_start.elapsed().as_millis() as u64,
+            );
+        }
+        if authenticated {
             info!(
                 state = ?ControlState::Authenticating,
                 "authentication successful"
             );
-        } else {
-            // No auth: just read the handshake response
-            crate::read_handshake(&mut boxed).await?;
-            if let Some(ref m) = self.metrics {
-                m.record_state_duration(
-                    ControlState::Authenticating,
-                    authenticating_start.elapsed().as_millis() as u64,
-                );
-            }
-        };
+        }
 
         if let Some(ref m) = self.metrics {
             m.record_stream_opened();

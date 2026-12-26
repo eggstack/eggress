@@ -275,10 +275,23 @@ impl WritePump {
             } else {
                 WriteCommand::Barrier(waiter)
             };
-            if sender.try_send(command).is_err() {
-                return Err(PumpError::Failed(
-                    "drain failed: write pump stopped".to_string(),
-                ));
+            if let Err(error) = sender.try_send(command) {
+                use tokio::sync::mpsc::error::TrySendError;
+                let operation = if eof { "write_eof" } else { "drain" };
+                return match error {
+                    TrySendError::Full(_) => Err(PumpError::Failed(format!(
+                        "{operation} failed: write buffer full"
+                    ))),
+                    TrySendError::Closed(_) => {
+                        if let Ok(mut state) = self.status.lock() {
+                            state.terminal_error = Some("write pump stopped".to_string());
+                            state.closed = true;
+                        }
+                        Err(PumpError::Failed(format!(
+                            "{operation} failed: write pump stopped"
+                        )))
+                    }
+                };
             }
         }
         let result = runtime.block_on(receiver);
@@ -288,9 +301,10 @@ impl WritePump {
                 "{} failed: {error}",
                 if eof { "write_eof" } else { "drain" }
             ))),
-            Err(_) => Err(PumpError::Failed(
-                "drain failed: write pump stopped".to_string(),
-            )),
+            Err(_) => Err(PumpError::Failed(format!(
+                "{} failed: write pump stopped",
+                if eof { "write_eof" } else { "drain" }
+            ))),
         }
     }
 

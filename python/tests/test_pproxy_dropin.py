@@ -403,7 +403,7 @@ class TestCompatibilityReport:
                     ), f"invalid tier {d.tier!r} for {d.code}"
         # Spot-check specific categories via translate + diagnostics
         for args, category, expected_tier in [
-            (["-l", "socks5://127.0.0.1:0", "--log", "/dev/null"], "log-file", "compatible_with_warning"),
+            (["-l", "socks5://127.0.0.1:0", "--pac", "/proxy.pac"], "pac-serving", "compatible_with_warning"),
         ]:
             report = check_pproxy_args(args)
             matching = [d for d in report.diagnostics if d.code == category]
@@ -427,7 +427,7 @@ class TestCompatibilityReport:
 
         This pins the corrected aggregate ordering: a single invocation
         carrying both a ``native_equivalent`` warning (``--reuse``) and a
-        ``compatible_with_warning`` warning (``--log``) must aggregate to
+        ``compatible_with_warning`` warning (``--pac``) must aggregate to
         ``compatible_with_warning`` rather than ``native_equivalent``.
         """
         report = check_pproxy_args(
@@ -435,7 +435,7 @@ class TestCompatibilityReport:
                 "-l", "socks5://127.0.0.1:0",
                 "-r", "http://proxy:8080",
                 "--reuse",
-                "--log", "/dev/null",
+                "--pac", "/proxy.pac",
             ]
         )
         # A compatible warning must dominate a native_equivalent warning.
@@ -514,8 +514,13 @@ class TestCredentialRedaction:
 
     def test_compatibility_report_no_creds(self):
         report = check_pproxy_args(
-            ["-l", "socks5://user:pass@127.0.0.1:0"]
+            ["-l", "socks5://user:secretpass@127.0.0.1:0"]
         )
-        # The raw_args contain the original URI, but TOML should be redacted
         assert report.toml is not None
         assert '"pass"' not in report.toml
+        assert "secretpass" not in report.toml
+        assert "secretpass" not in " ".join(report.raw_args)
+        assert "user" not in " ".join(report.raw_args)
+        assert any("****:****@" in arg for arg in report.raw_args)
+        assert all("secretpass" not in key for key in report.parsed_uris)
+        assert any("****:****@" in key for key in report.parsed_uris)

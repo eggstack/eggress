@@ -38,19 +38,30 @@ impl PyConnection {
     #[new]
     #[pyo3(signature = (uris, /, *args))]
     fn new(py: Python<'_>, uris: &Bound<'_, PySequence>, args: Vec<String>) -> PyResult<Self> {
-        let mut all_args: Vec<String> = Vec::new();
+        let mut uri_values: Vec<String> = Vec::new();
         for i in 0..uris.len()? {
-            all_args.push(uris.get_item(i)?.extract::<String>()?);
+            uri_values.push(uris.get_item(i)?.extract::<String>()?);
         }
-        all_args.extend(args);
 
-        if all_args.is_empty() {
+        if uri_values.is_empty() && args.is_empty() {
             return Err(ConnectionError::new_err(
                 "at least one URI argument is required",
             ));
         }
 
-        let parsed = eggress_pproxy_compat::PproxyArgs::parse(&all_args)
+        // Positional URI arguments mean -l first plus -r for the rest;
+        // normalize them to flags so strict invocation validation distinguishes
+        // supported pproxy flags from positional parser violations.
+        let mut pproxy_argv: Vec<String> = Vec::new();
+        for (index, uri) in uri_values.iter().enumerate() {
+            pproxy_argv.push(if index == 0 { "-l" } else { "-r" }.to_string());
+            pproxy_argv.push(uri.clone());
+        }
+        pproxy_argv.extend(args);
+
+        let parsed = eggress_pproxy_compat::PproxyArgs::parse(&pproxy_argv)
+            .map_err(|e| ConnectionError::new_err(format!("argument parse error: {e}")))?;
+        eggress_pproxy_compat::validate_invocation(&parsed)
             .map_err(|e| ConnectionError::new_err(format!("argument parse error: {e}")))?;
 
         // Typed native translation: intermediates -> TOML (display) + RuntimeConfig
@@ -82,7 +93,7 @@ impl PyConnection {
         PY_CONNECTION_LIVE_COUNT.fetch_add(1, Ordering::Relaxed);
 
         Ok(Self {
-            state: Arc::new(AtomicU8::new(STATE_CREATED)),
+            state: Arc::new(AtomicU8::new(STATE_CONNECTED)),
             handle: Mutex::new(Some(handle)),
             config_toml: output_toml,
             bound_addr: bound,

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import warnings
-from typing import Any, Optional
+from typing import Any
 
-from eggress._asyncio import AsyncBridge, CloseWaiter, LoopAffinityError
-from eggress.connection import Connection, ConnectionState
+from eggress._asyncio import AsyncBridge, CloseWaiter, LoopAffinityError, wrap_blocking_call
+from eggress.connection import Connection, ConnectionError, ConnectionState
 
 
 class AsyncConnection:
@@ -14,6 +14,9 @@ class AsyncConnection:
     Lifecycle invariants:
 
     - Created inside a running event loop; binds on first use.
+    - Construction never blocks the event loop; the native connection starts
+      lazily on :meth:`open`, ``async with``, or the first awaited lifecycle
+      operation.
     - Cross-loop use raises :class:`LoopAffinityError` before any native
       work begins.
     - Cancellation propagates to the executor future (best-effort).
@@ -37,7 +40,15 @@ class AsyncConnection:
             pass
     """
 
-    __slots__ = ("_conn", "_loop", "_bridge", "_waiter", "_closed")
+    __slots__ = (
+        "_conn",
+        "_loop",
+        "_bridge",
+        "_waiter",
+        "_closed",
+        "_uris",
+        "_start_task",
+    )
 
     def __init__(self, *uris: str, **kwargs: Any) -> None:
         try:
@@ -47,15 +58,24 @@ class AsyncConnection:
                 "AsyncConnection must be created inside a running event loop. "
                 "Use Connection for synchronous usage."
             )
-        self._conn = Connection(*uris, **kwargs)
+        if kwargs:
+            unexpected = ", ".join(sorted(kwargs))
+            raise TypeError(f"unexpected keyword argument(s): {unexpected}")
+        if not uris:
+            raise ConnectionError("at least one URI argument is required")
+        self._uris = tuple(uris)
+        self._conn: Connection | None = None
+        self._start_task: asyncio.Task[Connection] | None = None
         self._bridge = AsyncBridge(label="AsyncConnection")
         self._waiter = CloseWaiter()
         self._closed = False
 
     @classmethod
     async def open(cls, *uris: str, **kwargs: Any) -> AsyncConnection:
-        """Create an AsyncConnection on the current running loop."""
-        return cls(*uris, **kwargs)
+        """Create an AsyncConnection on the current running loop and start it."""
+        conn = cls(*uris, **kwargs)
+        await conn._ensure_started()
+        return conn
 
     def _check_loop(self) -> None:
         """Verify we're being called from the correct event loop."""
@@ -69,32 +89,99 @@ class AsyncConnection:
                 f"but called from loop {current_loop!r}"
             )
 
+    def _on_start_done(self, task: "asyncio.Task[Connection]") -> None:
+        if task.cancelled():
+            if self._start_task is task:
+                self._start_task = None
+            return
+        error = task.exception()
+        if error is not None:
+            if self._start_task is task:
+                self._start_task = None
+            return
+        conn = task.result()
+        if self._conn is None:
+            self._conn = conn
+        if self._closed and not conn.closed:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    async def _ensure_started(self) -> Connection:
+        """Start the native connection off the event loop, once."""
+        self._check_loop()
+        if self._conn is not None:
+            if self._closed:
+                raise ConnectionError("AsyncConnection is closed")
+            return self._conn
+        if self._closed:
+            raise ConnectionError("AsyncConnection is closed")
+        task = self._start_task
+        if task is None:
+            task = asyncio.ensure_future(wrap_blocking_call(Connection, *self._uris))
+            self._start_task = task
+            task.add_done_callback(self._on_start_done)
+        try:
+            conn = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            if self._start_task is task:
+                self._start_task = None
+            raise
+        if self._closed:
+            if not conn.closed:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            raise ConnectionError("AsyncConnection is closed")
+        self._conn = conn
+        return conn
+
     @property
     def state(self) -> str:
         self._check_loop()
+        if self._closed:
+            return ConnectionState.CLOSED.value
+        if self._conn is None:
+            if self._start_task is not None and not self._start_task.done():
+                return ConnectionState.CONNECTING.value
+            return ConnectionState.CREATED.value
         return self._conn.state
 
     @property
     def closed(self) -> bool:
-        return self._closed or self._conn.closed
+        return self._closed or (
+            self._conn is not None and self._conn.closed
+        )
 
     @property
     def config(self) -> str:
         self._check_loop()
+        if self._conn is None:
+            return ""
         return self._conn.config
 
     @property
     def peername(self) -> tuple[str, int] | None:
         self._check_loop()
+        if self._conn is None:
+            return None
         return self._conn.peername
 
     @property
     def sockname(self) -> tuple[str, int] | None:
         self._check_loop()
+        if self._conn is None:
+            return None
         return self._conn.sockname
 
     def extra_info(self) -> dict[str, Any]:
         self._check_loop()
+        if self._conn is None:
+            return {"state": self.state}
         return self._conn.extra_info()
 
     async def aclose(self) -> None:
@@ -104,7 +191,19 @@ class AsyncConnection:
             return
 
         async def _cleanup() -> None:
-            await self._bridge.run(self._conn.close)
+            conn = self._conn
+            if conn is None:
+                start_task = self._start_task
+                if start_task is not None and not start_task.done():
+                    try:
+                        await asyncio.shield(start_task)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        return
+                conn = self._conn
+            if conn is not None:
+                await self._bridge.run(conn.close)
 
         await self._waiter.close(_cleanup)
         self._closed = True
@@ -113,12 +212,12 @@ class AsyncConnection:
     async def await_closed(self) -> None:
         """Async wait for close. Idempotent and multi-waiter safe."""
         self._check_loop()
-        if self._closed and self._waiter.is_closed:
-            return
         await self._waiter.wait_closed()
         self._closed = True
 
     async def __aenter__(self) -> AsyncConnection:
+        self._check_loop()
+        await self._ensure_started()
         return self
 
     async def __aexit__(
@@ -133,7 +232,8 @@ class AsyncConnection:
     def __del__(self) -> None:
         if getattr(self, "_closed", True):
             return
-        if not hasattr(self, "_conn") or self._conn.closed:
+        conn = getattr(self, "_conn", None)
+        if conn is not None and conn.closed:
             return
         warnings.warn(
             "AsyncConnection was not properly closed. "
@@ -141,17 +241,24 @@ class AsyncConnection:
             ResourceWarning,
             stacklevel=2,
         )
+        self._closed = True
         try:
-            self._conn.close()
+            if conn is not None:
+                conn.close()
+            else:
+                start_task = getattr(self, "_start_task", None)
+                if start_task is not None and not start_task.done():
+                    start_task.cancel()
         except Exception:
             pass
-        self._closed = True
-        self._bridge.close()
+        bridge = getattr(self, "_bridge", None)
+        if bridge is not None:
+            bridge.close()
 
     def __repr__(self) -> str:
         state = "closed" if self._closed else self.state
         try:
-            sock = self._conn.sockname
+            sock = self._conn.sockname if self._conn is not None else None
         except Exception:
             sock = None
         return f"AsyncConnection(state='{state}', sockname={sock!r})"

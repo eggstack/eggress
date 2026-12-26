@@ -177,6 +177,8 @@ class CloseWaiter:
     - Multiple ``wait_closed()`` callers all unblock simultaneously.
     - If ``close()`` is called while ``wait_closed()`` is in progress,
       all waiters observe the result.
+    - Waiters may live on different event loops/threads; completion is
+      delivered thread-safely to each waiter's own loop.
     - ``wait_closed()`` cancellation does not corrupt internal state.
 
     ``is_closed`` and ``is_closing`` are advisory, lock-free snapshots; do not
@@ -200,35 +202,21 @@ class CloseWaiter:
     __slots__ = (
         "_closed",
         "_closing",
-        "_event",
         "_result",
         "_exception",
         "_lock",
-        "_cleanup_task",
+        "_waiters",
+        "_close_waiters",
     )
 
     def __init__(self) -> None:
         self._closed = False
         self._closing = False
-        self._event: Optional[asyncio.Event] = None
         self._result: Any = None
         self._exception: Optional[BaseException] = None
         self._lock = threading.Lock()
-        self._cleanup_task: Optional[asyncio.Task] = None
-
-    def _get_event(self) -> asyncio.Event:
-        """Return the internal event, creating it lazily under ``_lock``.
-
-        ``asyncio.Event()`` requires a running loop on Python < 3.10.
-        Lazy creation avoids ``RuntimeError`` when the waiter is
-        instantiated outside an async context.  Creating under the lock
-        keeps concurrent marker/waiter threads from each building their
-        own event (which would strand waiters on a discarded object).
-        """
-        with self._lock:
-            if self._event is None:
-                self._event = asyncio.Event()
-            return self._event
+        self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]] = []
+        self._close_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]] = []
 
     @property
     def is_closed(self) -> bool:
@@ -238,75 +226,112 @@ class CloseWaiter:
     def is_closing(self) -> bool:
         return self._closing
 
+    @staticmethod
+    def _wake(entries: list[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]]) -> None:
+        for loop, future in entries:
+            def _resolve(fut: asyncio.Future[None] = future) -> None:
+                if not fut.done():
+                    fut.set_result(None)
+
+            try:
+                loop.call_soon_threadsafe(_resolve)
+            except RuntimeError:
+                # The waiter's loop is already closed; nothing can observe it.
+                pass
+
+    def _remove_waiter(
+        self,
+        waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]],
+        future: asyncio.Future[None],
+    ) -> None:
+        with self._lock:
+            for index, (_, candidate) in enumerate(waiters):
+                if candidate is future:
+                    del waiters[index]
+                    break
+
     def mark_closed(self, result: Any = None) -> None:
         """Mark the close operation as complete.
+
+        Thread-safe.  May be called from any thread, including calls from a
+        thread with no running event loop.
+        """
+        with self._lock:
+            if self._closed:
+                return
+            self._result = result
+            self._exception = None
+            self._closed = True
+            self._closing = False
+            waiters = self._waiters
+            close_waiters = self._close_waiters
+            self._waiters = []
+            self._close_waiters = []
+        self._wake(waiters)
+        self._wake(close_waiters)
+
+    def mark_failed(self, exc: BaseException) -> None:
+        """Mark the close operation as failed with an exception.
 
         Thread-safe.  May be called from any thread.
         """
         with self._lock:
             if self._closed:
                 return
-            self._result = result
-            self._closed = True
-            self._closing = False
-        # Signal the event from the correct thread if possible.
-        event = self._get_event()
-        try:
-            loop = get_running_loop()
-            if loop is not None and loop.is_running():
-                loop.call_soon_threadsafe(event.set)
-            else:
-                event.set()
-        except RuntimeError:
-            event.set()
-
-    def mark_failed(self, exc: BaseException) -> None:
-        """Mark the close operation as failed with an exception.
-
-        Thread-safe.
-        """
-        with self._lock:
-            if self._closed:
-                return
             self._exception = exc
+            self._result = None
             self._closed = True
             self._closing = False
-        event = self._get_event()
-        try:
-            loop = get_running_loop()
-            if loop is not None and loop.is_running():
-                loop.call_soon_threadsafe(event.set)
-            else:
-                event.set()
-        except RuntimeError:
-            event.set()
+            waiters = self._waiters
+            close_waiters = self._close_waiters
+            self._waiters = []
+            self._close_waiters = []
+        self._wake(waiters)
+        self._wake(close_waiters)
 
     async def close(self, cleanup: Optional[Callable[[], Any]] = None) -> None:
         """Initiate close and wait for cleanup to finish.
 
-        Idempotent — second and subsequent calls return immediately.
+        Idempotent — second and subsequent calls wait for the in-progress close
+        and return normally. Cleanup exceptions are recorded for
+        :meth:`wait_closed` instead of being raised by ``close()``.
         """
-        if self._closed:
-            return
-        closing_in_progress = False
-        with self._lock:
-            if self._closing:
-                closing_in_progress = True
-            else:
-                self._closing = True
-
-        if closing_in_progress:
-            # Another close() is in progress — wait for it to complete.
-            # The event must be awaited here; returning the bare coroutine
-            # would skip waiting entirely.
-            await self._get_event().wait()
-            return
+        loop = asyncio.get_running_loop()
+        while True:
+            with self._lock:
+                if self._closed:
+                    return
+                if self._closing:
+                    future = loop.create_future()
+                    self._close_waiters.append((loop, future))
+                    owner = False
+                else:
+                    self._closing = True
+                    owner = True
+            if owner:
+                break
+            try:
+                await future
+            except asyncio.CancelledError:
+                self._remove_waiter(self._close_waiters, future)
+                raise
+            finally:
+                self._remove_waiter(self._close_waiters, future)
+            # The owner may have been cancelled; re-check and either observe
+            # completion or take over the close.
 
         if cleanup is not None:
             try:
                 result = cleanup()
                 if asyncio.iscoroutine(result):
                     await result
+            except asyncio.CancelledError:
+                with self._lock:
+                    self._closing = False
+                    close_waiters = self._close_waiters
+                    self._close_waiters = []
+                self._wake(close_waiters)
+                raise
             except BaseException as exc:
                 self.mark_failed(exc)
                 return
@@ -317,12 +342,35 @@ class CloseWaiter:
         """Block until :meth:`mark_closed` or :meth:`mark_failed` is called.
 
         Returns the result passed to ``mark_closed()``, or re-raises the
-        exception passed to ``mark_failed()``.
+        exception passed to ``mark_failed()``. Safe to call from a different
+        event loop (or thread) than the one that completed the close.
         """
-        await self._get_event().wait()
-        if self._exception is not None:
-            raise self._exception
-        return self._result
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if self._closed:
+                exception = self._exception
+                result = self._result
+                future = None
+            else:
+                future = loop.create_future()
+                self._waiters.append((loop, future))
+                exception = None
+                result = None
+        if future is None:
+            if exception is not None:
+                raise exception
+            return result
+
+        try:
+            await future
+        finally:
+            self._remove_waiter(self._waiters, future)
+        with self._lock:
+            exception = self._exception
+            result = self._result
+        if exception is not None:
+            raise exception
+        return result
 
 
 # ---------------------------------------------------------------------------

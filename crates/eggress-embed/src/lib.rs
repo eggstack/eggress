@@ -567,8 +567,10 @@ impl EggressHandle {
     /// Reload configuration from a file.
     pub fn reload_toml_file(&self, path: impl AsRef<Path>) -> Result<ReloadOutcome, EggressError> {
         let path = path.as_ref();
-        let contents = std::fs::read_to_string(path)
-            .map_err(|e| EggressError::Reload(format!("failed to read {path:?}: {e}")))?;
+        let contents = std::fs::read_to_string(path).map_err(|e| {
+            self.state.runtime_metrics.record_reload(false);
+            EggressError::Reload(format!("failed to read {path:?}: {e}"))
+        })?;
         self.reload_toml_str(&contents)
     }
 

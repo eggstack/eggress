@@ -97,14 +97,7 @@ pub fn prepare(argv: &[String]) -> Result<PreparedAction, PrepareFailure> {
         return Ok(PreparedAction::PrintHelp);
     }
 
-    if let Some(flag) = pproxy_args.strict_parser_violations().first() {
-        return Err(PrepareFailure {
-            code: EXIT_CLI_PARSE_ERROR,
-            message: format!("unknown option or positional argument '{flag}'"),
-        });
-    }
-
-    if let Err(e) = pproxy_args.validate_strict_values() {
+    if let Err(e) = eggress_pproxy_compat::validate_invocation(&pproxy_args) {
         return Err(PrepareFailure {
             code: EXIT_CLI_PARSE_ERROR,
             message: e.to_string(),

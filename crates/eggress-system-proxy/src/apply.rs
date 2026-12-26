@@ -304,10 +304,12 @@ pub fn generate_revert_commands(rollback: &RollbackState) -> Vec<Command> {
                         "networksetup",
                         vec!["-setwebproxy".into(), svc.into(), "on".into()],
                     ));
-                    commands.push(Command::new(
-                        "networksetup",
-                        vec!["-setwebproxyservers".into(), svc.into(), http.clone()],
-                    ));
+                    let (host, port) = crate::backends::macos::split_host_port(http);
+                    let mut args = vec!["-setwebproxyservers".into(), svc.into(), host];
+                    if !port.is_empty() {
+                        args.push(port);
+                    }
+                    commands.push(Command::new("networksetup", args));
                 }
             }
             if let Some(ref https) = rollback.https_proxy {
@@ -316,14 +318,12 @@ pub fn generate_revert_commands(rollback: &RollbackState) -> Vec<Command> {
                         "networksetup",
                         vec!["-setsecurewebproxy".into(), svc.into(), "on".into()],
                     ));
-                    commands.push(Command::new(
-                        "networksetup",
-                        vec![
-                            "-setsecurewebproxyservers".into(),
-                            svc.into(),
-                            https.clone(),
-                        ],
-                    ));
+                    let (host, port) = crate::backends::macos::split_host_port(https);
+                    let mut args = vec!["-setsecurewebproxyservers".into(), svc.into(), host];
+                    if !port.is_empty() {
+                        args.push(port);
+                    }
+                    commands.push(Command::new("networksetup", args));
                 }
             }
             if let Some(ref socks) = rollback.socks_proxy {
@@ -332,14 +332,12 @@ pub fn generate_revert_commands(rollback: &RollbackState) -> Vec<Command> {
                         "networksetup",
                         vec!["-setsocksfirewallproxy".into(), svc.into(), "on".into()],
                     ));
-                    commands.push(Command::new(
-                        "networksetup",
-                        vec![
-                            "-setsocksfirewallproxyserver".into(),
-                            svc.into(),
-                            socks.clone(),
-                        ],
-                    ));
+                    let (host, port) = crate::backends::macos::split_host_port(socks);
+                    let mut args = vec!["-setsocksfirewallproxyserver".into(), svc.into(), host];
+                    if !port.is_empty() {
+                        args.push(port);
+                    }
+                    commands.push(Command::new("networksetup", args));
                 }
             }
             commands
@@ -624,6 +622,54 @@ mod tests {
         assert!(commands
             .iter()
             .any(|c| c.to_string().contains("setwebproxy")));
+        let restore = commands
+            .iter()
+            .find(|c| c.args.first().map(String::as_str) == Some("-setwebproxyservers"))
+            .expect("restore server command");
+        assert_eq!(
+            restore.args,
+            vec!["-setwebproxyservers", "*Wi-Fi", "proxy", "8080"]
+        );
+    }
+
+    #[test]
+    fn revert_commands_macos_split_ipv6_and_schemeless() {
+        let rollback = RollbackState {
+            timestamp: "12345".to_string(),
+            platform: "macos".to_string(),
+            service: Some("*Wi-Fi".to_string()),
+            http_proxy: Some("http://[::1]:8080".to_string()),
+            https_proxy: Some("proxy.example".to_string()),
+            socks_proxy: Some("socks.local:1080".to_string()),
+            no_proxy: None,
+            proxy_enabled: None,
+        };
+        let commands = generate_revert_commands(&rollback);
+        let find = |flag: &str| {
+            commands
+                .iter()
+                .find(|c| c.args.first().map(String::as_str) == Some(flag))
+                .unwrap()
+                .args
+                .clone()
+        };
+        assert_eq!(
+            find("-setwebproxyservers"),
+            vec!["-setwebproxyservers", "*Wi-Fi", "::1", "8080"]
+        );
+        assert_eq!(
+            find("-setsecurewebproxyservers"),
+            vec!["-setsecurewebproxyservers", "*Wi-Fi", "proxy.example"]
+        );
+        assert_eq!(
+            find("-setsocksfirewallproxyserver"),
+            vec![
+                "-setsocksfirewallproxyserver",
+                "*Wi-Fi",
+                "socks.local",
+                "1080"
+            ]
+        );
     }
 
     #[cfg(unix)]

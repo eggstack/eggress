@@ -17,7 +17,9 @@ pub use diagnostics::{
     StructuredDiagnostic,
 };
 pub use error::CompatError;
-pub use gate::{evaluate as evaluate_execution_gate, BlockReason, ExecutionGate};
+pub use gate::{
+    evaluate as evaluate_execution_gate, validate_invocation, BlockReason, ExecutionGate,
+};
 pub use issues::{CompatIssue, IssueSeverity};
 pub use regex_compat::{CompatRegex, PproxyRuleFile, RegexBackend, RegexCompileError};
 pub use tier::{classify_aggregate_tier, manifest_tier_for_category, ManifestTier};
@@ -26,7 +28,9 @@ pub use translate::{
     translate_pproxy_args_to_native, translate_to_runtime_config, CombinedTranslation,
     NativeTranslation,
 };
-pub use uri::{redact_argv_for_annotation, PproxyChain, PproxyPluginSpec, PproxyUri};
+pub use uri::{
+    redact_argv_for_annotation, redact_argv_tokens, PproxyChain, PproxyPluginSpec, PproxyUri,
+};
 pub use warnings::{CompatWarning, TranslationOutput, UnsupportedFeature};
 
 #[cfg(test)]

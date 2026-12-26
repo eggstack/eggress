@@ -305,7 +305,8 @@ fn unsupported_protocol_combinations_not_silent() {
     use eggress_uri::*;
 
     // Shadowsocks: TCP is supported (standard SIP003 AEAD framing);
-    // UDP is supported (standard AEAD format)
+    // UDP is supported (standard AEAD format) when method:password
+    // credentials are configured, as required by both relay paths.
     let chain = ProxyChainSpec {
         hops: vec![ProxyHopSpec {
             protocols: vec![ProtocolSpec::Shadowsocks],
@@ -313,7 +314,10 @@ fn unsupported_protocol_combinations_not_silent() {
                 host: "proxy".to_string(),
                 port: 8388,
             },
-            credentials: None,
+            credentials: Some(CredentialSpec {
+                username: "aes-256-gcm".to_string(),
+                password: "secret".to_string(),
+            }),
             rule: None,
             local_bind: None,
             plugins: Vec::new(),

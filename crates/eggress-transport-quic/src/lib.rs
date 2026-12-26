@@ -96,6 +96,11 @@ impl QuicClientConfig {
                 "hybrid QUIC requires verified roots and no existing TLS override".into(),
             ));
         }
+        if roots.is_empty() {
+            return Err(QuicError::Tls(
+                "required hybrid QUIC needs at least one trust anchor".into(),
+            ));
+        }
         let tls = eggnet_tls::pqc::require_hybrid_client_config(roots, None)
             .map_err(|e| QuicError::Tls(e.to_string()))?;
         self.tls_override = Some(Arc::new(tls));
@@ -249,28 +254,36 @@ impl QuicConnection {
 }
 
 /// Reusable client connection cache keyed by one configured remote endpoint.
+///
+/// A dual-stack host name keeps one UDP endpoint per resolved address family
+/// because a bound IPv4 socket cannot reach an IPv6 peer (and vice versa).
+/// Resolved candidates are tried in resolver order.
 pub struct QuicClient {
-    endpoint: Endpoint,
-    remote: SocketAddr,
+    endpoint_v4: Option<Endpoint>,
+    endpoint_v6: Option<Endpoint>,
+    bind_error_v4: Option<String>,
+    bind_error_v6: Option<String>,
+    remotes: Vec<SocketAddr>,
     config: ClientConfig,
     server_name: String,
     connection: Mutex<Option<QuicConnection>>,
 }
 
 impl QuicClient {
-    /// Resolve and construct a client. The endpoint is bound to an ephemeral UDP port.
+    /// Resolve and construct a client. Endpoints are bound to ephemeral UDP
+    /// ports matching the address families of the resolved candidates.
     pub async fn connect(
         host: &str,
         port: u16,
         config: QuicClientConfig,
     ) -> Result<Arc<Self>, QuicError> {
-        let remote = tokio::net::lookup_host((host, port))
+        let remotes: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
             .await
             .map_err(|e| QuicError::Resolve(e.to_string()))?
-            .next()
-            .ok_or_else(|| QuicError::Resolve("no addresses found".to_string()))?;
-        let mut endpoint = Endpoint::client("0.0.0.0:0".parse().expect("valid ephemeral address"))
-            .map_err(|e| QuicError::Endpoint(e.to_string()))?;
+            .collect();
+        if remotes.is_empty() {
+            return Err(QuicError::Resolve("no addresses found".to_string()));
+        }
         if config.insecure && config.tls_override.is_some() {
             return Err(QuicError::Tls(
                 "tls_override cannot be combined with insecure=true".to_string(),
@@ -309,10 +322,46 @@ impl QuicClient {
                 .map_err(|e| QuicError::Tls(e.to_string()))?;
             ClientConfig::new(Arc::new(crypto))
         };
-        endpoint.set_default_client_config(client_config.clone());
+        let mut endpoint_v4 = None;
+        let mut endpoint_v6 = None;
+        let mut bind_error_v4 = None;
+        let mut bind_error_v6 = None;
+        if remotes.iter().any(SocketAddr::is_ipv4) {
+            match Endpoint::client("0.0.0.0:0".parse().expect("valid ephemeral address")) {
+                Ok(mut endpoint) => {
+                    endpoint.set_default_client_config(client_config.clone());
+                    endpoint_v4 = Some(endpoint);
+                }
+                Err(error) => bind_error_v4 = Some(format!("bind 0.0.0.0:0 failed: {error}")),
+            }
+        }
+        if remotes.iter().any(SocketAddr::is_ipv6) {
+            match Endpoint::client("[::]:0".parse().expect("valid ephemeral address")) {
+                Ok(mut endpoint) => {
+                    endpoint.set_default_client_config(client_config.clone());
+                    endpoint_v6 = Some(endpoint);
+                }
+                Err(error) => bind_error_v6 = Some(format!("bind [::]:0 failed: {error}")),
+            }
+        }
+        if endpoint_v4.is_none() && endpoint_v6.is_none() {
+            let details = [bind_error_v4.as_deref(), bind_error_v6.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(QuicError::Endpoint(if details.is_empty() {
+                "failed to bind a QUIC client endpoint".to_string()
+            } else {
+                details
+            }));
+        }
         Ok(Arc::new(Self {
-            endpoint,
-            remote,
+            endpoint_v4,
+            endpoint_v6,
+            bind_error_v4,
+            bind_error_v6,
+            remotes,
             config: client_config,
             server_name: if config.server_name.is_empty() {
                 host.to_string()
@@ -323,30 +372,72 @@ impl QuicClient {
         }))
     }
 
+    fn endpoint_for(&self, remote: SocketAddr) -> Result<Endpoint, String> {
+        let (endpoint, bind_error) = match remote {
+            SocketAddr::V4(_) => (&self.endpoint_v4, &self.bind_error_v4),
+            SocketAddr::V6(_) => (&self.endpoint_v6, &self.bind_error_v6),
+        };
+        if let Some(endpoint) = endpoint {
+            return Ok(endpoint.clone());
+        }
+        Err(bind_error
+            .clone()
+            .unwrap_or_else(|| format!("no QUIC client endpoint for address family of {remote}")))
+    }
+
     async fn connection(&self) -> Result<QuicConnection, QuicError> {
+        self.connection_with_timeout(Duration::from_secs(10)).await
+    }
+
+    async fn connection_with_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Result<QuicConnection, QuicError> {
         // Fast path under the lock; the guard is dropped before dialing so a
         // slow handshake does not serialize all concurrent open_stream()
         // callers.
         if let Some(connection) = self.connection.lock().await.clone() {
             return Ok(connection);
         }
-        let connecting = self
-            .endpoint
-            .connect_with(self.config.clone(), self.remote, &self.server_name)
-            .map_err(|e| QuicError::Connection(e.to_string()))?;
-        let inner = tokio::time::timeout(Duration::from_secs(10), connecting)
-            .await
-            .map_err(|_| QuicError::Connection("quic handshake timed out".to_string()))?
-            .map_err(|e| QuicError::Connection(e.to_string()))?;
-        let connection = QuicConnection { inner };
-        // Another task may have populated the cache while we dialed; prefer
-        // the existing entry to avoid discarding a usable connection.
-        let mut guard = self.connection.lock().await;
-        if let Some(existing) = &*guard {
-            return Ok(existing.clone());
+        let mut failures = Vec::with_capacity(self.remotes.len());
+        for remote in self.remotes.iter().copied() {
+            let endpoint = match self.endpoint_for(remote) {
+                Ok(endpoint) => endpoint,
+                Err(error) => {
+                    failures.push(format!("{remote}: {error}"));
+                    continue;
+                }
+            };
+            let connecting =
+                match endpoint.connect_with(self.config.clone(), remote, &self.server_name) {
+                    Ok(connecting) => connecting,
+                    Err(error) => {
+                        failures.push(format!("{remote}: {error}"));
+                        continue;
+                    }
+                };
+            match tokio::time::timeout(timeout, connecting).await {
+                Ok(Ok(inner)) => {
+                    let connection = QuicConnection { inner };
+                    // Another task may have populated the cache while we
+                    // dialed; prefer the existing entry to avoid discarding a
+                    // usable connection.
+                    let mut guard = self.connection.lock().await;
+                    if let Some(existing) = &*guard {
+                        return Ok(existing.clone());
+                    }
+                    *guard = Some(connection.clone());
+                    return Ok(connection);
+                }
+                Ok(Err(error)) => failures.push(format!("{remote}: {error}")),
+                Err(_) => failures.push(format!("{remote}: handshake timed out")),
+            }
         }
-        *guard = Some(connection.clone());
-        Ok(connection)
+        Err(QuicError::Connection(format!(
+            "failed to connect to {} resolved address(es): {}",
+            self.remotes.len(),
+            failures.join("; ")
+        )))
     }
 
     /// Open a raw stream, reconnecting once after a terminated cached connection.
@@ -375,9 +466,14 @@ impl QuicClient {
         self.connection.lock().await.take();
     }
 
-    /// Stop the endpoint and all cached connections.
+    /// Stop all client endpoints and cached connections.
     pub fn close(&self) {
-        self.endpoint.close(0u32.into(), b"shutdown");
+        for endpoint in [self.endpoint_v4.as_ref(), self.endpoint_v6.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            endpoint.close(0u32.into(), b"shutdown");
+        }
     }
 }
 
@@ -767,5 +863,171 @@ mod tests {
         assert_eq!(&out, b"again");
         cancel.cancel();
         task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn quic_client_binds_only_resolved_address_family() {
+        let v4 = QuicClient::connect(
+            "127.0.0.1",
+            443,
+            QuicClientConfig {
+                insecure: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(v4.endpoint_v4.is_some());
+        assert!(v4.endpoint_v6.is_none());
+        v4.close();
+
+        if let Ok(v6) = QuicClient::connect(
+            "::1",
+            443,
+            QuicClientConfig {
+                insecure: true,
+                ..Default::default()
+            },
+        )
+        .await
+        {
+            assert!(v6.endpoint_v6.is_some());
+            assert!(v6.endpoint_v4.is_none());
+            v6.close();
+        }
+    }
+
+    #[tokio::test]
+    async fn ipv6_loopback_quic_round_trip() {
+        let (certificate, key) = cert();
+        let listener = match QuicListener::bind(
+            "[::1]:0".parse().unwrap(),
+            QuicServerConfig {
+                certificate_pem: certificate.into_bytes(),
+                private_key_pem: key.into_bytes(),
+                idle_timeout: DEFAULT_IDLE_TIMEOUT,
+                max_concurrent_streams: DEFAULT_MAX_STREAMS,
+                alpn_protocols: Vec::new(),
+            },
+        )
+        .await
+        {
+            Ok(listener) => listener,
+            Err(error) => {
+                eprintln!("skipping IPv6 QUIC test: cannot bind [::1]:0: {error}");
+                return;
+            }
+        };
+        let addr = listener.local_addr().unwrap();
+        let cancel = CancellationToken::new();
+        let server = listener.clone();
+        let task_cancel = cancel.clone();
+        let task = tokio::spawn(async move {
+            server
+                .run(task_cancel, |mut stream, _peer| async move {
+                    let mut data = [0u8; 5];
+                    stream.read_exact(&mut data).await.unwrap();
+                    stream.write_all(&data).await.unwrap();
+                })
+                .await
+                .unwrap();
+        });
+        let client = QuicClient::connect(
+            "::1",
+            addr.port(),
+            QuicClientConfig {
+                server_name: "localhost".into(),
+                insecure: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(client.endpoint_v6.is_some());
+        assert!(client.endpoint_v4.is_none());
+        let mut stream = tokio::time::timeout(Duration::from_secs(5), client.open_stream())
+            .await
+            .expect("IPv6 QUIC connection must not hang")
+            .unwrap();
+        stream.write_all(b"hello").await.unwrap();
+        let mut out = [0u8; 5];
+        tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut out))
+            .await
+            .expect("IPv6 QUIC echo must not hang")
+            .unwrap();
+        assert_eq!(&out, b"hello");
+        cancel.cancel();
+        task.await.unwrap();
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn quic_connection_failure_reports_all_resolved_candidates() {
+        // Keep a plain UDP socket bound so no QUIC server can own this port
+        // while the client dials it.
+        let _probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = _probe.local_addr().unwrap().port();
+        let expected: Vec<SocketAddr> = tokio::net::lookup_host(("localhost", port))
+            .await
+            .unwrap()
+            .collect();
+        assert!(!expected.is_empty());
+        let client = QuicClient::connect(
+            "localhost",
+            port,
+            QuicClientConfig {
+                server_name: "localhost".into(),
+                insecure: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let error = match client
+            .connection_with_timeout(Duration::from_millis(100))
+            .await
+        {
+            Err(error) => error,
+            Ok(_) => panic!("no QUIC server is listening on port {port}"),
+        };
+        let message = error.to_string();
+        assert!(
+            message.contains("resolved address"),
+            "missing aggregate context: {message}"
+        );
+        for addr in expected {
+            assert!(
+                message.contains(&addr.to_string()),
+                "missing candidate {addr} in error: {message}"
+            );
+        }
+        client.close();
+    }
+}
+
+#[cfg(all(test, feature = "pqc"))]
+mod pqc_tests {
+    use super::*;
+
+    #[test]
+    fn required_hybrid_rejects_empty_root_store() {
+        let error = QuicClientConfig::default()
+            .with_required_hybrid_roots(rustls::RootCertStore::empty())
+            .expect_err("empty root store must be rejected for required hybrid QUIC");
+        assert!(matches!(error, QuicError::Tls(_)), "{error:?}");
+        assert!(error.to_string().contains("trust anchor"), "{error}");
+    }
+
+    #[test]
+    fn required_hybrid_accepts_non_empty_root_store() {
+        let params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = params.self_signed(&key).unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert.der().clone()).unwrap();
+        let config = QuicClientConfig::default()
+            .with_required_hybrid_roots(roots)
+            .expect("non-empty roots must satisfy required hybrid QUIC");
+        assert!(config.tls_override.is_some());
     }
 }

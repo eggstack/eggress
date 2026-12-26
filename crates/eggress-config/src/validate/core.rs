@@ -94,6 +94,15 @@ pub(crate) fn validate_process(
             ));
         }
     }
+    if let Some(ref log_format) = process.log_format {
+        let valid_formats = ["text", "json", "compact"];
+        if !valid_formats.contains(&log_format.as_str()) {
+            errors.push(ConfigError::validation(
+                "process.log_format",
+                &format!("unknown log format: {log_format}"),
+            ));
+        }
+    }
     if let Some(ref shutdown_grace) = process.shutdown_grace {
         if parse_duration(shutdown_grace).is_err() {
             errors.push(ConfigError::validation(

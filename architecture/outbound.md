@@ -89,6 +89,13 @@ using system root CAs or the `tls_client_config` override, with
 ALPN-specific cached configs and per-hop insecure behavior under the
 `insecure-tls` gate.
 
+Protocol/transport-owned TLS is not wrapped twice: Trojan (`extended`) and
+QUIC/H3 (hop 0) perform their own TLS handshake. `+tls` on those hops is
+accepted without adding a second wrapper, and `?insecure` applies to the
+owned handshake instead of the generic wrapper. A missing insecure config or
+a caller-supplied `tls_override` combined with `?insecure` fails closed. All
+other hops with `hop.tls` use the generic wrapper.
+
 ### OutboundConnector (`src/connector.rs`)
 
 | Method | Description |
@@ -115,6 +122,25 @@ native/TOML/`from_chain` construction uses the verified
 `SshSessionCache::new()` policy, while `from_pproxy_uri()` uses
 `new_compatibility()` only when both `ssh` and `pproxy-compat` are enabled.
 Direct mode does not allocate SSH state.
+
+### Strict hybrid TCP TLS (`*_with_required_hybrid`, feature `pqc`)
+
+`from_toml_with_required_hybrid`, `from_chain_with_required_hybrid` and
+`from_pproxy_uri_with_required_hybrid` require verified hybrid TLS 1.3 on
+each TCP TLS proxy hop (including bare Trojan hops whose protocol owns TLS).
+The supplied builder selects roots and optional client identity; existing hop
+hostname and ALPN selection still apply, and a builder with no trust anchors
+is rejected with the structured TLS error preserved in the `Config` message.
+Only TCP TLS hops are upgraded: non-TLS hops are unchanged and plaintext hops
+remain plaintext; destination/origin TLS is caller-owned. Direct routes,
+chains without a TCP TLS hop, and insecure, WebSocket or QUIC/H3 hops are
+rejected rather than silently ignoring the requested policy.
+
+`from_pproxy_uri_with_required_hybrid()` is pproxy-compatibility
+construction too, so its SSH hops retain the compatibility host-key policy
+(unverified) while the hybrid requirement upgrades only TCP TLS hops.
+Native/TOML/`from_chain` hybrid construction keeps verified known-hosts SSH
+policy.
 
 ### Typed outbound errors (`OutboundConnectError`)
 
@@ -166,7 +192,10 @@ pproxy syntax.
 - `OutboundError`/`OutboundConnectError` Display/Debug are bounded and
   redacted; no public `source()` chain.
 - Verified native SSH host-key policy; compatibility policy only through the
-  explicit compatibility constructor with both features enabled.
+  explicit compatibility constructors (`from_pproxy_uri` and
+  `from_pproxy_uri_with_required_hybrid`) with both features enabled. Strict
+  hybrid TLS covers TCP TLS hops only and does not upgrade SSH host-key
+  verification.
 - No proxy failure falls back to direct; private/reserved-target rules are
   enforced by the core connector; HTTP-only buffering (64 KiB) and UDP
   payloads (65535) stay bounded.
@@ -181,6 +210,7 @@ pproxy syntax.
 | UDP echo/relay/lifecycle | `src/connector.rs` (`mod tests`, features `udp,pproxy-compat`) |
 | H2 policy scoping + custom-CA trust-boundary regressions | `src/executor.rs` (`mod tests`): `h2_pool_is_scoped_to_executor_tls_policy`, `h2_distinct_tls_policy_scopes_use_distinct_physical_connections`, `custom_ca_tls_override_survives_h2_alpn_adaptation`, `h2_pool_does_not_cross_tls_trust_policy` (fail-closed trust boundary only; pool separation is proved by `h2_pool_does_not_cross_distinct_tls_config_instances`), `h2_pool_does_not_cross_distinct_tls_config_instances`, `mtls_identity_survives_h2_alpn_adaptation`, `tls_override_plus_insecure_fails_closed` (+ `tls_override_plus_insecure_fails_closed_with_insecure_tls_feature` gated on `insecure-tls`) |
 | ALPN adapter structural regressions | `eggress-transport-tls/src/client.rs` (`mod tests`): `client_config_with_alpn_returns_same_arc_when_alpn_unchanged`, `client_config_with_alpn_clones_when_alpn_differs`, `client_config_with_alpn_preserves_trust_policy`, `client_config_with_alpn_preserves_mtls_identity` |
+| TLS ownership + strict-hybrid validation | `src/executor.rs` (`trojan_and_trojan_tls_hops_perform_a_single_tls_handshake`, `trojan_insecure_hop_uses_insecure_verifier_without_tls_flag`, `trojan_insecure_request_fails_closed_without_insecure_tls_feature`), `src/hops.rs` (`trojan_insecure_without_config_fails_closed`, `trojan_insecure_with_tls_override_fails_closed`), `src/connector.rs` (`required_hybrid_preserves_builder_error_cause`) |
 | Typed `connect_tcp_detailed` matrix, legacy compat | `eggress-embed/tests/outbound_detailed.rs` (via re-export facade) |
 | SSH session reuse/host-key/OpenSSH fixture | `eggress-embed/tests/ssh.rs` (via re-export facade) |
 

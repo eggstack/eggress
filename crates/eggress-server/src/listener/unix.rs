@@ -1,6 +1,7 @@
 use std::fmt;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::io;
 use tokio::net::UnixStream;
@@ -72,56 +73,7 @@ impl UnixListener {
     /// symlinks, and special device files are all preserved). When
     /// `unlink_existing=false` and any file exists at `path`, binding fails.
     pub fn bind(path: &Path, unlink_existing: bool) -> Result<Self, UnixListenerError> {
-        if let Some(parent) = path.parent() {
-            if !parent.exists() {
-                return Err(UnixListenerError::InvalidPath(format!(
-                    "parent directory '{}' does not exist",
-                    parent.display()
-                )));
-            }
-        }
-
-        if path.exists() || path.symlink_metadata().is_ok() {
-            // Distinguish "a socket file lives here" from "something else
-            // lives here and we should not destroy it".
-            let meta = std::fs::symlink_metadata(path).map_err(|e| {
-                UnixListenerError::Io(std::io::Error::other(format!(
-                    "failed to stat '{}': {}",
-                    path.display(),
-                    e
-                )))
-            })?;
-            let file_type = meta.file_type();
-            let is_socket = file_type.is_socket();
-            let is_symlink = file_type.is_symlink();
-            if is_socket {
-                if unlink_existing {
-                    std::fs::remove_file(path).map_err(|e| {
-                        UnixListenerError::Io(std::io::Error::other(format!(
-                            "failed to unlink existing socket '{}': {}",
-                            path.display(),
-                            e
-                        )))
-                    })?;
-                } else {
-                    return Err(UnixListenerError::Io(std::io::Error::other(format!(
-                        "socket file '{}' already exists and unlink_existing=false",
-                        path.display()
-                    ))));
-                }
-            } else if is_symlink {
-                return Err(UnixListenerError::Io(std::io::Error::other(format!(
-                    "refusing to unlink symlink at '{}' (target type not verified)",
-                    path.display()
-                ))));
-            } else {
-                return Err(UnixListenerError::Io(std::io::Error::other(format!(
-                    "refusing to unlink non-socket path '{}' (file_type is not a socket)",
-                    path.display()
-                ))));
-            }
-        }
-
+        validate_bind_path(path, unlink_existing)?;
         let listener = tokio::net::UnixListener::bind(path)?;
         Ok(Self {
             inner: listener,
@@ -204,17 +156,148 @@ impl UnixListenerConfig {
     }
 }
 
+fn validate_bind_path(path: &Path, unlink_existing: bool) -> Result<(), UnixListenerError> {
+    if let Some(parent) = path.parent() {
+        if !parent.exists() {
+            return Err(UnixListenerError::InvalidPath(format!(
+                "parent directory '{}' does not exist",
+                parent.display()
+            )));
+        }
+    }
+
+    if path.exists() || path.symlink_metadata().is_ok() {
+        // Distinguish "a socket file lives here" from "something else
+        // lives here and we should not destroy it".
+        let meta = std::fs::symlink_metadata(path).map_err(|e| {
+            UnixListenerError::Io(std::io::Error::other(format!(
+                "failed to stat '{}': {}",
+                path.display(),
+                e
+            )))
+        })?;
+        let file_type = meta.file_type();
+        if file_type.is_socket() {
+            if unlink_existing {
+                std::fs::remove_file(path).map_err(|e| {
+                    UnixListenerError::Io(std::io::Error::other(format!(
+                        "failed to unlink existing socket '{}': {}",
+                        path.display(),
+                        e
+                    )))
+                })?;
+            } else {
+                return Err(UnixListenerError::Io(std::io::Error::other(format!(
+                    "socket file '{}' already exists and unlink_existing=false",
+                    path.display()
+                ))));
+            }
+        } else if file_type.is_symlink() {
+            return Err(UnixListenerError::Io(std::io::Error::other(format!(
+                "refusing to unlink symlink at '{}' (target type not verified)",
+                path.display()
+            ))));
+        } else {
+            return Err(UnixListenerError::Io(std::io::Error::other(format!(
+                "refusing to unlink non-socket path '{}' (file_type is not a socket)",
+                path.display()
+            ))));
+        }
+    }
+    Ok(())
+}
+
+static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Binds inside a private 0700 directory, applies the final mode before the
+/// socket is linked into place, then atomically renames it to `path`.
+fn bind_with_mode(
+    path: &Path,
+    unlink_existing: bool,
+    mode: u32,
+) -> Result<UnixListener, UnixListenerError> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    validate_bind_path(path, unlink_existing)?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+
+    let mut temp_dir = None;
+    let mut last_error = None;
+    for _ in 0..8 {
+        let counter = TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".e{:x}-{counter:x}", std::process::id()));
+        match std::fs::DirBuilder::new().mode(0o700).create(&candidate) {
+            Ok(()) => {
+                temp_dir = Some(candidate);
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_error = Some(error);
+            }
+            Err(error) => return Err(UnixListenerError::Io(error)),
+        }
+    }
+    let temp_dir = temp_dir.ok_or_else(|| {
+        UnixListenerError::Io(last_error.unwrap_or_else(|| {
+            std::io::Error::other("failed to create temporary directory for Unix socket")
+        }))
+    })?;
+    let temp_socket = temp_dir.join("s");
+
+    let listener = match tokio::net::UnixListener::bind(&temp_socket) {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+            // A near-limit sun_path can reject the longer temporary path even
+            // though the final path fits; bind in place as a fallback.
+            let _ = std::fs::remove_dir(&temp_dir);
+            let listener = tokio::net::UnixListener::bind(path)?;
+            set_permissions(path, mode)?;
+            return Ok(UnixListener {
+                inner: listener,
+                path: path.to_path_buf(),
+                created_socket: true,
+            });
+        }
+        Err(error) => {
+            let _ = std::fs::remove_dir(&temp_dir);
+            return Err(UnixListenerError::Io(error));
+        }
+    };
+
+    let finish = (|| -> Result<(), UnixListenerError> {
+        set_permissions(&temp_socket, mode)?;
+        validate_bind_path(path, unlink_existing)?;
+        std::fs::rename(&temp_socket, path).map_err(|e| {
+            UnixListenerError::Io(std::io::Error::other(format!(
+                "failed to install Unix socket at '{}': {e}",
+                path.display()
+            )))
+        })
+    })();
+    if let Err(error) = finish {
+        let _ = std::fs::remove_file(&temp_socket);
+        let _ = std::fs::remove_dir(&temp_dir);
+        return Err(error);
+    }
+    let _ = std::fs::remove_dir(&temp_dir);
+    Ok(UnixListener {
+        inner: listener,
+        path: path.to_path_buf(),
+        created_socket: true,
+    })
+}
+
 /// Builds a `UnixListener` from configuration.
 pub fn create_unix_listener(
     config: &UnixListenerConfig,
 ) -> Result<UnixListener, UnixListenerError> {
-    let listener = UnixListener::bind(&config.path, config.unlink_existing)?;
-
-    if let Some(mode) = config.mode {
-        set_permissions(&config.path, mode)?;
+    match config.mode {
+        Some(mode) => bind_with_mode(&config.path, config.unlink_existing, mode),
+        None => UnixListener::bind(&config.path, config.unlink_existing),
     }
-
-    Ok(listener)
 }
 
 /// Sets file permissions on the socket path.
@@ -382,5 +465,53 @@ mod tests {
         assert_eq!(config.path, PathBuf::from("/run/eggress/proxy.sock"));
         assert!(!config.unlink_existing);
         assert_eq!(config.mode, Some(0o666));
+    }
+
+    #[tokio::test]
+    async fn test_create_unix_listener_applies_mode_before_rename() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("egress_unix_mode_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("proxy.sock");
+        let config = UnixListenerConfig::from_compiled(&path, true, Some(0o600));
+        let listener = create_unix_listener(&config).unwrap();
+
+        let perms = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(perms, 0o600);
+        let entries: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, vec![std::ffi::OsString::from("proxy.sock")]);
+
+        listener.cleanup().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_create_unix_listener_with_mode_refuses_symlink_and_regular_file() {
+        let dir =
+            std::env::temp_dir().join(format!("egress_unix_mode_refuse_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let regular = dir.join("regular.sock");
+        std::fs::write(&regular, "keep").unwrap();
+        let config = UnixListenerConfig::from_compiled(&regular, true, Some(0o600));
+        assert!(create_unix_listener(&config).is_err());
+        assert_eq!(std::fs::read_to_string(&regular).unwrap(), "keep");
+
+        let target = dir.join("target.sock");
+        let link = dir.join("link.sock");
+        std::fs::write(&target, "real").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let config = UnixListenerConfig::from_compiled(&link, true, Some(0o600));
+        assert!(create_unix_listener(&config).is_err());
+        assert!(target.exists());
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

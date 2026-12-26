@@ -31,6 +31,11 @@ fn handle_pproxy_translate(args: &PproxyTranslate) -> i32 {
         }
     };
 
+    if let Err(e) = eggress_pproxy_compat::validate_invocation(&pproxy_args) {
+        eprintln!("error: {e}");
+        return EXIT_CLI_PARSE_ERROR;
+    }
+
     let output = match eggress_pproxy_compat::translate_pproxy_args(&pproxy_args) {
         Ok(o) => o,
         Err(e) => {
@@ -38,6 +43,7 @@ fn handle_pproxy_translate(args: &PproxyTranslate) -> i32 {
             return EXIT_CONFIG_VALIDATION;
         }
     };
+    let gate = eggress_pproxy_compat::evaluate_execution_gate(&pproxy_args, &output);
 
     if output.has_unsupported() {
         for u in &output.unsupported() {
@@ -70,7 +76,7 @@ fn handle_pproxy_translate(args: &PproxyTranslate) -> i32 {
 
     print!("{}", output.toml);
 
-    if output.has_unsupported() {
+    if !gate.allows_start() {
         return EXIT_UNSUPPORTED_FEATURE;
     }
     EXIT_SUCCESS
@@ -85,6 +91,11 @@ fn handle_pproxy_check(args: &PproxyCheck) -> i32 {
         }
     };
 
+    if let Err(e) = eggress_pproxy_compat::validate_invocation(&pproxy_args) {
+        eprintln!("error: {e}");
+        return EXIT_CLI_PARSE_ERROR;
+    }
+
     let output = match eggress_pproxy_compat::translate_pproxy_args(&pproxy_args) {
         Ok(o) => o,
         Err(e) => {
@@ -92,6 +103,7 @@ fn handle_pproxy_check(args: &PproxyCheck) -> i32 {
             return EXIT_CONFIG_VALIDATION;
         }
     };
+    let gate = eggress_pproxy_compat::evaluate_execution_gate(&pproxy_args, &output);
 
     // Listener display uses local chain heads (`-l a__b` listens on `a`);
     // the remotes display covers local chain tails plus `-r` chains so
@@ -120,7 +132,7 @@ fn handle_pproxy_check(args: &PproxyCheck) -> i32 {
             Ok(chains) => chains
                 .iter()
                 .map(|c| ChainInfo {
-                    raw: c.raw.clone(),
+                    raw: c.redacted_display(),
                     hops: c.hops.len(),
                     hop_schemes: c.hops.iter().map(|h| h.scheme.clone()).collect(),
                     is_chain: c.hops.len() > 1,
@@ -137,35 +149,18 @@ fn handle_pproxy_check(args: &PproxyCheck) -> i32 {
         let mut diagnostics: Vec<eggress_pproxy_compat::StructuredDiagnostic> = Vec::new();
         let mut features: Vec<FeatureInfo> = Vec::new();
 
-        for w in &output.warnings() {
-            let feature_tier = eggress_pproxy_compat::manifest_tier_for_category(w.category);
-            diagnostics.push(eggress_pproxy_compat::StructuredDiagnostic::from(w));
+        for issue in &output.issues {
+            let diag = issue.to_diagnostic();
             features.push(FeatureInfo {
-                name: w.category.to_string(),
-                tier: feature_tier.as_str().to_string(),
-                diagnostic_code: Some(w.diagnostic_code()),
-            });
-        }
-        for u in &output.unsupported() {
-            let diag = eggress_pproxy_compat::StructuredDiagnostic {
-                code: eggress_pproxy_compat::DiagnosticCode::UnsupportedProtocol,
-                feature_id: Some(u.feature.to_string()),
-                tier: Some(
-                    eggress_pproxy_compat::ManifestTier::Unsupported
-                        .as_str()
-                        .to_string(),
-                ),
-                message: u.detail.clone(),
-                suggestion: None,
-            };
-            diagnostics.push(diag);
-            features.push(FeatureInfo {
-                name: u.feature.to_string(),
-                tier: eggress_pproxy_compat::ManifestTier::Unsupported
-                    .as_str()
+                name: issue
+                    .feature
+                    .or(issue.category)
+                    .unwrap_or("unknown")
                     .to_string(),
-                diagnostic_code: Some(eggress_pproxy_compat::DiagnosticCode::UnsupportedProtocol),
+                tier: issue.tier.clone().unwrap_or_default(),
+                diagnostic_code: Some(diag.code),
             });
+            diagnostics.push(diag);
         }
 
         let tier = eggress_pproxy_compat::classify_aggregate_tier(
@@ -177,7 +172,7 @@ fn handle_pproxy_check(args: &PproxyCheck) -> i32 {
             tier: tier.as_str().to_string(),
             diagnostics,
             features,
-            raw_args: args.args.clone(),
+            raw_args: eggress_pproxy_compat::redact_argv_tokens(&args.args),
             parsed_uris: ParsedUris {
                 listeners,
                 remotes,
@@ -256,7 +251,7 @@ fn handle_pproxy_check(args: &PproxyCheck) -> i32 {
             }
         }
     }
-    if output.has_unsupported() {
+    if !gate.allows_start() {
         return EXIT_UNSUPPORTED_FEATURE;
     }
     EXIT_SUCCESS

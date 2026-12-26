@@ -385,7 +385,15 @@ impl HopHandler for TrojanHopHandler {
                         "caller-supplied tls_override cannot be combined with per-hop insecure=true",
                     ));
                 }
-                insecure_tls_config.clone().or(tls_config.clone())
+                match insecure_tls_config.clone() {
+                    Some(config) => Some(config),
+                    None => {
+                        return Err(Box::new(eggress_protocol_trojan::TrojanError::Tls(
+                            "Trojan hop requested insecure=true but no insecure TLS client config is available (enable the insecure-tls feature)".to_string(),
+                        ))
+                            as Box<dyn std::error::Error + Send + Sync>);
+                    }
+                }
             } else {
                 tls_config.clone()
             };
@@ -879,6 +887,61 @@ mod tests {
             .await
             .expect("H2 CONNECT succeeds");
         drop(connected);
+    }
+
+    #[cfg(feature = "extended")]
+    #[tokio::test]
+    async fn trojan_insecure_without_config_fails_closed() {
+        let handler = TrojanHopHandler {
+            tls_config: None,
+            insecure_tls_config: None,
+            tls_override: None,
+        };
+        let hop = eggress_uri::parse_proxy_chain("trojan://secret@127.0.0.1:443?insecure=true")
+            .unwrap()
+            .hops
+            .into_iter()
+            .next()
+            .unwrap();
+        let (stream, _peer) = tokio::io::duplex(64);
+        let target: TargetAddr = "target.example:443".parse().unwrap();
+        let Err(error) = handler.handshake(Box::new(stream), &target, &hop, 0).await else {
+            panic!("missing insecure config must fail closed");
+        };
+        let message = error.to_string();
+        assert!(message.contains("insecure"), "{message}");
+        assert!(message.contains("insecure-tls"), "{message}");
+        assert!(message.contains("Trojan"), "{message}");
+    }
+
+    #[cfg(feature = "extended")]
+    #[tokio::test]
+    async fn trojan_insecure_with_tls_override_fails_closed() {
+        eggress_transport_tls::install_default_crypto_provider();
+        let override_config = eggress_transport_tls::TlsClientConfigBuilder::new()
+            .with_system_roots()
+            .unwrap()
+            .build()
+            .unwrap();
+        let handler = TrojanHopHandler {
+            tls_config: Some(override_config.clone()),
+            insecure_tls_config: None,
+            tls_override: Some(override_config),
+        };
+        let hop = eggress_uri::parse_proxy_chain("trojan://secret@127.0.0.1:443?insecure=true")
+            .unwrap()
+            .hops
+            .into_iter()
+            .next()
+            .unwrap();
+        let (stream, _peer) = tokio::io::duplex(64);
+        let target: TargetAddr = "target.example:443".parse().unwrap();
+        let Err(error) = handler.handshake(Box::new(stream), &target, &hop, 0).await else {
+            panic!("tls_override + insecure must fail closed");
+        };
+        let message = error.to_string();
+        assert!(message.contains("tls_override"), "{message}");
+        assert!(message.contains("insecure"), "{message}");
     }
 
     #[tokio::test]

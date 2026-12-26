@@ -184,7 +184,7 @@ fn parse_status_from_bytes(
     // Reuse the same token rules as the public helper without requiring
     // the full head to be UTF-8.
     let parts: Vec<&str> = line.split_whitespace().collect();
-    if parts.len() < 2 {
+    if parts.len() < 2 || !parts[0].starts_with("HTTP/") {
         return Err(HttpError::MalformedResponse(format!(
             "invalid status line: {line}"
         )));
@@ -314,7 +314,18 @@ async fn read_response_status(
             ));
         }
 
-        head_buf.push(temp[0]);
+        let b = temp[0];
+        if b == b'\n' && head_buf.last().copied() != Some(b'\r') {
+            return Err(HttpError::MalformedResponse(
+                "bare LF in response head".into(),
+            ));
+        }
+        if head_buf.last().copied() == Some(b'\r') && b != b'\n' {
+            return Err(HttpError::MalformedResponse(
+                "bare CR in response head".into(),
+            ));
+        }
+        head_buf.push(b);
 
         // Check for end of headers
         if head_buf.len() >= 4 {
@@ -376,7 +387,7 @@ pub fn parse_status_code(response: &str, limits: &HttpConnectLimits) -> Result<u
     }
 
     let parts: Vec<&str> = first_line.split_whitespace().collect();
-    if parts.len() < 2 {
+    if parts.len() < 2 || !parts[0].starts_with("HTTP/") {
         return Err(HttpError::MalformedResponse(format!(
             "invalid status line: {first_line}"
         )));

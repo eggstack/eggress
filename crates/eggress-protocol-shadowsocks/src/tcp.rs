@@ -2,6 +2,7 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::address::{decode_address, encode_address};
@@ -22,8 +23,8 @@ pub const MAX_FRAME_SIZE: usize = 16 * 1024 - 1;
 const MAX_SEEN_TCP_SALTS: usize = 4096;
 
 struct SaltReplayWindow {
-    seen: HashSet<Vec<u8>>,
-    order: VecDeque<Vec<u8>>,
+    seen: HashSet<[u8; 32]>,
+    order: VecDeque<[u8; 32]>,
 }
 
 fn tcp_salt_replay_window() -> &'static Mutex<SaltReplayWindow> {
@@ -36,22 +37,48 @@ fn tcp_salt_replay_window() -> &'static Mutex<SaltReplayWindow> {
     })
 }
 
-/// Record `salt`, returning `true` when it was already seen (replay).
-fn check_tcp_salt_replay(salt: &[u8]) -> bool {
+fn method_replay_tag(method: CipherMethod) -> u8 {
+    match method {
+        CipherMethod::Aes128Gcm => 1,
+        CipherMethod::Aes192Gcm => 2,
+        CipherMethod::Aes256Gcm => 3,
+        CipherMethod::ChaCha20IetfPoly1305 => 4,
+    }
+}
+
+/// Derive a bounded-window replay key from `(method, password, salt)` without
+/// retaining the plaintext password in the window.
+fn tcp_salt_replay_key(method: CipherMethod, password: &str, salt: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update([method_replay_tag(method)]);
+    hasher.update(password.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(salt);
+    hasher.finalize().into()
+}
+
+fn tcp_salt_seen(key: &[u8; 32]) -> bool {
+    let window = tcp_salt_replay_window()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    window.seen.contains(key)
+}
+
+/// Record `key`, returning `false` when it was already present (replay).
+fn record_tcp_salt(key: &[u8; 32]) -> bool {
     let mut window = tcp_salt_replay_window()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if window.seen.contains(salt) {
-        return true;
+    if !window.seen.insert(*key) {
+        return false;
     }
-    if window.order.len() >= MAX_SEEN_TCP_SALTS {
+    window.order.push_back(*key);
+    if window.order.len() > MAX_SEEN_TCP_SALTS {
         if let Some(oldest) = window.order.pop_front() {
             window.seen.remove(&oldest);
         }
     }
-    window.seen.insert(salt.to_vec());
-    window.order.push_back(salt.to_vec());
-    false
+    true
 }
 
 /// Send a Shadowsocks TCP CONNECT request and return the upgraded stream.
@@ -125,8 +152,9 @@ pub async fn shadowsocks_accept(
         .read_exact(&mut salt_buf[..method.salt_size()])
         .await?;
     let salt = &salt_buf[..method.salt_size()];
+    let replay_key = tcp_salt_replay_key(method, password, salt);
 
-    if check_tcp_salt_replay(salt) {
+    if tcp_salt_seen(&replay_key) {
         if let Some(m) = metrics.as_ref() {
             m.record_tcp_decrypt_failure();
         }
@@ -184,6 +212,16 @@ pub async fn shadowsocks_accept(
         })?;
 
     let (target_addr, consumed) = decode_address(&address_plaintext)?;
+
+    // Only record the salt after the handshake authenticated successfully;
+    // otherwise an observer could poison the bounded replay window with a
+    // bogus pre-play that never proved knowledge of the password.
+    if !record_tcp_salt(&replay_key) {
+        if let Some(m) = metrics.as_ref() {
+            m.record_tcp_decrypt_failure();
+        }
+        return Err(ShadowsocksError::DecryptionFailed("replayed salt".into()));
+    }
 
     if let Some(m) = metrics.as_ref() {
         m.record_tcp_session_accepted();
@@ -541,5 +579,67 @@ mod tests {
 
         child.kill().ok();
         child.wait().ok();
+    }
+
+    fn handshake_wire(
+        target: &TargetAddr,
+        method: CipherMethod,
+        password: &str,
+        salt: &[u8],
+    ) -> Vec<u8> {
+        let subkey = method.derive_key(password.as_bytes(), salt).unwrap();
+        let address = encode_address(target).unwrap();
+        let nonce = vec![0u8; method.nonce_size()];
+        let addr_wire =
+            crate::aead::encrypt_chunk_standard(method, &subkey, &nonce, &address).unwrap();
+        let mut wire = salt.to_vec();
+        wire.extend_from_slice(&addr_wire);
+        wire
+    }
+
+    #[tokio::test]
+    async fn invalid_handshake_does_not_poison_salt_replay_window() {
+        let method = CipherMethod::Aes256Gcm;
+        let password = "salt-poisoning-regression";
+        let salt = vec![0x7b; method.salt_size()];
+        let target = TargetAddr {
+            host: TargetHost::Domain("example.com".into()),
+            port: 443,
+        };
+
+        // Correct salt, bogus encrypted length block: fails before address auth.
+        let mut bad = salt.clone();
+        bad.resize(salt.len() + 2 + method.tag_size(), 0);
+        let (mut writer, reader) = tokio::io::duplex(4096);
+        writer.write_all(&bad).await.unwrap();
+        drop(writer);
+        let result = shadowsocks_accept(Box::new(reader), password, method, None).await;
+        assert!(result.is_err());
+
+        // The same salt must still be accepted by a genuine handshake.
+        let valid = handshake_wire(&target, method, password, &salt);
+        let (mut writer, reader) = tokio::io::duplex(4096);
+        writer.write_all(&valid).await.unwrap();
+        drop(writer);
+        let (stream, decoded) = shadowsocks_accept(Box::new(reader), password, method, None)
+            .await
+            .unwrap();
+        assert_eq!(decoded, target);
+        drop(stream);
+
+        // A second authenticated handshake with the same salt is a replay.
+        let (mut writer, reader) = tokio::io::duplex(4096);
+        writer.write_all(&valid).await.unwrap();
+        drop(writer);
+        match shadowsocks_accept(Box::new(reader), password, method, None).await {
+            Err(ShadowsocksError::DecryptionFailed(reason)) => {
+                assert!(
+                    reason.contains("replayed salt"),
+                    "unexpected reason: {reason}"
+                );
+            }
+            Err(other) => panic!("unexpected error: {other}"),
+            Ok(_) => panic!("expected replayed salt rejection"),
+        }
     }
 }

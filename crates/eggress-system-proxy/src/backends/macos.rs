@@ -116,7 +116,7 @@ fn get_macos_proxy_endpoint(
 }
 
 /// Split `host:port` into separate argv parts (`networksetup` wants host + port).
-fn split_host_port(addr: &str) -> (String, String) {
+pub(crate) fn split_host_port(addr: &str) -> (String, String) {
     let stripped = addr.rsplit("://").next().unwrap_or(addr);
     let stripped = stripped.strip_prefix('[').unwrap_or(stripped);
     // Bracketed IPv6 `[::1]:8080`.
@@ -343,5 +343,23 @@ mod tests {
         let commands = generate_macos_disable_commands("*Wi-Fi");
         assert_eq!(commands.len(), 3);
         assert!(commands.iter().all(|c| c.to_string().contains("off")));
+    }
+
+    #[test]
+    fn split_host_port_handles_schemes_and_ipv6() {
+        assert_eq!(
+            split_host_port("proxy:8080"),
+            ("proxy".into(), "8080".into())
+        );
+        assert_eq!(
+            split_host_port("http://proxy.example:8080"),
+            ("proxy.example".into(), "8080".into())
+        );
+        assert_eq!(split_host_port("[::1]:8080"), ("::1".into(), "8080".into()));
+        assert_eq!(
+            split_host_port("http://[2001:db8::1]:443"),
+            ("2001:db8::1".into(), "443".into())
+        );
+        assert_eq!(split_host_port("proxy"), ("proxy".into(), String::new()));
     }
 }

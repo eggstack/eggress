@@ -505,10 +505,11 @@ impl PproxyArgs {
     /// than being reported as a later runtime/configuration failure.
     /// Reads the structured parser fields, not the legacy string bucket.
     pub fn validate_strict_values(&self) -> Result<(), CompatError> {
-        self.parse_local_uris()
-            .map_err(|error| CompatError::InvalidArgs {
+        for value in &self.local {
+            crate::uri::parse_pproxy_chain(value).map_err(|error| CompatError::InvalidArgs {
                 message: format!("invalid -l URI: {error}"),
             })?;
+        }
         self.parse_remote_chains()
             .map_err(|error| CompatError::InvalidArgs {
                 message: format!("invalid -r URI: {error}"),
@@ -527,15 +528,19 @@ impl PproxyArgs {
                     message: format!("-a value '{interval}' is not a valid integer"),
                 })?;
         }
-        for (kind, values) in [
-            ("udp-listen", self.udp_listen.iter()),
-            ("udp-remote", self.udp_remote.iter()),
-        ] {
-            for value in values {
+        for value in &self.udp_listen {
+            // `-ul` accepts bare `:1081`, `1081`, and `host:port` forms in
+            // addition to scheme URIs; only URI-shaped values are parsed here.
+            if value.contains("://") {
                 crate::uri::parse_pproxy_uri(value).map_err(|error| CompatError::InvalidArgs {
-                    message: format!("invalid {kind} URI: {error}"),
+                    message: format!("invalid udp-listen URI: {error}"),
                 })?;
             }
+        }
+        for value in &self.udp_remote {
+            crate::uri::parse_pproxy_uri(value).map_err(|error| CompatError::InvalidArgs {
+                message: format!("invalid udp-remote URI: {error}"),
+            })?;
         }
         Ok(())
     }
@@ -922,6 +927,14 @@ mod tests {
             .iter()
             .any(|value| value == "-s round_robin"));
         assert!(args.validate_strict_values().is_err());
+    }
+
+    #[test]
+    fn test_strict_validation_accepts_local_chain() {
+        let args =
+            PproxyArgs::parse(&["-l".into(), "socks5://:1080__http://proxy:8080".into()]).unwrap();
+        args.validate_strict_values()
+            .expect("a local __ chain URI must pass strict validation");
     }
 
     #[test]

@@ -97,7 +97,7 @@ The free function `accept_upgrade_with_auth` wraps `tokio_tungstenite::accept_hd
 
 1. `RawTunnelListener::bind` opens a TCP socket on `bind_addr` and stores the fixed `TargetAddr`.
 2. `run()` enters an accept loop. For each peer, it acquires a semaphore permit (dropping the connection if at capacity) and spawns `handle_raw_connection`.
-3. For IP targets, the upstream connection is opened directly. For domain targets, DNS resolution happens first, then DNS-rebinding/literal-IP checks run (reserved targets rejected).
+3. For IP targets, the upstream connection is opened directly; because the target is operator-configured, loopback and private literal addresses are allowed. For domain targets, DNS resolution happens first and reserved/private answers are rejected by the DNS-rebinding check.
 4. `tokio::io::copy_bidirectional` relays bytes until one side closes.
 
 ## Error and failure model
@@ -127,7 +127,7 @@ Semaphore exhaustion in `RawTunnelListener` is not an error variant -- the conne
 
 - **Origin header not validated.** `accept_upgrade_with_auth` does not check the `Origin` header. This is intentional for non-browser tunnel usage; exposing these endpoints to browsers permits cross-site WebSocket hijacking.
 - **Constant-time auth.** Both `accept_upgrade_with_auth` (WebSocket) and `server_auth_handshake` (reverse) use `subtle::ConstantTimeEq` for credential comparison.
-- **DNS rebinding.** `RawTunnelListener` resolves domain targets then enforces both DNS-rebinding and literal-IP checks via `DirectConnector` (`enforce_dns_rebinding_check=true`, `enforce_literal_ip_check=true`); private/reserved hits surface as `DnsRebinding`.
+- **DNS rebinding.** `RawTunnelListener` resolves domain targets then enforces the DNS-rebinding check via `DirectConnector` (`enforce_dns_rebinding_check=true`, `enforce_literal_ip_check=false`): private/reserved DNS answers surface as `DnsRebinding`. Literal IP targets are operator-fixed and are not rejected for being private or loopback.
 - **Max message size.** The 8 MiB default prevents unbounded memory growth from malicious peers. Oversized frames produce a structured `MessageTooLarge` error.
 - **No TLS built in.** WebSocket and raw tunnels do not perform TLS; wrap in `eggress-transport-tls` when needed (e.g., `wss://` via TLS listener).
 
@@ -166,7 +166,9 @@ Semaphore exhaustion in `RawTunnelListener` is not an error variant -- the conne
 | `test_relay_bidirectional` | Full byte relay through tunnel |
 | `test_upstream_connect_failure` | Upstream unreachable produces zero-byte read |
 | `test_multiple_concurrent_connections` | 3 concurrent relays through semaphore |
-| `test_reserved_literal_target_is_rejected` | Reserved/private literal IP target rejected via DNS-rebinding check |
+| `test_private_literal_target_is_allowed_by_bind` | Loopback/private literal IP target is reachable through public `bind` |
+| `test_loopback_domain_target_still_rejected` | Domain target resolving to loopback is still rejected as `DnsRebinding` |
+| `test_connection_limit_rejects_immediately` | Accept loop drops connections when the semaphore is exhausted rather than parking |
 
 ### Fuzz target
 

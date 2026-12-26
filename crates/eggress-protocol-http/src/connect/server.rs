@@ -5,6 +5,7 @@ use tokio::io::AsyncWriteExt;
 use zeroize::Zeroizing;
 
 use crate::error::HttpError;
+use crate::forward::server::{is_header_value_byte, is_http_token_byte};
 use crate::request_head::{read_request_head, HeaderLineBound, MAX_HEADER_LINES};
 use eggress_core::{BoxStream, TargetAddr, TargetHost};
 
@@ -125,10 +126,10 @@ async fn read_connect_request(stream: &mut BoxStream) -> Result<ConnectRequest, 
         if line.is_empty() {
             break;
         }
-        if let Some((name, value)) = parse_header_line(line) {
-            if name.eq_ignore_ascii_case("Proxy-Authorization") {
-                proxy_auth = parse_basic_auth(&value);
-            }
+        let (name, value) = parse_header_line_strict(line)
+            .ok_or_else(|| HttpError::MalformedRequest(format!("malformed header line: {line}")))?;
+        if name.eq_ignore_ascii_case("Proxy-Authorization") {
+            proxy_auth = parse_basic_auth(&value);
         }
     }
 
@@ -218,6 +219,19 @@ pub fn parse_header_line(line: &str) -> Option<(String, String)> {
     Some((name, value))
 }
 
+fn parse_header_line_strict(line: &str) -> Option<(String, String)> {
+    let colon_pos = line.find(':')?;
+    let name = &line[..colon_pos];
+    let value = line[colon_pos + 1..].trim_matches(|c| c == ' ' || c == '\t');
+    if name.is_empty() || !name.bytes().all(is_http_token_byte) {
+        return None;
+    }
+    if !value.bytes().all(is_header_value_byte) {
+        return None;
+    }
+    Some((name.to_string(), value.to_string()))
+}
+
 /// Parse Basic authentication from a Proxy-Authorization header value.
 ///
 /// Exposed for fuzzing. Returns `None` if the value is not a Basic auth
@@ -225,8 +239,14 @@ pub fn parse_header_line(line: &str) -> Option<(String, String)> {
 pub fn parse_basic_auth(value: &str) -> Option<(String, String)> {
     // Shared predicate: keep in lockstep with `parse_basic_auth` in
     // crates/eggress-protocol-websocket/src/lib.rs (same accept/reject rules).
-    let encoded = value.trim().strip_prefix("Basic ")?;
-    let encoded = encoded.trim();
+    let trimmed = value.trim();
+    let (scheme, rest) = trimmed
+        .split_once([' ', '\t'])
+        .map_or((trimmed, ""), |(scheme, rest)| (scheme, rest));
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let encoded = rest.trim();
     if encoded.is_empty() || encoded.len() > MAX_AUTH_ENCODED_LEN {
         return None;
     }
