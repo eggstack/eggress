@@ -114,6 +114,7 @@ Key parsing rules:
 Renders the chain with credentials masked:
 - With creds: `protocol://****:****@host:port`
 - Without creds: `protocol://host:port`
+- Fragment auth (`hop.auth_prefix`) renders as `#****`; the parsed spec keeps the original prefix, only display masks it
 - Hops joined with `__`
 - IPv6 hosts are bracketed: `[::1]:port`
 - `hop.tls` appends `+tls` to the protocol list in output
@@ -132,6 +133,11 @@ brackets) becomes `****@host` so decoded blobs never leak through the
 scrubbing) both delegate to it instead of maintaining scheme whitelists.
 Compat structured displays (`PproxyUri::redacted_display`) use the shared
 `syntax::format_host` for IPv6 bracketing rather than a second formatter.
+Any `#fragment` is truncated and replaced with `#****` (both native and
+compat redaction), so RFC 3986 userinfo and pproxy SSR fragment credentials
+never survive redacted display, even with no userinfo present. Compat error
+helpers (`redact_uri_for_error`, `redact_argv_tokens`) apply the same rules
+and bound long diagnostics on a UTF-8 character boundary.
 
 ### Syntax-to-runtime disposition
 
@@ -215,7 +221,7 @@ Error messages include hop context (e.g. `"hop 1: missing scheme"`).
 | Multi-hop | `src/lib.rs` | Two hops, triple-hop separator rejected |
 | IPv6 | `src/lib.rs` | Bracketed, full, unterminated bracket, mismatched brackets |
 | Query/rule | `src/lib.rs` | Rule extraction, no rule, insecure flag |
-| Redaction | `src/lib.rs` | Credentialed/uncensored display, redacted Debug, roundtrip |
+| Redaction | `src/lib.rs` | Credentialed/uncensored display, redacted Debug, roundtrip, fragment masking in all URI forms |
 | Roundtrip | `src/lib.rs` | Simple, multi-hop, multi-protocol, IPv6, with rule |
 | Regression | `src/lib.rs` | Password containing @, redacted display, IPv6 with @ in password |
 | Protocol variants | `src/lib.rs` | Shadowsocks, ss alias, Shadowsocks roundtrip, quic+http, h3, socks4a |

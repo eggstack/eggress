@@ -11,7 +11,7 @@ pub mod translate;
 pub mod uri;
 pub mod warnings;
 
-pub use args::PproxyArgs;
+pub use args::{ExecutionArgs, PproxyArgs};
 pub use diagnostics::{
     classify_unsupported_feature_code, classify_unsupported_feature_tier, DiagnosticCode,
     StructuredDiagnostic,

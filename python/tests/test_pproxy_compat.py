@@ -256,3 +256,60 @@ class TestRunPproxyTestNativeBinding:
         # shared execution gate before side effects or network I/O.
         with pytest.raises(UnsupportedFeatureError):
             run_pproxy_test(["-l", "ssh://host:22"], "http://example.com/")
+
+class TestParsePproxyCliNativeBinding:
+    def test_reports_actions_and_rejects_parse_errors(self):
+        from eggress._eggress import parse_pproxy_cli
+
+        assert parse_pproxy_cli(["--version"]) == {
+            "action": "version",
+            "test_target": None,
+            "daemon": False,
+        }
+        assert parse_pproxy_cli(["-h"])["action"] == "help"
+        parsed = parse_pproxy_cli(
+            ["-l", "socks5://127.0.0.1:0", "--test", "http://example.com/", "--daemon"]
+        )
+        assert parsed == {
+            "action": "test",
+            "test_target": "http://example.com/",
+            "daemon": True,
+        }
+        run = parse_pproxy_cli(["--re", "-l", "socks5://127.0.0.1:0"])
+        assert run["action"] == "run"
+        assert run["test_target"] is None
+        # Parsing order matches argparse: an earlier action wins.
+        assert parse_pproxy_cli(["--version", "-s", "invalid"])["action"] == "version"
+        with pytest.raises(ValueError, match="ambiguous option"):
+            parse_pproxy_cli(["--s"])
+        with pytest.raises(ValueError, match="invalid choice"):
+            parse_pproxy_cli(["-s", "invalid", "--version"])
+
+
+class TestLenientTranslationHelpers:
+    def test_translation_and_runtime_helpers_remain_lenient(self):
+        from eggress._eggress import pproxy_runtime_options, validate_pproxy_args
+        from eggress.pproxy import translate_pproxy_args as translate
+
+        lenient_cases = [
+            ["http://:0"],
+            ["-l", "socks5://127.0.0.1:0", "--log", "access.log"],
+            ["-l", "socks5://127.0.0.1:0", "--bogus-flag"],
+        ]
+        for args in lenient_cases:
+            result = translate(args)
+            assert result.ok, (args, result.unsupported)
+            assert "listeners" in result.toml
+            options = pproxy_runtime_options(args)
+            assert options["auth_timeout_seconds"] == 2592000
+            assert options["default_log_level"] == "info"
+            with pytest.raises(ValueError, match="unknown option"):
+                validate_pproxy_args(args)
+
+    def test_strict_run_helper_rejects_translation_surface(self):
+        from eggress._eggress import run_pproxy_test
+
+        with pytest.raises(ValueError, match="unknown option"):
+            run_pproxy_test(["--log", "access.log"], "http://example.com/")
+        with pytest.raises(ValueError, match="unknown option"):
+            run_pproxy_test(["http://:0"], "http://example.com/")

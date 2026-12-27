@@ -26,6 +26,7 @@ pub(crate) struct PyConnection {
     state: Arc<AtomicU8>,
     handle: Mutex<Option<eggress_embed::EggressHandle>>,
     config_toml: String,
+    redacted_config_toml: String,
     bound_addr: Option<String>,
     remote_addr: Option<String>,
     peername: Option<String>,
@@ -81,6 +82,9 @@ impl PyConnection {
         let output_toml = combined.toml.clone();
         let config =
             eggress_embed::EggressConfig::from_compiled(combined.runtime, output_toml.clone());
+        let redacted_config_toml = config.to_redacted_toml().map_err(|e| {
+            ConnectionError::new_err(format!("failed to redact connection config: {e}"))
+        })?;
         let service = eggress_embed::EggressService::new(config);
         let handle = py
             .detach(|| service.start_blocking())
@@ -96,6 +100,7 @@ impl PyConnection {
             state: Arc::new(AtomicU8::new(STATE_CONNECTED)),
             handle: Mutex::new(Some(handle)),
             config_toml: output_toml,
+            redacted_config_toml,
             bound_addr: bound,
             remote_addr: None,
             peername: None,
@@ -128,6 +133,14 @@ impl PyConnection {
     #[getter]
     fn config(&self) -> &str {
         &self.config_toml
+    }
+
+    /// Credential-redacted TOML for display and logging.
+    ///
+    /// `config` remains the unredacted translation output.
+    #[getter]
+    fn redacted_config(&self) -> &str {
+        &self.redacted_config_toml
     }
 
     #[getter]

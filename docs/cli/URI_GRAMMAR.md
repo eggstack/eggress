@@ -173,6 +173,8 @@ Credentials are always redacted in display and diagnostic output.
 
 ## Redaction Rules
 
-- `user:pass@` → `****:****@` in display
+- `user:pass@` → `****:****@` in display; schemeless `user:pass@host` tokens are masked the same way
+- `#fragment` (fragment auth) → `#****` and everything after the first `#` is dropped
 - `unix://path/to/secret.sock` → `unix://path/to/****`
-- All diagnostic messages, warnings, and error strings never contain raw credentials
+- All diagnostic messages, warnings, and error strings never contain raw credentials; listener banners, UDP listener addresses, `--test` targets, and unknown-option diagnostics all pass through the shared redactor
+

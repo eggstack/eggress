@@ -210,7 +210,8 @@ Accepts pproxy-style URI arguments (variadic `*uris`). Builds shared semantic tr
 
 - `state` — current lifecycle state string: `"created"`, `"connecting"`, `"connected"`, `"closing"`, `"closed"`, `"failed"`
 - `closed` — `True` when the connection is closed or failed
-- `config` — the TOML configuration used by this connection
+- `config` — the raw TOML configuration used by this connection (may contain credentials)
+- `redacted_config` — the same TOML with credentials masked; use for logs and display
 - `peername` — remote address as `(host, port)` tuple, or `None`
 - `sockname` — local bound address as `(host, port)` tuple, or `None`
 
@@ -654,7 +655,9 @@ print(info["rules"])       # []
 ### `explain_pproxy_args(args)`
 
 Translate pproxy CLI arguments and return a dict with the same shape as
-`explain_config_toml`, plus `warnings`, `unsupported`, `toml`, and `ok` keys.
+`explain_config_toml`, plus `warnings`, `unsupported`, `toml`, `raw_toml`, and
+`ok` keys. `toml` is credential-redacted; `raw_toml` is the unredacted
+configuration for callers that need the raw value.
 
 ```python
 from eggress import explain_pproxy_args
@@ -668,7 +671,7 @@ print(info["toml"])      # full TOML config
 ### `explain_pproxy_uri(uri)`
 
 Translate a single pproxy URI and return a dict with the same shape as
-`explain_pproxy_args`.
+`explain_pproxy_args` (redacted `toml` plus additive unredacted `raw_toml`).
 
 ## Routing and upstream helpers (Phase 31)
 
@@ -1033,7 +1036,7 @@ with PPProxyService.from_file("config.toml") as handle:
 
 Factory methods:
 
-- `from_args(args, allow_partial=False)` — pproxy CLI arguments
+- `from_args(args, allow_partial=False)` — pproxy CLI arguments. Process-level `--test` and `--daemon` are translated as configuration/diagnostics only; `--test` execution and the foreground `--daemon` warning live in the `python -m pproxy` entry point (`pproxy.server.main`).
 - `from_uri(local, remotes=(), allow_partial=False)` — local URI and optional remote URIs
 - `from_toml(toml)` — TOML configuration string
 - `from_file(path)` — path to TOML configuration file
@@ -1119,7 +1122,9 @@ Parameters:
 
 ### Type stubs
 
-`.pyi` stub files are provided for all public modules:
+`.pyi` stub files are provided for all public modules; declarations include the
+strict `parse_pproxy_cli` binding, `run_pproxy_test`, `Connection.redacted_config`,
+and `TranslationResult.tier`:
 
 - `eggress/_eggress.pyi` — native extension module
 - `eggress/__init__.pyi` — public API
@@ -1132,7 +1137,10 @@ Parameters:
 
 The `CompatibilityReport.toml` output has credentials automatically
 redacted. Password values are replaced with `"****"` and URI credentials
-are replaced with `****@host:port`.
+are replaced with `****@host:port`. `explain_pproxy_args`/`explain_pproxy_uri`
+return a redacted `toml` alongside an additive unredacted `raw_toml`, and
+`Connection.config`/`AsyncConnection.config` remain raw while
+`redacted_config` returns the masked TOML for logs and display.
 
 ## Protocol Objects (Phase C4)
 

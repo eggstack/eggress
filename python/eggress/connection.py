@@ -134,7 +134,16 @@ class Connection:
 
     @property
     def config(self) -> str:
+        """Raw, credential-bearing TOML configuration.
+
+        Use :attr:`redacted_config` for display, logging, and diagnostics.
+        """
         return self._inner.config
+
+    @property
+    def redacted_config(self) -> str:
+        """Credential-redacted TOML configuration for display and logging."""
+        return self._inner.redacted_config
 
     @property
     def peername(self) -> tuple[str, int] | None:

@@ -17,8 +17,8 @@ fn _eggress()`, unchanged exported names/hierarchy/abi3 metadata).
 |---|---|
 | `errors.rs` | Exception declarations + canonical `map_error()` mapper |
 | `service.rs` | `PyEggressConfig` / `PyEggressService` / `PyEggressHandle` |
-| `connection.rs` | Compatibility `Connection` state machine + connection counters |
-| `compat.rs` | URI inspection, diagnostics, translation, explain/test helpers, reverse summaries |
+| `connection.rs` | Compatibility `Connection` state machine, connection counters, and redacted TOML snapshot |
+| `compat.rs` | URI inspection, diagnostics, translation, strict CLI parse, explain/test helpers, reverse summaries |
 | `outbound.rs` | `PyOutboundConnector` / `PyOutboundStream` |
 | `system_proxy.rs` | `PyAppliedSystemProxy` + `apply_system_proxy` |
 | `runtime.rs` | Shared process-wide Tokio runtime helper |
@@ -26,7 +26,7 @@ fn _eggress()`, unchanged exported names/hierarchy/abi3 metadata).
 | Category | Symbols | Notes |
 |---|---|---|
 | Classes | `PyEggressConfig`, `PyEggressService`, `PyEggressHandle`, `PyConnection`, `PyOutboundConnector`, `PyOutboundStream`, `PyAppliedSystemProxy`, `PyTranslationResult`, `PyTranslationWarning`, `PyUnsupportedFeature`, `PyReverseUriSummary`, `PyUriInfo`, `PyDiagnostic` | 13 classes total |
-| Functions | `translate_pproxy_args`, `translate_pproxy_uri`, `check_pproxy_args`, `validate_pproxy_args`, `pproxy_runtime_options`, `init_pproxy_logging`, `run_pproxy_test`, `describe_reverse_pproxy_uri`, `check_pproxy_uri`, `redact_pproxy_uri`, `diagnostics_for_uri`, `supported_features`, `explain_config_toml`, `explain_pproxy_args`, `explain_pproxy_uri`, `route_explain`, `test_upstream_connect`, `apply_system_proxy` | 18 functions |
+| Functions | `translate_pproxy_args`, `translate_pproxy_uri`, `check_pproxy_args`, `validate_pproxy_args`, `parse_pproxy_cli`, `pproxy_runtime_options`, `init_pproxy_logging`, `run_pproxy_test`, `describe_reverse_pproxy_uri`, `check_pproxy_uri`, `redact_pproxy_uri`, `diagnostics_for_uri`, `supported_features`, `explain_config_toml`, `explain_pproxy_args`, `explain_pproxy_uri`, `route_explain`, `test_upstream_connect`, `apply_system_proxy` | 19 functions |
 | Exceptions | `EggressError` (base), `ConfigError`, `StartupError`, `ReloadError`, `ShutdownError`, `UnsupportedFeatureError`, `InternalError`, `ConnectionError`, `ConnectionClosedError`, `TimeoutError`, `DnsError`, `AuthError`, `TlsError`, `LoopMismatchError`, `ConnectionCancelledError`, `UseAfterCloseError`, `UdpAssociationError`, `UnsupportedCompositionError` | 18 exception types |
 | Metadata | `__version__` | `env!("CARGO_PKG_VERSION")` |
 

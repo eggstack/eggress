@@ -19,10 +19,10 @@ use pyo3::types::PyModuleMethods;
 use compat::{
     check_pproxy_args, check_pproxy_uri, describe_reverse_pproxy_uri, diagnostics_for_uri,
     explain_config_toml, explain_pproxy_args, explain_pproxy_uri, init_pproxy_logging,
-    pproxy_runtime_options, redact_pproxy_uri, route_explain, run_pproxy_test, supported_features,
-    test_upstream_connect, translate_pproxy_args, translate_pproxy_uri, validate_pproxy_args,
-    PyDiagnostic, PyReverseUriSummary, PyTranslationResult, PyTranslationWarning,
-    PyUnsupportedFeature, PyUriInfo,
+    parse_pproxy_cli, pproxy_runtime_options, redact_pproxy_uri, route_explain, run_pproxy_test,
+    supported_features, test_upstream_connect, translate_pproxy_args, translate_pproxy_uri,
+    validate_pproxy_args, PyDiagnostic, PyReverseUriSummary, PyTranslationResult,
+    PyTranslationWarning, PyUnsupportedFeature, PyUriInfo,
 };
 use connection::PyConnection;
 use errors::{
@@ -54,6 +54,7 @@ fn _eggress(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(translate_pproxy_uri, m)?)?;
     m.add_function(wrap_pyfunction!(check_pproxy_args, m)?)?;
     m.add_function(wrap_pyfunction!(validate_pproxy_args, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_pproxy_cli, m)?)?;
     m.add_function(wrap_pyfunction!(pproxy_runtime_options, m)?)?;
     m.add_function(wrap_pyfunction!(init_pproxy_logging, m)?)?;
     m.add_function(wrap_pyfunction!(run_pproxy_test, m)?)?;

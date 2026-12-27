@@ -590,6 +590,21 @@ translation_cases! {
     ] => |output| {
         assert!(output.warnings().iter().any(|w| w.category == "test-mode"));
     }
+    test_test_flag_warning_redacts_credentials: [
+        "-l",
+        "socks5://127.0.0.1:1080",
+        "--test",
+        "http://user:pass@example.com",
+    ] => |output| {
+        let warning = output
+            .warnings()
+            .into_iter()
+            .find(|w| w.category == "test-mode")
+            .expect("test-mode warning");
+        assert!(warning.message.contains("****@example.com"), "{}", warning.message);
+        assert!(!warning.message.contains("user"), "{}", warning.message);
+        assert!(!warning.message.contains("pass"), "{}", warning.message);
+    }
     test_sys_flag_emits_warning: ["-l", "socks5://127.0.0.1:1080", "--sys"] => |output| {
         assert!(!output.has_unsupported());
         assert!(output

@@ -927,6 +927,45 @@ impl PyTranslationResult {
 /// Parse and strictly validate a pproxy argv for executable-compatible entry
 /// points. Parser-surface issues (unknown flags, positional args) and malformed
 /// strict values fail as ValueError before translation or side effects.
+/// Parse a pproxy invocation with the strict executable argparse contract.
+///
+/// Returns a dictionary with `action` (`"run"`, `"version"`, `"help"`, or
+/// `"test"`), `test_target`, and `daemon`. Parse errors surface as
+/// `ValueError` using the same message the process entry points print.
+#[pyfunction]
+pub(crate) fn parse_pproxy_cli(args: &Bound<'_, PySequence>) -> PyResult<Py<PyDict>> {
+    let len = args.len()?;
+    let raw: Vec<String> = (0..len)
+        .map(|i| args.get_item(i)?.extract::<String>())
+        .collect::<PyResult<_>>()?;
+    let parsed = eggress_pproxy_compat::PproxyArgs::parse_for_execution(&raw)
+        .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?;
+    let dict = PyDict::new(args.py());
+    match parsed {
+        eggress_pproxy_compat::ExecutionArgs::Version => {
+            dict.set_item("action", "version")?;
+            dict.set_item("test_target", args.py().None())?;
+            dict.set_item("daemon", false)?;
+        }
+        eggress_pproxy_compat::ExecutionArgs::Help => {
+            dict.set_item("action", "help")?;
+            dict.set_item("test_target", args.py().None())?;
+            dict.set_item("daemon", false)?;
+        }
+        eggress_pproxy_compat::ExecutionArgs::Run(parsed) => {
+            let action = if parsed.test_target().is_some() {
+                "test"
+            } else {
+                "run"
+            };
+            dict.set_item("action", action)?;
+            dict.set_item("test_target", parsed.test_target())?;
+            dict.set_item("daemon", parsed.daemon)?;
+        }
+    }
+    Ok(dict.into())
+}
+
 fn strict_pproxy_args(
     raw: &[String],
     default_when_empty: bool,
@@ -952,7 +991,9 @@ pub(crate) fn translate_pproxy_args(
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
 
-    let parsed = strict_pproxy_args(&raw, false)?;
+    let parsed = eggress_pproxy_compat::PproxyArgs::parse(&raw).map_err(|e| {
+        UnsupportedFeatureError::new_err(format!("failed to parse pproxy args: {e}"))
+    })?;
 
     let output = py
         .detach(|| eggress_pproxy_compat::translate_pproxy_args(&parsed))
@@ -1042,7 +1083,12 @@ pub(crate) fn pproxy_runtime_options(args: &Bound<'_, PySequence>) -> PyResult<P
     let raw: Vec<String> = (0..len)
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
-    let parsed = strict_pproxy_args(&raw, true)?;
+    let parsed = if raw.is_empty() {
+        eggress_pproxy_compat::PproxyArgs::default_args()
+    } else {
+        eggress_pproxy_compat::PproxyArgs::parse(&raw)
+            .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?
+    };
     let dict = PyDict::new(args.py());
     dict.set_item(
         "auth_timeout_seconds",

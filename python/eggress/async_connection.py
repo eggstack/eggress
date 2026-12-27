@@ -159,10 +159,22 @@ class AsyncConnection:
 
     @property
     def config(self) -> str:
+        """Raw, credential-bearing TOML configuration.
+
+        Use :attr:`redacted_config` for display, logging, and diagnostics.
+        """
         self._check_loop()
         if self._conn is None:
             return ""
         return self._conn.config
+
+    @property
+    def redacted_config(self) -> str:
+        """Credential-redacted TOML configuration for display and logging."""
+        self._check_loop()
+        if self._conn is None:
+            return ""
+        return self._conn.redacted_config
 
     @property
     def peername(self) -> tuple[str, int] | None:

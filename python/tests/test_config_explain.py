@@ -239,6 +239,13 @@ class TestExplainPproxyArgs:
         assert result["ok"] is False
         assert len(result["unsupported"]) >= 1
 
+    def test_toml_is_redacted_and_raw_toml_keeps_credentials(self) -> None:
+        result = explain_pproxy_args(["-l", "socks5://user:secret@127.0.0.1:1080"])
+        assert isinstance(result["raw_toml"], str)
+        assert "secret" in result["raw_toml"]
+        assert "secret" not in result["toml"]
+        assert "****" in result["toml"]
+
 
 # ---------------------------------------------------------------------------
 # explain_pproxy_uri
@@ -271,6 +278,13 @@ class TestExplainPproxyUri:
         assert isinstance(result["warnings"], list)
         assert isinstance(result["unsupported"], list)
         assert isinstance(result["toml"], str)
+        assert isinstance(result["raw_toml"], str)
+
+    def test_toml_is_redacted_and_raw_toml_keeps_credentials(self) -> None:
+        result = explain_pproxy_uri("socks5://user:secret@127.0.0.1:1080")
+        assert "secret" in result["raw_toml"]
+        assert "secret" not in result["toml"]
+        assert "****" in result["toml"]
 
 
 # ---------------------------------------------------------------------------

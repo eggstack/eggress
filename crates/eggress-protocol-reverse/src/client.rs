@@ -1,5 +1,5 @@
 use crate::metrics::ReverseMetrics;
-use crate::{client_auth_handshake, ControlState, ProtocolError};
+use crate::{client_auth_handshake, resolve_auth, ControlState, ProtocolError};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -58,8 +58,10 @@ impl std::fmt::Debug for ReverseClientConfig {
 }
 
 impl ReverseClientConfig {
-    /// Validate TLS material before any connection attempt.
+    /// Validate TLS material and auth configuration before any connection
+    /// attempt.
     pub fn validate(&self) -> Result<(), ProtocolError> {
+        resolve_auth(self.auth_username.as_deref(), self.auth_password.as_deref())?;
         if let Some(ref tls) = self.tls {
             tls.validate()?;
         }
@@ -303,9 +305,11 @@ impl ReverseClient {
         let authenticating_start = Instant::now();
         let handshake_timeout = (self.config.read_timeout_ms > 0)
             .then(|| Duration::from_millis(self.config.read_timeout_ms));
-        let authenticated = if let (Some(ref username), Some(ref password)) =
-            (&self.config.auth_username, &self.config.auth_password)
-        {
+        let auth = resolve_auth(
+            self.config.auth_username.as_deref(),
+            self.config.auth_password.as_deref(),
+        )?;
+        let authenticated = if let Some((username, password)) = auth {
             let handshake = client_auth_handshake(&mut boxed, username, password);
             match handshake_timeout {
                 Some(limit) => tokio::time::timeout(limit, handshake).await.map_err(|_| {
@@ -475,6 +479,36 @@ mod tests {
         match r.resolve() {
             TargetResolution::Reject { .. } => {}
             other => panic!("expected Reject, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn validate_rejects_partial_or_empty_auth() {
+        assert!(ReverseClientConfig::default().validate().is_ok());
+        let valid = ReverseClientConfig {
+            auth_username: Some("user".to_string()),
+            auth_password: Some("pass".to_string()),
+            ..Default::default()
+        };
+        assert!(valid.validate().is_ok());
+
+        for (username, password) in [
+            (Some("user"), None),
+            (None, Some("pass")),
+            (Some(""), Some("pass")),
+            (Some("user"), Some("")),
+            (Some(""), Some("")),
+        ] {
+            let cfg = ReverseClientConfig {
+                auth_username: username.map(str::to_string),
+                auth_password: password.map(str::to_string),
+                ..Default::default()
+            };
+            let err = cfg.validate().unwrap_err();
+            assert!(
+                matches!(err, ProtocolError::ConfigInvalid(_)),
+                "{username:?}/{password:?}: {err:?}"
+            );
         }
     }
 

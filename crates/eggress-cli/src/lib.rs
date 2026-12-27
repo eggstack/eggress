@@ -142,6 +142,27 @@ pub struct UpstreamTestResult {
     pub failed_hop: Option<usize>,
 }
 
+/// Maximum length of a redacted `--test` target echoed in parse errors.
+const MAX_TEST_TARGET_ERROR_DISPLAY: usize = 256;
+
+/// Bound and redact a `--test` target before embedding it in an error.
+///
+/// Userinfo and fragment credentials never appear in diagnostics, and long
+/// inputs are truncated on a UTF-8 character boundary so error rendering
+/// cannot panic on non-ASCII input.
+fn redacted_test_target_for_error(value: &str) -> String {
+    let mut redacted = eggress_uri::redact_proxy_uri(value);
+    if redacted.len() > MAX_TEST_TARGET_ERROR_DISPLAY {
+        let mut cut = MAX_TEST_TARGET_ERROR_DISPLAY;
+        while cut > 0 && !redacted.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        redacted.truncate(cut);
+        redacted.push_str("...");
+    }
+    redacted
+}
+
 /// Parse the URL-shaped `pproxy --test` value into the target address used by
 /// the shared native upstream tester. The regular `eggress upstream test`
 /// command continues to accept its existing `host:port` form.
@@ -150,31 +171,62 @@ pub fn parse_pproxy_test_target(value: &str) -> Result<TargetAddr, String> {
         return Ok(target);
     }
 
+    let display = redacted_test_target_for_error(value);
     let uri: http::Uri = value
         .parse()
-        .map_err(|e| format!("invalid test URL '{value}': {e}"))?;
+        .map_err(|e| format!("invalid test URL '{display}': {e}"))?;
     let scheme = uri
         .scheme_str()
-        .ok_or_else(|| format!("invalid test URL '{value}': missing scheme"))?;
+        .ok_or_else(|| format!("invalid test URL '{display}': missing scheme"))?;
     if !matches!(scheme, "http" | "https") {
         return Err(format!(
-            "invalid test URL '{value}': unsupported scheme '{scheme}'"
+            "invalid test URL '{display}': unsupported scheme '{scheme}'"
         ));
     }
     let authority = uri
         .authority()
-        .ok_or_else(|| format!("invalid test URL '{value}': missing host"))?;
+        .ok_or_else(|| format!("invalid test URL '{display}': missing host"))?;
     let host = authority.host();
     if host.is_empty() {
-        return Err(format!("invalid test URL '{value}': missing host"));
+        return Err(format!("invalid test URL '{display}': missing host"));
     }
-    let port = authority
-        .port_u16()
-        .unwrap_or_else(|| if scheme == "https" { 443 } else { 80 });
+    // Detect an explicitly present port separately from parsing it: the http
+    // crate returns `None` for both "no port" and an out-of-range or
+    // non-numeric port, so defaulting on `port_u16().is_none()` would
+    // silently accept `:99999` as the scheme default.
+    let authority_str = authority.as_str();
+    let host_port = authority_str.rsplit('@').next().unwrap_or(authority_str);
+    let explicit_port = if let Some(rest) = host_port.strip_prefix('[') {
+        let close = rest
+            .find(']')
+            .ok_or_else(|| format!("invalid test URL '{display}': invalid IPv6 host"))?;
+        rest[close + 1..].strip_prefix(':')
+    } else {
+        host_port.rfind(':').map(|idx| &host_port[idx + 1..])
+    };
+    let port = match explicit_port {
+        Some(port_str) => {
+            if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(format!(
+                    "invalid test URL '{display}': invalid port '{port_str}'"
+                ));
+            }
+            port_str
+                .parse::<u16>()
+                .map_err(|_| format!("invalid test URL '{display}': invalid port '{port_str}'"))?
+        }
+        None => {
+            if scheme == "https" {
+                443
+            } else {
+                80
+            }
+        }
+    };
     let host = if host.contains(':') {
         TargetHost::Ip(
             host.parse()
-                .map_err(|e| format!("invalid test URL '{value}': invalid IPv6 host: {e}"))?,
+                .map_err(|e| format!("invalid test URL '{display}': invalid IPv6 host: {e}"))?,
         )
     } else if let Ok(ip) = host.parse() {
         TargetHost::Ip(ip)
@@ -580,5 +632,20 @@ mod production_registry_tests {
         // Unsupported scheme fails closed (no silent fallback).
         assert!(parse_pproxy_test_target("socks5://example.com:1080").is_err());
         assert!(parse_pproxy_test_target("http://").is_err());
+        // Explicit ports must be numeric and in u16 range; scheme defaults
+        // apply only when no port component is present.
+        assert!(parse_pproxy_test_target("http://example.com:99999").is_err());
+        assert!(parse_pproxy_test_target("https://example.com:99999").is_err());
+        assert!(parse_pproxy_test_target("http://example.com:").is_err());
+        assert!(parse_pproxy_test_target("http://example.com:abc").is_err());
+        assert!("example.com:99999".parse::<TargetAddr>().is_err());
+        // Credentials stay out of error messages (redacted display).
+        let t = parse_pproxy_test_target("http://user:secret@example.com:8080")
+            .expect("credentialed URL must parse");
+        assert_eq!(t.port, 8080);
+        let err = parse_pproxy_test_target("http://user:secret@example.com:99999").unwrap_err();
+        assert!(err.contains("****"), "{err}");
+        assert!(!err.contains("secret"), "{err}");
+        assert!(!err.contains("user"), "{err}");
     }
 }

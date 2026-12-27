@@ -380,8 +380,8 @@ classification against eggress (Rust).
 | `--auth` | `authtime` | `2592000` | Re-auth interval (seconds) | **B** | eggress auth is per-connection (no cache timeout); `--auth` is unsupported in pproxy compatibility mode |
 | `--sys` | `sys` | `false` | Set system proxy (macOS/Windows) | **N/A** | Unsupported in pproxy compatibility mode; native `eggress system-proxy inspect` and `apply` subcommands remain available under their own safety contract |
 | `--reuse` | `ruport` | `false` | `SO_REUSEPORT` (Linux) | **B** | eggress configures SO_REUSEPORT on listener sockets (not connection pooling) |
-| `--daemon` | `daemon` | `false` | Run as daemon | **N/A** | Unsupported; fatal before startup. Use systemd or a process manager |
-| `--test` | `test` | none | Test URL through proxy chain | **N/A** | Debug utility |
+| `--daemon` | `daemon` | `false` | Run as daemon | **N/A** | Python runtime has no daemonization; `python -m pproxy` warns and runs in the foreground; CLI execution uses the `pproxy-daemon` feature (or fails closed without it). Use systemd or a process manager |
+| `--test` | `test` | none | Test URL through proxy chain | **N/A** | Config-only in `PPProxyService.from_args`; `python -m pproxy` runs the shared native upstream probe |
 | `--version` | version | — | Print version | **A** | eggress `--version` |
 
 ---

@@ -101,6 +101,23 @@ pub trait HopHandler: Send + Sync {
     ) -> HandshakeFuture<'a>;
 }
 
+/// Resolved TLS ownership for a single proxy hop.
+///
+/// Produced by [`ChainExecutor::hop_tls_ownership`] and used by chain
+/// execution so strict TLS-policy validation and actual wrapping cannot
+/// diverge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HopTlsOwnership {
+    /// No TLS is applied by the chain engine for this hop.
+    None,
+    /// The generic `+tls` wrapper performs TLS for this hop.
+    GenericWrapper,
+    /// The hop's QUIC/H3 transport performs its own TLS handshake.
+    TransportOwned,
+    /// The resolved protocol handler performs its own TLS handshake (Trojan).
+    HandlerOwned(ProtocolSpec),
+}
+
 /// A function that wraps a `BoxStream` in TLS for upstream connections.
 ///
 /// Returns the TLS-wrapped stream, or an error if the handshake fails.
@@ -193,6 +210,23 @@ impl ChainExecutor {
     /// Get the insecure shared TLS config (if any).
     pub fn insecure_shared_tls_config(&self) -> Option<&std::sync::Arc<rustls::ClientConfig>> {
         self.insecure_shared_tls_config.as_ref()
+    }
+
+    /// Resolve how TLS is owned for `hop` using this executor's registered
+    /// handlers.
+    ///
+    /// This mirrors the resolution `execute_with_metadata` uses for the
+    /// generic `+tls` wrapper: transport-owned protocols (QUIC/H3) and
+    /// handler-owned protocols (Trojan) skip the wrapper, otherwise `+tls`
+    /// uses the generic wrapper.
+    pub fn hop_tls_ownership(&self, hop: &ProxyHopSpec) -> Result<HopTlsOwnership, ChainError> {
+        let application = application_protocols(&hop.protocols);
+        let handler = if application.is_empty() {
+            None
+        } else {
+            Some(find_handler(&self.handlers, &application)?)
+        };
+        Ok(resolve_tls_ownership(hop, handler))
     }
 
     /// Execute a proxy chain to connect to the target.
@@ -335,7 +369,10 @@ impl ChainExecutor {
             // Trojan and the QUIC/H3 transports own their TLS handshake. The
             // generic `+tls` wrapper must not wrap them a second time, and
             // `?insecure` selects their own insecure verifier.
-            let owns_tls = transport_owns_tls(hop) || handler.is_some_and(handler_owns_tls);
+            let owns_tls = matches!(
+                resolve_tls_ownership(hop, handler),
+                HopTlsOwnership::TransportOwned | HopTlsOwnership::HandlerOwned(_)
+            );
             // Apply TLS wrapping if configured for this hop
             if hop.tls && !owns_tls {
                 let wrapper =
@@ -434,11 +471,15 @@ impl ChainExecutor {
             }
             if hop.insecure && !hop.tls {
                 let application = application_protocols(&hop.protocols);
-                let handler_owns = !application.is_empty()
-                    && find_handler(&self.handlers, &application)
-                        .map(handler_owns_tls)
-                        .unwrap_or(false);
-                if !transport_owns_tls(hop) && !handler_owns {
+                let handler = if application.is_empty() {
+                    None
+                } else {
+                    find_handler(&self.handlers, &application).ok()
+                };
+                if !matches!(
+                    resolve_tls_ownership(hop, handler),
+                    HopTlsOwnership::TransportOwned | HopTlsOwnership::HandlerOwned(_)
+                ) {
                     return Err(ChainError::InvalidChain {
                         reason: format!("hop {i}: insecure=true requires tls=true"),
                     });
@@ -516,6 +557,24 @@ fn transport_owns_tls(hop: &ProxyHopSpec) -> bool {
 /// Protocol handlers that perform their own TLS handshake (Trojan).
 fn handler_owns_tls(handler: &dyn HopHandler) -> bool {
     matches!(handler.protocol(), ProtocolSpec::Trojan)
+}
+
+/// Resolve TLS ownership from a hop and its already-resolved handler.
+fn resolve_tls_ownership(hop: &ProxyHopSpec, handler: Option<&dyn HopHandler>) -> HopTlsOwnership {
+    if transport_owns_tls(hop) {
+        return HopTlsOwnership::TransportOwned;
+    }
+    if let Some(protocol) = handler
+        .filter(|handler| handler_owns_tls(*handler))
+        .map(HopHandler::protocol)
+    {
+        return HopTlsOwnership::HandlerOwned(protocol);
+    }
+    if hop.tls {
+        HopTlsOwnership::GenericWrapper
+    } else {
+        HopTlsOwnership::None
+    }
 }
 
 /// Format a list of protocols as a string.
@@ -1938,5 +1997,71 @@ mod tests {
                 .validate_chain(&[hop])
                 .expect("QUIC/H3 transport owns TLS and accepts ?insecure without +tls");
         }
+    }
+
+    #[test]
+    fn hop_tls_ownership_resolves_wrapper_handler_and_transport() {
+        let (http_handler, _) = MockHandler::new(ProtocolSpec::Http);
+        let (trojan_handler, _) = MockHandler::new(ProtocolSpec::Trojan);
+        let (quic_handler, _) = MockHandler::new(ProtocolSpec::Quic);
+        let executor = ChainExecutor::new(vec![
+            Box::new(http_handler),
+            Box::new(trojan_handler),
+            Box::new(quic_handler),
+        ]);
+
+        let mut hop = make_hop(ProtocolSpec::Http, "proxy.example", 8080);
+        assert_eq!(
+            executor.hop_tls_ownership(&hop).unwrap(),
+            HopTlsOwnership::None
+        );
+        hop.tls = true;
+        assert_eq!(
+            executor.hop_tls_ownership(&hop).unwrap(),
+            HopTlsOwnership::GenericWrapper
+        );
+
+        let mut trojan = make_hop(ProtocolSpec::Trojan, "proxy.example", 443);
+        assert_eq!(
+            executor.hop_tls_ownership(&trojan).unwrap(),
+            HopTlsOwnership::HandlerOwned(ProtocolSpec::Trojan)
+        );
+        trojan.tls = true;
+        assert_eq!(
+            executor.hop_tls_ownership(&trojan).unwrap(),
+            HopTlsOwnership::HandlerOwned(ProtocolSpec::Trojan)
+        );
+
+        let mut quic = make_hop(ProtocolSpec::Quic, "proxy.example", 443);
+        assert_eq!(
+            executor.hop_tls_ownership(&quic).unwrap(),
+            HopTlsOwnership::TransportOwned
+        );
+        quic.tls = true;
+        assert_eq!(
+            executor.hop_tls_ownership(&quic).unwrap(),
+            HopTlsOwnership::TransportOwned
+        );
+
+        let mut trojan_first = make_hop(ProtocolSpec::Trojan, "proxy.example", 443);
+        trojan_first.protocols = vec![ProtocolSpec::Trojan, ProtocolSpec::Http];
+        assert_eq!(
+            executor.hop_tls_ownership(&trojan_first).unwrap(),
+            HopTlsOwnership::HandlerOwned(ProtocolSpec::Trojan)
+        );
+
+        let mut http_first = make_hop(ProtocolSpec::Http, "proxy.example", 443);
+        http_first.protocols = vec![ProtocolSpec::Http, ProtocolSpec::Trojan];
+        http_first.tls = true;
+        assert_eq!(
+            executor.hop_tls_ownership(&http_first).unwrap(),
+            HopTlsOwnership::GenericWrapper
+        );
+
+        let unknown = make_hop(ProtocolSpec::Socks5, "proxy.example", 1080);
+        assert!(matches!(
+            executor.hop_tls_ownership(&unknown),
+            Err(ChainError::InvalidChain { .. })
+        ));
     }
 }

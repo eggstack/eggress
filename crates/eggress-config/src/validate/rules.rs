@@ -73,9 +73,17 @@ pub(crate) fn validate_rules(
     let group_ids: HashSet<&str> = groups
         .map(|g| g.iter().map(|g| g.id.as_str()).collect())
         .unwrap_or_default();
+    let mut seen_rule_ids: HashSet<&str> = HashSet::new();
 
     for (i, rule) in rules.iter().enumerate() {
         let path = format!("rules[{i}]");
+
+        if !seen_rule_ids.insert(rule.id.as_str()) {
+            errors.push(ConfigError::validation(
+                &path,
+                &format!("duplicate rule ID: {}", rule.id),
+            ));
+        }
 
         let matcher_count = [
             rule.host_exact.is_some(),

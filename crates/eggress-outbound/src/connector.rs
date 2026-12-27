@@ -85,28 +85,34 @@ enum ExecutorMode {
 fn validate_tcp_tls_override(
     chain: &eggress_uri::ProxyChainSpec,
     tls_override: Option<&Arc<rustls::ClientConfig>>,
+    executor: &eggress_core::chain::ChainExecutor,
 ) -> Result<(), OutboundError> {
+    use eggress_core::chain::HopTlsOwnership;
     use eggress_uri::ProtocolSpec::{Http3, Quic, Trojan, WebSocket};
     if tls_override.is_none() {
         return Ok(());
     }
-    if chain.hops.iter().any(|hop| {
-        hop.insecure
-            || hop
-                .protocols
-                .iter()
-                .any(|protocol| matches!(protocol, Http3 | Quic | WebSocket))
-    }) {
+    if chain.hops.iter().any(|hop| hop.insecure) {
         return Err(OutboundError::Config(
-            "required hybrid TCP TLS conflicts with an insecure or separately owned TLS hop"
-                .to_string(),
+            "required hybrid TCP TLS conflicts with an insecure hop".to_string(),
         ));
     }
-    if !chain
-        .hops
-        .iter()
-        .any(|hop| hop.tls || hop.protocols.as_slice() == [Trojan])
-    {
+    if chain.hops.iter().any(|hop| {
+        hop.protocols
+            .iter()
+            .any(|protocol| matches!(protocol, Http3 | Quic | WebSocket))
+    }) {
+        return Err(OutboundError::Config(
+            "required hybrid TCP TLS conflicts with a separately owned TLS hop".to_string(),
+        ));
+    }
+    let has_supported_tls_hop = chain.hops.iter().any(|hop| {
+        matches!(
+            executor.hop_tls_ownership(hop),
+            Ok(HopTlsOwnership::GenericWrapper) | Ok(HopTlsOwnership::HandlerOwned(Trojan))
+        )
+    });
+    if !has_supported_tls_hop {
         return Err(OutboundError::Config(
             "required hybrid TCP TLS needs at least one TCP TLS hop".to_string(),
         ));
@@ -221,13 +227,12 @@ impl OutboundConnector {
             return Err(OutboundError::Config("upstream chain is empty".to_string()));
         }
 
-        validate_tcp_tls_override(&chain, tls_override.as_ref())?;
-        Ok(Self::from_chain_route(
+        Self::from_chain_route(
             chain,
             upstream_count,
             ExecutorMode::Native,
             tls_override.as_ref(),
-        ))
+        )
     }
 
     /// Create a connector from an already-compiled native chain.
@@ -267,13 +272,7 @@ impl OutboundConnector {
         if chain.hops.is_empty() {
             return Err(OutboundError::Config("upstream chain is empty".to_string()));
         }
-        validate_tcp_tls_override(&chain, tls_override.as_ref())?;
-        Ok(Self::from_chain_route(
-            chain,
-            1,
-            ExecutorMode::Native,
-            tls_override.as_ref(),
-        ))
+        Self::from_chain_route(chain, 1, ExecutorMode::Native, tls_override.as_ref())
     }
 
     fn from_chain_route(
@@ -281,17 +280,19 @@ impl OutboundConnector {
         upstream_count: usize,
         mode: ExecutorMode,
         tls_override: Option<&Arc<rustls::ClientConfig>>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, OutboundError> {
+        let chain_executor = build_outbound_executor(mode, tls_override);
+        validate_tcp_tls_override(&chain, tls_override, &chain_executor)?;
+        Ok(Self {
             route: OutboundRoute::Chain {
                 chain: Arc::new(chain),
                 upstream_count,
             },
-            chain_executor: build_outbound_executor(mode, tls_override),
+            chain_executor,
             udp_live: Arc::new(AtomicU64::new(0)),
             #[cfg(feature = "udp")]
             required_hybrid_tcp_tls: tls_override.is_some(),
-        }
+        })
     }
 
     /// Create a direct connector with no proxy hops.
@@ -376,13 +377,12 @@ impl OutboundConnector {
                 chain.redacted_display()
             )));
         }
-        validate_tcp_tls_override(&native_chain, tls_override.as_ref())?;
-        Ok(Self::from_chain_route(
+        Self::from_chain_route(
             native_chain,
             1,
             ExecutorMode::PproxyCompatibility,
             tls_override.as_ref(),
-        ))
+        )
     }
 
     /// Connect to a target host:port through the configured proxy chain.
@@ -1001,6 +1001,99 @@ mod tests {
                 Err(OutboundError::Config(_))
             ));
         }
+    }
+
+    #[cfg(feature = "pqc")]
+    fn strict_hybrid_builder() -> eggress_transport_tls::TlsClientConfigBuilder {
+        eggress_transport_tls::TlsClientConfigBuilder::new()
+            .with_system_roots()
+            .unwrap()
+    }
+
+    #[cfg(feature = "pqc")]
+    #[test]
+    fn required_hybrid_validates_generic_wrapper_and_rejection_policy() {
+        for uri in [
+            "http+tls://127.0.0.1:8080",
+            "socks5+tls://127.0.0.1:1080",
+            "http+trojan+tls://user:pass@127.0.0.1:8080",
+        ] {
+            let chain = eggress_uri::parse_proxy_chain(uri).unwrap();
+            OutboundConnector::from_chain_with_required_hybrid(chain, strict_hybrid_builder())
+                .unwrap_or_else(|error| panic!("{uri} must be accepted: {error}"));
+        }
+
+        for (uri, expected) in [
+            (
+                "http+trojan://user:pass@127.0.0.1:8080",
+                "needs at least one TCP TLS hop",
+            ),
+            (
+                "http+ws+tls://user:pass@127.0.0.1:8080",
+                "conflicts with a separately owned TLS hop",
+            ),
+            (
+                "ws://127.0.0.1:8080",
+                "conflicts with a separately owned TLS hop",
+            ),
+            (
+                "quic://127.0.0.1:443",
+                "conflicts with a separately owned TLS hop",
+            ),
+            (
+                "h3://127.0.0.1:443",
+                "conflicts with a separately owned TLS hop",
+            ),
+            (
+                "quic+http+tls://127.0.0.1:443",
+                "conflicts with a separately owned TLS hop",
+            ),
+            (
+                "http+tls://127.0.0.1:8080?insecure=true",
+                "conflicts with an insecure hop",
+            ),
+            (
+                "trojan://secret@127.0.0.1:443?insecure=true",
+                "conflicts with an insecure hop",
+            ),
+        ] {
+            let chain = eggress_uri::parse_proxy_chain(uri).unwrap();
+            let error =
+                OutboundConnector::from_chain_with_required_hybrid(chain, strict_hybrid_builder())
+                    .err()
+                    .unwrap_or_else(|| panic!("{uri} must be rejected"));
+            assert!(
+                matches!(error, OutboundError::Config(_)),
+                "{uri}: {error:?}"
+            );
+            assert!(error.to_string().contains(expected), "{uri}: {error}");
+        }
+    }
+
+    #[cfg(all(feature = "pqc", feature = "extended"))]
+    #[test]
+    fn required_hybrid_accepts_handler_owned_trojan_forms() {
+        for uri in [
+            "trojan://secret@127.0.0.1:443",
+            "trojan+tls://secret@127.0.0.1:443",
+            "trojan+http://secret@127.0.0.1:443",
+            "trojan+http+tls://secret@127.0.0.1:443",
+            "trojan://secret@127.0.0.1:443__http://127.0.0.1:8080",
+        ] {
+            let chain = eggress_uri::parse_proxy_chain(uri).unwrap();
+            OutboundConnector::from_chain_with_required_hybrid(chain, strict_hybrid_builder())
+                .unwrap_or_else(|error| panic!("{uri} must be accepted: {error}"));
+        }
+    }
+
+    #[cfg(all(feature = "pqc", feature = "pproxy-compat", feature = "extended"))]
+    #[test]
+    fn required_hybrid_accepts_pproxy_trojan_uri() {
+        OutboundConnector::from_pproxy_uri_with_required_hybrid(
+            "trojan://secret@proxy.example:443",
+            strict_hybrid_builder(),
+        )
+        .expect("Trojan handler-owned TLS must satisfy strict hybrid policy");
     }
 
     #[cfg(all(feature = "pqc", feature = "udp"))]

@@ -265,6 +265,63 @@ members = ["proxy1"]
 }
 
 #[test]
+fn duplicate_rule_ids_rejected() {
+    let config = r#"
+version = 1
+
+[[listeners]]
+name = "http-in"
+bind = "127.0.0.1:8080"
+protocols = ["http"]
+
+[[rules]]
+id = "r1"
+host_exact = "example.com"
+direct = true
+
+[[rules]]
+id = "r1"
+host_exact = "other.com"
+direct = true
+"#;
+    let f = write_config(config);
+    let err = load_and_validate(f.path().to_str().unwrap()).unwrap_err();
+    assert!(
+        err.to_string().contains("duplicate rule ID: r1"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn rules_file_generated_ids_avoid_explicit_rule_ids() {
+    let mut rules_file = NamedTempFile::new().unwrap();
+    rules_file
+        .write_all(b"^example\\.com:80$\n^other\\.com:443$\n")
+        .unwrap();
+    rules_file.flush().unwrap();
+    let rules_path = rules_file.path().to_str().unwrap();
+    let config = format!(
+        r#"
+version = 1
+rules_file = "{rules_path}"
+
+[[listeners]]
+name = "http-in"
+bind = "127.0.0.1:8080"
+protocols = ["http"]
+
+[[rules]]
+id = "rules-file-1"
+any = true
+direct = true
+"#
+    );
+    let runtime = crate::validate_and_compile_toml(&config).unwrap();
+    let ids: Vec<&str> = runtime.rules.iter().map(|r| r.id.0.as_ref()).collect();
+    assert_eq!(ids, vec!["rules-file-1", "rules-file-2", "rules-file-3"]);
+}
+
+#[test]
 fn unknown_group_reference_in_rule() {
     let config = r#"
 [[rules]]

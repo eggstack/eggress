@@ -56,6 +56,26 @@ pub enum ControlState {
 ///
 /// Generic over any async stream so the same framing works over plaintext
 /// TCP and TLS-wrapped control channels.
+/// Resolve the effective reverse authentication mode.
+///
+/// Both fields absent means no authentication; both present and non-empty
+/// means `user:pass` authentication. Any partial or empty pair is a
+/// configuration error so callers fail closed instead of silently skipping
+/// or weakening authentication.
+pub(crate) fn resolve_auth<'a>(
+    username: Option<&'a str>,
+    password: Option<&'a str>,
+) -> Result<Option<(&'a str, &'a str)>, ProtocolError> {
+    match (username, password) {
+        (None, None) => Ok(None),
+        (Some(user), Some(pass)) if !user.is_empty() && !pass.is_empty() => Ok(Some((user, pass))),
+        _ => Err(ProtocolError::ConfigInvalid(
+            "reverse auth requires both username and password to be configured and non-empty"
+                .to_string(),
+        )),
+    }
+}
+
 /// Validate one reverse-auth field before framing.
 ///
 /// Mirrors the HTTP CONNECT `validate_credentials()` predicate (reject bytes
@@ -190,6 +210,10 @@ where
     // Read auth bytes (newline-delimited user:pass string).
     // Cap at 4 KiB to prevent unbounded memory growth from malicious clients.
     const MAX_AUTH_BYTES: u64 = 4096;
+
+    // Resolve configuration before reading or writing anything so invalid
+    // partial/empty credentials fail closed without emitting an accept.
+    let credentials = resolve_auth(expected_user, expected_pass)?;
     let mut auth_buf = Vec::with_capacity(1024);
     {
         let mut limited = (&mut *stream).take(MAX_AUTH_BYTES);
@@ -213,26 +237,16 @@ where
 
     let auth_str = String::from_utf8_lossy(&auth_buf).to_string();
 
-    // Validate if credentials are configured. Exactly one of the two must
-    // fail closed rather than skip validation entirely.
-    match (expected_user, expected_pass) {
-        (Some(exp_user), Some(exp_pass)) => {
-            use subtle::ConstantTimeEq;
+    if let Some((exp_user, exp_pass)) = credentials {
+        use subtle::ConstantTimeEq;
 
-            let (user, pass) = parse_auth_str(&auth_str);
-            let user_ok: bool = user.as_bytes().ct_eq(exp_user.as_bytes()).into();
-            let pass_ok: bool = pass.as_bytes().ct_eq(exp_pass.as_bytes()).into();
-            if !user_ok || !pass_ok {
-                write_handshake_reject(stream).await?;
-                return Err(ProtocolError::AuthFailed);
-            }
+        let (user, pass) = parse_auth_str(&auth_str);
+        let user_ok: bool = user.as_bytes().ct_eq(exp_user.as_bytes()).into();
+        let pass_ok: bool = pass.as_bytes().ct_eq(exp_pass.as_bytes()).into();
+        if !user_ok || !pass_ok {
+            write_handshake_reject(stream).await?;
+            return Err(ProtocolError::AuthFailed);
         }
-        (Some(_), None) | (None, Some(_)) => {
-            return Err(ProtocolError::ConfigInvalid(
-                "reverse auth requires both username and password to be configured".to_string(),
-            ));
-        }
-        (None, None) => {}
     }
 
     write_handshake_accept(stream).await?;
@@ -424,6 +438,59 @@ mod tests {
         let s = redact_auth("user:supersecret123");
         assert!(!s.contains("supersecret"));
         assert!(!s.contains("secret"));
+    }
+
+    #[test]
+    fn resolve_auth_requires_both_non_empty_or_neither() {
+        assert_eq!(resolve_auth(None, None).unwrap(), None);
+        assert_eq!(
+            resolve_auth(Some("u"), Some("p")).unwrap(),
+            Some(("u", "p"))
+        );
+        for (username, password) in [
+            (Some("u"), None),
+            (None, Some("p")),
+            (Some(""), Some("p")),
+            (Some("u"), Some("")),
+            (Some(""), Some("")),
+        ] {
+            assert!(
+                matches!(
+                    resolve_auth(username, password),
+                    Err(ProtocolError::ConfigInvalid(_))
+                ),
+                "{username:?}/{password:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn server_auth_handshake_rejects_partial_or_empty_config_before_accept() {
+        for (username, password) in [
+            (Some("user"), None),
+            (None, Some("pass")),
+            (Some(""), Some("pass")),
+            (Some("user"), Some("")),
+            (Some(""), Some("")),
+        ] {
+            let (mut server_side, mut client_side) = tokio::io::duplex(64);
+            let result = tokio::time::timeout(
+                std::time::Duration::from_millis(100),
+                server_auth_handshake(&mut server_side, username, password),
+            )
+            .await
+            .expect("invalid config must fail without waiting for client credentials");
+            assert!(
+                matches!(result, Err(ProtocolError::ConfigInvalid(_))),
+                "{username:?}/{password:?}: {result:?}"
+            );
+            drop(server_side);
+            let mut buf = [0u8; 1];
+            let read = AsyncReadExt::read(&mut client_side, &mut buf)
+                .await
+                .unwrap();
+            assert_eq!(read, 0, "invalid config must not write an accept byte");
+        }
     }
 
     #[test]

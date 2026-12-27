@@ -271,28 +271,28 @@ async fn socks5_method_negotiate(
     stream: &mut TcpStream,
     auth: Option<(&str, &str)>,
 ) -> Result<(), UdpUpstreamError> {
-    let mut methods = vec![AUTH_NONE];
-    if auth.is_some() {
-        methods.push(AUTH_USERNAME_PASSWORD);
-    }
-
-    let mut buf = Vec::with_capacity(2 + methods.len());
-    buf.push(SOCKS5_VERSION);
-    buf.push(methods.len() as u8);
-    buf.extend_from_slice(&methods);
+    // Offer only the method we can complete: when credentials are
+    // configured, accepting AUTH_NONE lets a server downgrade the
+    // association and desync the unconditional client-side auth step.
+    let offered = if auth.is_some() {
+        AUTH_USERNAME_PASSWORD
+    } else {
+        AUTH_NONE
+    };
+    let buf = encode_method_negotiation(&[offered]);
     stream.write_all(&buf).await.map_err(UdpUpstreamError::Io)?;
     stream.flush().await.map_err(UdpUpstreamError::Io)?;
 
-    let version = stream.read_u8().await.map_err(UdpUpstreamError::Io)?;
-    if version != SOCKS5_VERSION {
+    let mut reply = [0u8; 2];
+    stream
+        .read_exact(&mut reply)
+        .await
+        .map_err(UdpUpstreamError::Io)?;
+    let selected = decode_method_selection(&reply)?;
+    if selected != offered {
         return Err(UdpUpstreamError::SocksMethodRejected);
     }
-    let selected = stream.read_u8().await.map_err(UdpUpstreamError::Io)?;
-    match selected {
-        AUTH_NONE => Ok(()),
-        AUTH_USERNAME_PASSWORD if auth.is_some() => Ok(()),
-        _ => Err(UdpUpstreamError::SocksMethodRejected),
-    }
+    Ok(())
 }
 
 async fn socks5_auth(
@@ -536,11 +536,56 @@ mod tests {
 
     #[test]
     fn encode_method_negotiation_with_auth() {
-        let buf = encode_method_negotiation(&[AUTH_NONE, AUTH_USERNAME_PASSWORD]);
-        assert_eq!(
-            buf,
-            vec![SOCKS5_VERSION, 2, AUTH_NONE, AUTH_USERNAME_PASSWORD]
-        );
+        let buf = encode_method_negotiation(&[AUTH_USERNAME_PASSWORD]);
+        assert_eq!(buf, vec![SOCKS5_VERSION, 1, AUTH_USERNAME_PASSWORD]);
+    }
+
+    async fn negotiate_against_server_reply(
+        auth: Option<(&str, &str)>,
+        reply: [u8; 2],
+    ) -> (Result<(), UdpUpstreamError>, Vec<u8>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 3];
+            socket.read_exact(&mut request).await.unwrap();
+            socket.write_all(&reply).await.unwrap();
+            request.to_vec()
+        });
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let result = socks5_method_negotiate(&mut client, auth).await;
+        let request = server.await.unwrap();
+        (result, request)
+    }
+
+    #[tokio::test]
+    async fn method_negotiation_offers_only_the_completable_method() {
+        let (result, request) = negotiate_against_server_reply(
+            Some(("user", "pass")),
+            [SOCKS5_VERSION, AUTH_USERNAME_PASSWORD],
+        )
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(request, vec![SOCKS5_VERSION, 1, AUTH_USERNAME_PASSWORD]);
+
+        let (result, request) =
+            negotiate_against_server_reply(None, [SOCKS5_VERSION, AUTH_NONE]).await;
+        assert!(result.is_ok());
+        assert_eq!(request, vec![SOCKS5_VERSION, 1, AUTH_NONE]);
+    }
+
+    #[tokio::test]
+    async fn method_negotiation_rejects_unoffered_selection() {
+        let (result, request) =
+            negotiate_against_server_reply(Some(("user", "pass")), [SOCKS5_VERSION, AUTH_NONE])
+                .await;
+        assert!(matches!(result, Err(UdpUpstreamError::SocksMethodRejected)));
+        assert_eq!(request, vec![SOCKS5_VERSION, 1, AUTH_USERNAME_PASSWORD]);
+
+        let (result, _) =
+            negotiate_against_server_reply(None, [SOCKS5_VERSION, AUTH_USERNAME_PASSWORD]).await;
+        assert!(matches!(result, Err(UdpUpstreamError::SocksMethodRejected)));
     }
 
     #[test]

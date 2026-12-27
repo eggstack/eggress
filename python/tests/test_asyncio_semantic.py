@@ -46,6 +46,20 @@ class TestLoopAffinity:
 
         asyncio.run(_run())
 
+    def test_async_connection_redacted_config_forwarded(self):
+        from eggress.async_connection import AsyncConnection
+
+        async def _run():
+            conn = await AsyncConnection.open("socks5://user:secret@127.0.0.1:0")
+            try:
+                assert "secret" in conn.config
+                assert "secret" not in conn.redacted_config
+                assert "****" in conn.redacted_config
+            finally:
+                await conn.aclose()
+
+        asyncio.run(_run())
+
     def test_loop_affinity_error_on_cross_loop(self):
         """Using an AsyncConnection from a different loop raises LoopMismatchError."""
         from eggress._asyncio import LoopAffinityError

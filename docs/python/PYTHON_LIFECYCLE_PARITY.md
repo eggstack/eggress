@@ -194,6 +194,19 @@ with EggressHandle(...) as h:
   supervisor thread (5-second timeout on async path)
 - Explicit `shutdown()` or `shutdown_blocking()` is preferred
 
+### `python -m pproxy` process lifecycle
+
+- The compatible `pproxy.server.main()` entry point installs SIGINT and SIGTERM
+  handlers before `start()`, reinstalls them after the embedded runtime installs
+  its own OS handlers, and shuts the service down on either signal, returning
+  130 (SIGINT) or 143 (SIGTERM).
+- Startup failures map to the stable exit codes: 2 parse, 3 config, 4 listener
+  or admin bind failure, 5 unsupported feature, 1 other runtime failure.
+- `--daemon` is not applicable to the Python runtime: the entry point prints an
+  explicit warning and runs in the foreground when `--daemon` is the only
+  unsupported feature; when a build has no daemon support, the Rust CLI still
+  fails closed with exit 5.
+
 ## 3. Parity Comparison Table
 
 | Phase | pproxy | Eggress | Parity |

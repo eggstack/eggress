@@ -162,24 +162,64 @@ pub fn apply_compatibility_proxy_with_runner(
         Some(&settings),
     )?;
     let rollback = create_rollback(&platform, plan.service.as_deref(), &settings);
-    if let Err(error) = execute_apply(&plan, runner) {
-        let rollback_error = restore_with_runner(&rollback, runner).err();
-        return Err(match rollback_error {
-            Some(rollback_error) => format!("{error}; rollback failed: {rollback_error}"),
-            None => error,
-        });
-    }
+    apply_plan_with_rollback(&plan, &rollback, runner)?;
     Ok(AppliedProxy {
         rollback: Some(rollback),
     })
 }
 
+fn apply_plan_with_rollback(
+    plan: &ApplyPlan,
+    rollback: &RollbackState,
+    runner: &dyn CommandRunner,
+) -> Result<(), String> {
+    if let Err(error) = execute_apply(plan, runner) {
+        let rollback_error = restore_with_runner(rollback, runner).err();
+        return Err(match rollback_error {
+            Some(rollback_error) => format!("{error}; rollback failed: {rollback_error}"),
+            None => error,
+        });
+    }
+    Ok(())
+}
+
+fn truncated_stderr(stderr: &[u8]) -> String {
+    const MAX_STDERR_CHARS: usize = 256;
+    let text = String::from_utf8_lossy(stderr);
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= MAX_STDERR_CHARS {
+        return trimmed.to_string();
+    }
+    let mut truncated: String = trimmed.chars().take(MAX_STDERR_CHARS).collect();
+    truncated.push_str("...");
+    truncated
+}
+
+fn run_checked(
+    runner: &dyn CommandRunner,
+    command: &Command,
+    failure_prefix: &str,
+) -> Result<(), String> {
+    let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
+    let output = runner
+        .run(&command.program, &args)
+        .map_err(|error| format!("{failure_prefix} '{command}': {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let status = output.status;
+    let stderr = truncated_stderr(&output.stderr);
+    let detail = if stderr.is_empty() {
+        format!("command exited with {status}")
+    } else {
+        format!("command exited with {status}: {stderr}")
+    };
+    Err(format!("{failure_prefix} '{command}': {detail}"))
+}
+
 fn restore_with_runner(rollback: &RollbackState, runner: &dyn CommandRunner) -> Result<(), String> {
     for command in generate_revert_commands(rollback) {
-        let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
-        runner
-            .run(&command.program, &args)
-            .map_err(|error| format!("failed to restore '{command}': {error}"))?;
+        run_checked(runner, &command, "failed to restore")?;
     }
     Ok(())
 }
@@ -283,10 +323,7 @@ pub fn create_rollback(
 pub fn execute_apply(plan: &ApplyPlan, runner: &dyn CommandRunner) -> Result<Vec<Command>, String> {
     let mut executed = Vec::new();
     for cmd in &plan.commands {
-        let arg_refs: Vec<&str> = cmd.args.iter().map(String::as_str).collect();
-        runner
-            .run(&cmd.program, &arg_refs)
-            .map_err(|e| format!("failed to execute '{cmd}': {e}"))?;
+        run_checked(runner, cmd, "failed to execute")?;
         executed.push(cmd.clone());
     }
     Ok(executed)
@@ -569,6 +606,133 @@ mod tests {
         let rollback = create_rollback("macos", Some("*Wi-Fi"), &settings);
         assert_eq!(rollback.http_proxy.as_deref(), Some("http://proxy:8080"));
         assert_eq!(rollback.platform, "macos");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn execute_apply_reports_nonzero_exit_and_stderr() {
+        use std::os::unix::process::ExitStatusExt;
+        let runner = MockCommandRunner::new().add_always(
+            "networksetup",
+            Ok(std::process::Output {
+                status: std::process::ExitStatus::from_raw(1 << 8),
+                stdout: Vec::new(),
+                stderr: b"permission denied\n".to_vec(),
+            }),
+        );
+        let plan = ApplyPlan {
+            platform: "macos".to_string(),
+            service: Some("*Wi-Fi".to_string()),
+            http_proxy: Some("proxy:8080".to_string()),
+            https_proxy: None,
+            socks_proxy: None,
+            no_proxy: None,
+            commands: vec![Command::new(
+                "networksetup",
+                vec!["-setwebproxy".into(), "*Wi-Fi".into(), "on".into()],
+            )],
+            previous_settings: None,
+        };
+
+        let error = execute_apply(&plan, &runner).unwrap_err();
+        assert!(
+            error.starts_with("failed to execute 'networksetup -setwebproxy *Wi-Fi on'"),
+            "{error}"
+        );
+        assert!(error.contains("exit status: 1"), "{error}");
+        assert!(error.contains("permission denied"), "{error}");
+        assert_eq!(runner.calls().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_reports_nonzero_exit_with_char_safe_truncated_stderr() {
+        use std::os::unix::process::ExitStatusExt;
+        let runner = MockCommandRunner::new().add_always(
+            "networksetup",
+            Ok(std::process::Output {
+                status: std::process::ExitStatus::from_raw(1 << 8),
+                stdout: Vec::new(),
+                stderr: "é".repeat(300).into_bytes(),
+            }),
+        );
+        let rollback = RollbackState {
+            timestamp: "12345".to_string(),
+            platform: "macos".to_string(),
+            service: Some("*Wi-Fi".to_string()),
+            http_proxy: None,
+            https_proxy: None,
+            socks_proxy: None,
+            no_proxy: None,
+            proxy_enabled: None,
+        };
+
+        let error = restore_with_runner(&rollback, &runner).unwrap_err();
+        assert!(
+            error.starts_with("failed to restore 'networksetup"),
+            "{error}"
+        );
+        assert!(error.contains("exit status: 1"), "{error}");
+        assert!(error.contains(&"é".repeat(256)), "{error}");
+        assert!(!error.contains(&"é".repeat(257)), "{error}");
+        assert!(error.contains("..."), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_failure_attempts_rollback() {
+        use std::os::unix::process::ExitStatusExt;
+        let failing = || std::process::Output {
+            status: std::process::ExitStatus::from_raw(1 << 8),
+            stdout: Vec::new(),
+            stderr: b"boom\n".to_vec(),
+        };
+        let succeeding = || std::process::Output {
+            status: std::process::ExitStatus::from_raw(0),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
+        let plan = ApplyPlan {
+            platform: "macos".to_string(),
+            service: Some("*Wi-Fi".to_string()),
+            http_proxy: Some("proxy:8080".to_string()),
+            https_proxy: None,
+            socks_proxy: None,
+            no_proxy: None,
+            commands: vec![Command::new("fake-apply", vec!["x".into()])],
+            previous_settings: None,
+        };
+        let rollback = RollbackState {
+            timestamp: "12345".to_string(),
+            platform: "macos".to_string(),
+            service: Some("*Wi-Fi".to_string()),
+            http_proxy: None,
+            https_proxy: None,
+            socks_proxy: None,
+            no_proxy: None,
+            proxy_enabled: None,
+        };
+
+        let runner = MockCommandRunner::new()
+            .add_always("fake-apply", Ok(failing()))
+            .add_always("networksetup", Ok(succeeding()));
+        let error = apply_plan_with_rollback(&plan, &rollback, &runner).unwrap_err();
+        assert!(
+            error.contains("failed to execute 'fake-apply x'"),
+            "{error}"
+        );
+        assert!(error.contains("boom"), "{error}");
+        assert!(!error.contains("rollback failed"), "{error}");
+        let calls = runner.calls();
+        assert!(calls.iter().any(|(program, _)| program == "fake-apply"));
+        assert!(calls.iter().any(|(program, _)| program == "networksetup"));
+
+        let runner = MockCommandRunner::new()
+            .add_always("fake-apply", Ok(failing()))
+            .add_always("networksetup", Ok(failing()));
+        let error = apply_plan_with_rollback(&plan, &rollback, &runner).unwrap_err();
+        assert!(error.contains("rollback failed"), "{error}");
+        assert!(error.contains("failed to restore"), "{error}");
     }
 
     #[cfg(unix)]

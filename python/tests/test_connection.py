@@ -119,6 +119,17 @@ class TestConnectionContract:
         finally:
             conn.close()
 
+    def test_connection_redacted_config_masks_credentials(self):
+        from eggress.connection import Connection
+
+        conn = Connection("socks5://user:secret@127.0.0.1:0")
+        try:
+            assert "secret" in conn.config
+            assert "secret" not in conn.redacted_config
+            assert "****" in conn.redacted_config
+        finally:
+            conn.close()
+
     def test_extra_info_is_callable(self):
         """extra_info() is defined as a method on Connection."""
         from eggress.connection import Connection

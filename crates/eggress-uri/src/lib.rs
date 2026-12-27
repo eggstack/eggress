@@ -228,28 +228,38 @@ pub struct RedactedUri<'a> {
 /// [`syntax::find_userinfo_separator`] owns `@` detection for both native
 /// and compatibility diagnostics.
 pub fn redact_proxy_uri(uri: &str) -> String {
-    let Some(scheme_end) = uri.find("://") else {
+    let redacted = if let Some(scheme_end) = uri.find("://") {
+        let after_scheme = &uri[scheme_end + 3..];
+        match syntax::find_userinfo_separator(after_scheme) {
+            Some(at_pos) => format!(
+                "{}****@{}",
+                &uri[..scheme_end + 3],
+                &after_scheme[at_pos + 1..]
+            ),
+            None => uri.to_string(),
+        }
+    } else {
         // No `://` — still redact `user:pass@host` style credentials so
         // raw `user:pass@host` or base64-decoded blobs never leak when
         // callers fallback via `unwrap_or_else(|_| redact_proxy_uri(uri))`.
-        if let Some(at_pos) = syntax::find_userinfo_separator(uri) {
-            if uri[..at_pos].contains(':') {
-                return format!("****@{}", &uri[at_pos + 1..]);
-            }
+        match syntax::find_userinfo_separator(uri) {
             // Conservative: any `@` outside brackets may carry userinfo
-            return format!("****@{}", &uri[at_pos + 1..]);
+            Some(at_pos) => format!("****@{}", &uri[at_pos + 1..]),
+            None => uri.to_string(),
         }
-        return uri.to_string();
     };
-    let after_scheme = &uri[scheme_end + 3..];
-    match syntax::find_userinfo_separator(after_scheme) {
-        Some(at_pos) => format!(
-            "{}****@{}",
-            &uri[..scheme_end + 3],
-            &after_scheme[at_pos + 1..]
-        ),
-        None => uri.to_string(),
+    mask_uri_fragment(redacted)
+}
+
+/// Replace any fragment with `#****` so RFC 3986 userinfo / pproxy SSR
+/// fragment credentials never survive redacted display, even when the caller
+/// supplied no userinfo.
+fn mask_uri_fragment(mut uri: String) -> String {
+    if let Some(hash) = uri.find('#') {
+        uri.truncate(hash);
+        uri.push_str("#****");
     }
+    uri
 }
 
 impl<'a> RedactedUri<'a> {
@@ -307,7 +317,7 @@ impl fmt::Display for RedactedUri<'_> {
                 };
 
                 let fragment_str = match &hop.auth_prefix {
-                    Some(prefix) => format!("#{prefix}"),
+                    Some(_) => "#****".to_string(),
                     None => String::new(),
                 };
 
@@ -819,6 +829,27 @@ mod tests {
     }
 
     #[test]
+    fn test_redact_proxy_uri_masks_fragments_in_all_forms() {
+        assert_eq!(
+            redact_proxy_uri("http://user:pass@proxy:8080#user:pass"),
+            "http://****@proxy:8080#****"
+        );
+        assert_eq!(
+            redact_proxy_uri("http://proxy:8080#token"),
+            "http://proxy:8080#****"
+        );
+        assert_eq!(
+            redact_proxy_uri("user:pass@proxy:8080#secret"),
+            "****@proxy:8080#****"
+        );
+        assert_eq!(redact_proxy_uri("proxy:8080#secret"), "proxy:8080#****");
+        assert_eq!(
+            redact_proxy_uri("http://proxy:8080/path?x=1"),
+            "http://proxy:8080/path?x=1"
+        );
+    }
+
+    #[test]
     fn test_simple_http() {
         let result = parse_proxy_chain("http://host:8080").unwrap();
         assert_eq!(result.hops.len(), 1);
@@ -1124,9 +1155,10 @@ mod tests {
         let display = RedactedUri::new(&spec).to_string();
         assert_eq!(
             display,
-            "ssr+tls://****:****@proxy.example:8388?rule=regex&sni=sni.example&insecure=true/obfs,tls1.2#tok@127.0.0.1"
+            "ssr+tls://****:****@proxy.example:8388?rule=regex&sni=sni.example&insecure=true/obfs,tls1.2#****@127.0.0.1"
         );
         assert!(!display.contains("secret"));
+        assert!(!display.contains("tok"));
 
         let parsed = parse_proxy_chain(&display).unwrap();
         let hop = &parsed.hops[0];
@@ -1134,7 +1166,7 @@ mod tests {
         assert_eq!(hop.server_name.as_deref(), Some("sni.example"));
         assert!(hop.insecure);
         assert_eq!(hop.plugins, vec!["obfs", "tls1.2"]);
-        assert_eq!(hop.auth_prefix.as_deref(), Some("tok"));
+        assert_eq!(hop.auth_prefix.as_deref(), Some("****"));
         assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1"));
     }
 

@@ -81,21 +81,21 @@ pub struct PrepareFailure {
 /// Passing an empty slice selects the same default listener configuration as
 /// invoking the compatibility binary with no arguments.
 pub fn prepare(argv: &[String]) -> Result<PreparedAction, PrepareFailure> {
-    let pproxy_args = if argv.is_empty() {
-        eggress_pproxy_compat::PproxyArgs::default_args()
-    } else {
-        eggress_pproxy_compat::PproxyArgs::parse(argv).map_err(|e| PrepareFailure {
-            code: EXIT_CLI_PARSE_ERROR,
-            message: e.to_string(),
-        })?
-    };
-
-    if pproxy_args.version {
-        return Ok(PreparedAction::PrintVersion);
-    }
-    if pproxy_args.help {
-        return Ok(PreparedAction::PrintHelp);
-    }
+    let pproxy_args =
+        match eggress_pproxy_compat::PproxyArgs::parse_for_execution(argv).map_err(|e| {
+            PrepareFailure {
+                code: EXIT_CLI_PARSE_ERROR,
+                message: e.to_string(),
+            }
+        })? {
+            eggress_pproxy_compat::ExecutionArgs::Version => {
+                return Ok(PreparedAction::PrintVersion);
+            }
+            eggress_pproxy_compat::ExecutionArgs::Help => {
+                return Ok(PreparedAction::PrintHelp);
+            }
+            eggress_pproxy_compat::ExecutionArgs::Run(args) => *args,
+        };
 
     if let Err(e) = eggress_pproxy_compat::validate_invocation(&pproxy_args) {
         return Err(PrepareFailure {
@@ -115,18 +115,8 @@ pub fn prepare(argv: &[String]) -> Result<PreparedAction, PrepareFailure> {
     // policy applied by every compatibility execution entry point.
     let gate = eggress_pproxy_compat::evaluate_execution_gate(&pproxy_args, &output);
     if !gate.allows_start() {
-        let mut message = String::new();
-        for blocker in &gate.blockers {
-            match blocker {
-                eggress_pproxy_compat::BlockReason::UnknownFlag(flag) => {
-                    message.push_str(&format!("unknown option '{flag}'\n"));
-                }
-                eggress_pproxy_compat::BlockReason::Unsupported(u) => {
-                    message.push_str(&format!("{u}\n"));
-                }
-            }
-        }
-        message.push('\n');
+        let mut message = gate.blocker_summary();
+        message.push_str("\n\n");
         let has_unknown = gate
             .blockers
             .iter()
@@ -306,7 +296,7 @@ pub fn banner_lines(pproxy_args: &eggress_pproxy_compat::PproxyArgs) -> Vec<Stri
         lines.push(format!("  remote:   {}", redact_uri(remote)));
     }
     for addr in pproxy_args.udp_listen_addrs() {
-        lines.push(format!("  udp:      {addr}"));
+        lines.push(format!("  udp:      {}", redact_uri(addr)));
     }
     if pproxy_args.tls_requested() {
         lines.push("  tls:      enabled".to_string());
@@ -354,6 +344,64 @@ mod tests {
         assert!(matches!(
             prepare(&argv(&["--help"])),
             Ok(PreparedAction::PrintHelp)
+        ));
+    }
+
+    #[test]
+    fn prepare_orders_actions_and_errors_like_argparse() {
+        // Earlier actions win over later unknown flags.
+        assert!(matches!(
+            prepare(&argv(&["--version", "--bogus"])),
+            Ok(PreparedAction::PrintVersion)
+        ));
+        assert!(matches!(
+            prepare(&argv(&["--bogus", "--version"])),
+            Ok(PreparedAction::PrintVersion)
+        ));
+        assert!(matches!(
+            prepare(&argv(&["--version", "-s", "invalid"])),
+            Ok(PreparedAction::PrintVersion)
+        ));
+        assert!(matches!(
+            prepare(&argv(&["-h", "-s", "invalid"])),
+            Ok(PreparedAction::PrintHelp)
+        ));
+
+        // Value/choice errors before an action fail at consumption time.
+        for (raw, needle) in [
+            (&["-s", "invalid", "--version"][..], "invalid choice"),
+            (&["-a", "invalid", "--version"][..], "valid integer"),
+            (&["--auth", "abc", "--version"][..], "not a valid integer"),
+            (&["-h", "--s"][..], "ambiguous option"),
+            (&["--", "-h"][..], "unknown option or positional argument"),
+            (&["--listen", "http://:0"][..], "--listen"),
+        ] {
+            let err = prepare(&argv(raw)).unwrap_err();
+            assert_eq!(err.code, EXIT_CLI_PARSE_ERROR, "{raw:?}");
+            assert!(
+                err.message.contains(needle),
+                "expected {needle:?} for {raw:?}: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn prepare_accepts_argparse_short_forms_and_abbreviations() {
+        match prepare(&argv(&["-l=http://127.0.0.1:0", "--sy"])).expect("valid short form") {
+            PreparedAction::Run(gated) => {
+                assert_eq!(gated.args.local, vec!["http://127.0.0.1:0".to_string()]);
+                assert!(gated.args.system_proxy);
+            }
+            _ => panic!("expected a prepared run"),
+        }
+        assert!(matches!(
+            prepare(&argv(&["--ver"])),
+            Ok(PreparedAction::PrintVersion)
+        ));
+        assert!(matches!(
+            prepare(&argv(&["-vvv", "-l", "http://127.0.0.1:0"])),
+            Ok(PreparedAction::Run(_))
         ));
     }
 
@@ -414,6 +462,35 @@ mod tests {
         assert!(joined.contains("listen:"));
         assert!(joined.contains("tls:      enabled"));
         assert!(joined.contains("pac:      enabled"));
+    }
+
+    #[test]
+    fn banner_redacts_udp_listen_credentials() {
+        let args = eggress_pproxy_compat::PproxyArgs::parse(&argv(&[
+            "-ul",
+            "socks5://user:secret@127.0.0.1:1081",
+        ]))
+        .unwrap();
+        let joined = banner_lines(&args).join("\n");
+        assert!(joined.contains("udp:"), "{joined}");
+        assert!(joined.contains("****:****@127.0.0.1:1081"), "{joined}");
+        assert!(!joined.contains("user"), "{joined}");
+        assert!(!joined.contains("secret"), "{joined}");
+    }
+
+    #[test]
+    fn prepare_unknown_flag_diagnostics_redact_credentials() {
+        let err = prepare(&argv(&[
+            "-l",
+            "http://:8080",
+            "--bogus=user:secret@proxy:1080",
+        ]))
+        .unwrap_err();
+        assert_eq!(err.code, EXIT_CLI_PARSE_ERROR);
+        assert!(err.message.contains("unknown option"), "{}", err.message);
+        assert!(err.message.contains("****"), "{}", err.message);
+        assert!(!err.message.contains("user"), "{}", err.message);
+        assert!(!err.message.contains("secret"), "{}", err.message);
     }
 
     fn prepared_run(args: &[&str]) -> PreparedRun {

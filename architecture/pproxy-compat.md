@@ -161,8 +161,18 @@ ServiceSupervisor internal state
 
 ## How it works
 
-1. **Argument parsing**: `PproxyArgs::parse()` freezes the pproxy 2.7.9 CLI
-   grammar. Unknown flags are collected as `strict_parser_violations()`.
+1. **Argument parsing**: one option table/tokenizer drives both surfaces.
+   `PproxyArgs::parse()` is the lenient translation parser: unknown tokens are
+   collected as `strict_parser_violations()` so translation/explain can
+   annotate them. `PproxyArgs::parse_for_execution()` implements the strict
+   pproxy 2.7.9 argparse contract and returns an additive `ExecutionArgs`
+   (`Run`/`Version`/`Help`): unambiguous long-option abbreviations among
+   upstream option names only, attached `--opt=value` values, clustered or
+   attached short forms, `--`, negative-number values, prescan ambiguity
+   errors, and sequential action/validation ordering (a value/choice error
+   before `--help`/`--version` fails; an action stops parsing immediately, so
+   later unknown flags are ignored). Migration aliases (`--listen`, `--remote`,
+   etc.) are accepted only as exact spellings in strict mode.
 
 2. **Semantic translation**: shared `build_intermediates()` produces typed
    `TranslationIntermediates` (listeners/upstreams/groups/rules/reverse/
@@ -186,7 +196,17 @@ ServiceSupervisor internal state
 5. **Python facade**: `eggress.pproxy.TranslationResult` wraps
    `PyTranslationResult` and exposes `.tier`, `.ok`, `.toml`, `.warnings`,
    `.unsupported`. `CompatibilityReport` aggregates diagnostics, parsed URIs,
-   and feature info for `check_pproxy_args()`.
+   and feature info for `check_pproxy_args()`. `python -m pproxy` calls the
+   strict `parse_pproxy_cli(args)` binding before any service work and maps
+   failures to the shared exit codes (2 parse, 3 config, 4 listener/admin bind,
+   5 unsupported, 1 other runtime); SIGINT returns 130 and SIGTERM 143.
+   `--daemon` is `not_applicable` for the Python runtime: the entry point emits
+   an explicit warning and runs in the foreground when it is the only
+   unsupported feature, while `--test` runs the shared native upstream probe.
+   `from_args` translates process-level `--test`/`--daemon` as configuration
+   only; `explain_pproxy_args`/`explain_pproxy_uri` return a redacted `toml`
+   plus an additive unredacted `raw_toml`, and `Connection`/`AsyncConnection`
+   expose `redacted_config` beside the raw `config`.
 
 ## Namespace / boundary rules
 
@@ -252,6 +272,13 @@ EGRESS_REQUIRE_EXTERNAL_INTEROP=1 \
   maps `BlockReason` to `exit_codes.rs` constants.
 - `validate_pproxy_args` (Python binding) validates the frozen parser contract
   without starting a service; `check_pproxy_args` does full translation.
+  `parse_pproxy_cli` is the strict execution parser used by the Python entry
+  point; translation and runtime-option helpers stay on the lenient
+  `PproxyArgs::parse()` so migration aliases keep working.
+- `redact_uri_for_error`/`redact_argv_tokens` mask schemeless userinfo and
+  `#fragment` values; strict diagnostics redact credentials even though the
+  raw `strict_parser_violations()` list keeps the original token for
+  translation annotations.
 - The `pproxy.server.Server` / `pproxy.server.Connection` in the shim
   distribution are URI factories (`proxies_by_uri`), NOT lifecycle managers.
   `eggress.pproxy.Server` is the lifecycle class.

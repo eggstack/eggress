@@ -843,9 +843,15 @@ class PPProxyService:
         The full pproxy argument vector is preserved and routed through
         :func:`translate_pproxy_args`, so modifier flags such as ``--ssl``,
         ``-b``, ``--pac``, ``-s``, ``-a``, ``--rulefile``, ``-ul``/``-ur``,
-        ``--test``, ``--sys``, ``--log``, ``--reuse``, and ``--get`` are not
-        silently dropped. This matches the behavior of the top-level
-        :func:`eggress.start_pproxy` entry point.
+        ``--sys``, ``--log``, ``--reuse``, and ``--get`` are not silently
+        dropped.
+
+        Process-level flags are translated/config-only here: ``--test`` only
+        records the probe target, and ``--daemon`` is not applicable to the
+        Python runtime (strict manifest ``cli.daemon``). Probe execution and
+        process lifecycle handling happen only in the ``python -m pproxy``
+        entry point (:func:`pproxy.server.main`), which warns and runs in the
+        foreground for ``--daemon``.
 
         Args:
             args: pproxy-style CLI arguments (e.g. ["-l", "socks5://:1080"]).
@@ -870,9 +876,11 @@ class PPProxyService:
                 f"unsupported pproxy features: {features}"
             )
         # Build a service directly from the translated config rather than
-        # reconstructing the listen/remote URI list. This is the only way
-        # to preserve --ssl, -b, --pac, -s, -a, --rulefile, -ul, -ur,
-        # --test, --sys, --log, --reuse, and --get semantics.
+        # reconstructing the listen/remote URI list. This preserves the
+        # translated semantics of --ssl, -b, --pac, -s, -a, --rulefile,
+        # -ul, -ur, --sys, --log, --reuse, and --get. Process-level flags
+        # (--test, --daemon) are config-only here; execution lives in
+        # pproxy.server.main.
         eggress_config: EggressConfig = result.config()
         instance = cls.__new__(cls)
         instance._service = EggressService(
@@ -983,14 +991,24 @@ def explain_config_toml(toml_str: str) -> dict:
     return _explain_config_toml(toml_str)
 
 
+def _explain_with_redacted_toml(result: dict) -> dict:
+    raw_toml = result.get("toml", "")
+    result["raw_toml"] = raw_toml
+    result["toml"] = redact_config_toml(raw_toml) if raw_toml else raw_toml
+    return result
+
+
 def explain_pproxy_args(args: list[str]) -> dict:
     """Translate pproxy args and return structured explanation + metadata.
 
     Returns a dict with keys: listeners, upstreams, upstream_groups, rules,
     reverse_servers, reverse_clients, security_notes, warnings, unsupported,
-    toml, ok.
+    toml, raw_toml, ok.
+
+    ``toml`` is credential-redacted for safe display/logging; ``raw_toml``
+    is the unredacted translation output for callers that need the full value.
     """
-    return _explain_pproxy_args(args)
+    return _explain_with_redacted_toml(_explain_pproxy_args(args))
 
 
 def explain_pproxy_uri(uri: str) -> dict:
@@ -998,9 +1016,12 @@ def explain_pproxy_uri(uri: str) -> dict:
 
     Returns a dict with keys: listeners, upstreams, upstream_groups, rules,
     reverse_servers, reverse_clients, security_notes, warnings, unsupported,
-    toml, ok.
+    toml, raw_toml, ok.
+
+    ``toml`` is credential-redacted for safe display/logging; ``raw_toml``
+    is the unredacted translation output for callers that need the full value.
     """
-    return _explain_pproxy_uri(uri)
+    return _explain_with_redacted_toml(_explain_pproxy_uri(uri))
 
 
 # --- Route explanation and upstream test helpers ---

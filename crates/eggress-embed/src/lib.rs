@@ -358,12 +358,22 @@ fn startup_in_memory(
     let state = supervisor.state().clone();
     let token = supervisor.shutdown_token();
 
+    let outcome_slot: Arc<std::sync::Mutex<Option<Result<(), String>>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let outcome_for_thread = Arc::clone(&outcome_slot);
     let run_handle = std::thread::Builder::new()
         .name("eggress-embed-run".into())
         .spawn(move || {
-            if let Err(error) = supervisor.run() {
-                tracing::error!("supervisor exited with error: {error}");
-            }
+            let outcome = match supervisor.run() {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    tracing::error!("supervisor exited with error: {error}");
+                    Err(error.to_string())
+                }
+            };
+            *outcome_for_thread
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);
         })
         .map_err(|error| EggressError::Startup(error.to_string()))?;
 
@@ -372,6 +382,21 @@ fn startup_in_memory(
     loop {
         if state.readiness.load(Ordering::Acquire) {
             return Ok((state, token, run_handle));
+        }
+        let exited = outcome_slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(outcome) = exited {
+            // The supervisor thread stopped before readiness was observed:
+            // surface its real error (for example a listener bind failure)
+            // instead of waiting for the readiness timeout.
+            token.cancel();
+            let _ = run_handle.join();
+            return Err(match outcome {
+                Ok(()) => EggressError::Startup("supervisor exited before readiness".to_string()),
+                Err(error) => EggressError::Startup(error),
+            });
         }
         if started.elapsed() > timeout {
             token.cancel();
@@ -932,6 +957,29 @@ protocols = ["socks5"]
             "in-memory startup must not create eggress-embed-*.toml temp files"
         );
         handle.shutdown_blocking().unwrap();
+    }
+
+    #[test]
+    fn occupied_listener_port_fails_fast_with_bind_error() {
+        let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = occupied.local_addr().unwrap();
+        let config = super::EggressConfig::from_toml_str(&format!(
+            "version = 1\n\n[[listeners]]\nname = \"socks\"\nbind = \"{addr}\"\nprotocols = [\"socks5\"]\n"
+        ))
+        .unwrap();
+        let started = std::time::Instant::now();
+        let Err(error) = super::EggressService::new(config).start_blocking() else {
+            panic!("occupied listener port must fail startup");
+        };
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "bind failure must surface promptly, took {elapsed:?}"
+        );
+        let message = error.to_string();
+        assert!(message.contains("listener bind error"), "{message}");
+        assert!(message.contains(&addr.to_string()), "{message}");
+        drop(occupied);
     }
 
     #[test]

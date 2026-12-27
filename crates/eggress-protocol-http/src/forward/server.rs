@@ -581,6 +581,10 @@ pub fn build_origin_request(request: &ForwardRequest) -> String {
 }
 
 /// Parsed HTTP response from an upstream server.
+///
+/// Response heads are decoded as strict UTF-8, so header names, header
+/// values, and status reason text must be valid UTF-8 (obs-text bytes
+/// `0x80..=0xFF` must form valid UTF-8 sequences).
 #[derive(Debug)]
 pub struct ForwardResponse {
     pub version: String,
@@ -653,7 +657,8 @@ async fn read_response_head<R: AsyncRead + Unpin>(
         }
     }
 
-    let head_str = String::from_utf8_lossy(&head_buf);
+    let head_str = std::str::from_utf8(&head_buf)
+        .map_err(|_| HttpError::MalformedResponse("response head is not valid UTF-8".into()))?;
     let mut lines = head_str.split("\r\n");
 
     // Parse status line
@@ -991,6 +996,10 @@ async fn forward_response_inner(
 }
 
 /// A parsed HTTP request ready for forwarding.
+///
+/// Request heads are decoded as strict UTF-8, so the method, target, and
+/// header names/values must be valid UTF-8 (obs-text bytes
+/// `0x80..=0xFF` must form valid UTF-8 sequences).
 #[derive(Debug, Clone)]
 pub struct ForwardRequest {
     pub method: String,
@@ -1051,7 +1060,8 @@ async fn read_forward_request(stream: &mut BoxStream) -> Result<ForwardRequest, 
     // `forward_request`; `read_request_head` explains why that matters.
     let head_buf = read_request_head(stream, HeaderLineBound::Exceeded(MAX_HEADER_LINES)).await?;
 
-    let head_str = String::from_utf8_lossy(&head_buf);
+    let head_str = std::str::from_utf8(&head_buf)
+        .map_err(|_| HttpError::MalformedRequest("request head is not valid UTF-8".into()))?;
     let mut lines = head_str.split("\r\n");
 
     // Parse request line
@@ -1148,12 +1158,14 @@ fn parse_absolute_uri(uri: &str) -> Result<(TargetAddr, String), HttpError> {
     if authority.is_empty() {
         return Err(HttpError::TargetParseError("empty host".into()));
     }
-    let path = if authority_end == rest.len() {
+    // Strip any fragment before building the origin-form request path.
+    let raw_path = rest[authority_end..].split('#').next().unwrap_or_default();
+    let path = if raw_path.is_empty() {
         "/".to_string()
-    } else if rest[authority_end..].starts_with('/') {
-        rest[authority_end..].to_string()
+    } else if raw_path.starts_with('/') {
+        raw_path.to_string()
     } else {
-        format!("/{}", &rest[authority_end..])
+        format!("/{raw_path}")
     };
 
     // Parse authority with default port
@@ -2256,14 +2268,20 @@ mod tests {
             parse_absolute_uri("http://user:secret@example.com:8080/path?x=1#frag").unwrap();
         assert_eq!(target.host, TargetHost::Domain("example.com".into()));
         assert_eq!(target.port, 8080);
-        assert_eq!(path, "/path?x=1#frag");
+        assert_eq!(path, "/path?x=1");
 
         let (target, path) = parse_absolute_uri("http://example.com?x=1").unwrap();
         assert_eq!(target.port, 80);
         assert_eq!(path, "/?x=1");
 
         let (_target, path) = parse_absolute_uri("http://example.com#frag").unwrap();
-        assert_eq!(path, "/#frag");
+        assert_eq!(path, "/");
+
+        let (_target, path) = parse_absolute_uri("http://example.com/path#frag").unwrap();
+        assert_eq!(path, "/path");
+
+        let (_target, path) = parse_absolute_uri("http://example.com?x=1#frag").unwrap();
+        assert_eq!(path, "/?x=1");
         assert!(parse_absolute_uri("http://@/path").is_err());
     }
 
@@ -2395,6 +2413,65 @@ mod tests {
                 result.err()
             );
         }
+    }
+
+    #[tokio::test]
+    async fn test_read_response_head_preserves_utf8_obs_text_and_rejects_invalid_utf8() {
+        let mut stream = &b"HTTP/1.1 200 OK\r\nX-Note: caf\xc3\xa9\r\n\r\n"[..];
+        let response = read_response_head(&mut stream).await.unwrap();
+        assert_eq!(
+            response
+                .headers
+                .iter()
+                .find(|(name, _)| name == "X-Note")
+                .map(|(_, value)| value.as_str()),
+            Some("café")
+        );
+
+        let mut stream = &b"HTTP/1.1 200 OK\r\nX-Note: \xff\r\n\r\n"[..];
+        let error = read_response_head(&mut stream).await.unwrap_err();
+        assert!(
+            matches!(error, HttpError::MalformedResponse(ref message) if message.contains("UTF-8")),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_read_forward_request_preserves_utf8_obs_text_and_rejects_invalid_utf8() {
+        use tokio::io::AsyncWriteExt;
+
+        let (client_read, mut client_write) = tokio::io::duplex(1024);
+        let mut stream: BoxStream = Box::new(client_read);
+        client_write
+            .write_all(
+                b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nX-Note: caf\xc3\xa9\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let request = forward_request_stream(&mut stream).await.unwrap();
+        assert_eq!(request.path, "/");
+        assert_eq!(
+            request
+                .headers
+                .iter()
+                .find(|(name, _)| name == "X-Note")
+                .map(|(_, value)| value.as_str()),
+            Some("café")
+        );
+
+        let (client_read, mut client_write) = tokio::io::duplex(1024);
+        let mut stream: BoxStream = Box::new(client_read);
+        client_write
+            .write_all(
+                b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nX-Note: \xff\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let error = forward_request_stream(&mut stream).await.unwrap_err();
+        assert!(
+            matches!(error, HttpError::MalformedRequest(ref message) if message.contains("UTF-8")),
+            "{error:?}"
+        );
     }
 
     #[tokio::test]

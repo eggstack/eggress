@@ -1,5 +1,7 @@
 use crate::metrics::ReverseMetrics;
-use crate::{redact_auth, server_auth_handshake_with_timeout, ControlState, ProtocolError};
+use crate::{
+    redact_auth, resolve_auth, server_auth_handshake_with_timeout, ControlState, ProtocolError,
+};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -122,14 +124,14 @@ impl ReverseServerConfig {
     /// clients. TLS material is validated here as well so impossible
     /// combinations fail before any socket is bound.
     pub fn validate(&self) -> Result<(), ProtocolError> {
+        let has_auth =
+            resolve_auth(self.auth_username.as_deref(), self.auth_password.as_deref())?.is_some();
         if let Some(external) = self.external_bind {
             // Non-loopback external bind requires BOTH authentication
             // credentials AND a non-empty `allow_bind` allowlist. This
             // prevents accidentally exposing the reverse proxy to the
             // local network without operator intent.
             if !Self::is_loopback(external) {
-                let has_auth = self.auth_username.as_deref().is_some_and(|s| !s.is_empty())
-                    && self.auth_password.as_deref().is_some_and(|s| !s.is_empty());
                 let has_allowlist = matches!(&self.allow_bind, Some(list) if !list.is_empty());
                 if !has_auth {
                     return Err(ProtocolError::ConfigInvalid(format!(
@@ -267,7 +269,12 @@ impl ReverseServer {
         // before binding any sockets.
         self.config.validate()?;
 
-        if self.config.auth_username.is_none() || self.config.auth_password.is_none() {
+        if resolve_auth(
+            self.config.auth_username.as_deref(),
+            self.config.auth_password.as_deref(),
+        )?
+        .is_none()
+        {
             warn!(
                 control_bind = %self.config.control_bind,
                 "reverse server control channel has no authentication configured"
@@ -475,6 +482,13 @@ impl ReverseServer {
     ) -> Result<(), ProtocolError> {
         info!(peer = %peer_addr, state = ?ControlState::Connecting, "new control connection");
 
+        // Resolve auth up front: invalid partial/empty credentials must fail
+        // closed before any reverse bytes (including an accept) are written.
+        let auth = resolve_auth(
+            config.auth_username.as_deref(),
+            config.auth_password.as_deref(),
+        )?;
+
         // Wrap with TLS before any reverse bytes when configured. The
         // handshake is cancel-aware so shutdown interrupts pending
         // handshakes cleanly.
@@ -500,14 +514,14 @@ impl ReverseServer {
         };
 
         // Authenticate if configured
-        let redacted = if config.auth_username.is_some() && config.auth_password.is_some() {
+        let redacted = if let Some((username, password)) = auth {
             let authenticating_start = Instant::now();
             let auth_timeout = (config.read_timeout_ms > 0)
                 .then(|| std::time::Duration::from_millis(config.read_timeout_ms));
             let result = server_auth_handshake_with_timeout(
                 &mut boxed,
-                config.auth_username.as_deref(),
-                config.auth_password.as_deref(),
+                Some(username),
+                Some(password),
                 auth_timeout,
             )
             .await;
@@ -827,6 +841,36 @@ mod tests {
             ..Default::default()
         };
         assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_partial_or_empty_auth() {
+        assert!(ReverseServerConfig::default().validate().is_ok());
+        let valid = ReverseServerConfig {
+            auth_username: Some("user".to_string()),
+            auth_password: Some("pass".to_string()),
+            ..Default::default()
+        };
+        assert!(valid.validate().is_ok());
+
+        for (username, password) in [
+            (Some("user"), None),
+            (None, Some("pass")),
+            (Some(""), Some("pass")),
+            (Some("user"), Some("")),
+            (Some(""), Some("")),
+        ] {
+            let cfg = ReverseServerConfig {
+                auth_username: username.map(str::to_string),
+                auth_password: password.map(str::to_string),
+                ..Default::default()
+            };
+            let err = cfg.validate().unwrap_err();
+            assert!(
+                matches!(err, ProtocolError::ConfigInvalid(_)),
+                "{username:?}/{password:?}: {err:?}"
+            );
+        }
     }
 
     #[test]

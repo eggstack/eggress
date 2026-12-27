@@ -20,9 +20,9 @@ from pproxy.plugin import get_plugin
 from eggress.protocol import BaseProtocol, accept, get_protos, netloc_split, udp_accept
 from eggress._eggress import (
     init_pproxy_logging,
+    parse_pproxy_cli,
     pproxy_runtime_options,
     run_pproxy_test,
-    validate_pproxy_args,
 )
 
 SOCKET_TIMEOUT = 60
@@ -345,21 +345,60 @@ sslcontexts = []
 compile_rule.__module__ = __name__
 
 
+def _report_lifecycle_error(exc: BaseException) -> None:
+    """Print a lifecycle failure once without duplicating error prefixes."""
+    try:
+        from eggress._eggress import EggressError
+    except ImportError:
+        EggressError = ()
+    if isinstance(exc, EggressError):
+        print(f"pproxy: {exc}", file=sys.stderr)
+    else:
+        print(f"pproxy: startup error: {exc}", file=sys.stderr)
+
+
+def _exit_code_for_exception(exc: BaseException) -> int:
+    """Map a lifecycle failure to the shared CLI exit-code contract.
+
+    Config errors -> 3, unsupported features -> 5, bind failures -> 4, and
+    other startup/runtime failures -> 1.
+    """
+    try:
+        from eggress._eggress import (
+            ConfigError,
+            StartupError,
+            UnsupportedFeatureError,
+        )
+    except ImportError:
+        ConfigError = StartupError = UnsupportedFeatureError = ()
+    if isinstance(exc, UnsupportedFeatureError):
+        return 5
+    if isinstance(exc, ConfigError):
+        return 3
+    if isinstance(exc, StartupError):
+        message = str(exc)
+        if "listener bind error" in message or "admin bind error" in message:
+            return 4
+        return 1
+    return 1
+
+
 def main(args=None):
     """Run the compatibility service through the Python/native adapter."""
     argv = list(sys.argv[1:] if args is None else args)
     try:
-        validate_pproxy_args(argv)
+        parsed = parse_pproxy_cli(argv)
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 2
 
-    if "--version" in argv:
+    action = parsed["action"]
+    if action == "version":
         from eggress import __version__
 
         print(f"eggress-pproxy-compat {__version__}")
         return 0
-    if "-h" in argv or "--help" in argv:
+    if action == "help":
         print("pproxy compatibility binary (eggress-pproxy-compat)")
         print("USAGE: pproxy [OPTIONS]")
         print("  -l URI, -r URI, -ul URI, -ur URI   repeatable listener/remote options")
@@ -370,9 +409,8 @@ def main(args=None):
         print("Positional URIs, --log, --rulefile, and long listener aliases are rejected.")
         return 0
 
-    if "--test" in argv:
-        index = argv.index("--test")
-        target = argv[index + 1] if index + 1 < len(argv) else ""
+    if action == "test":
+        target = parsed.get("test_target") or ""
         try:
             return int(run_pproxy_test(argv, target))
         except Exception as exc:
@@ -382,38 +420,102 @@ def main(args=None):
     from eggress.pproxy import PPProxyService, translate_pproxy_args
 
     service_args = argv or ["-l", "http+socks4+socks5://:8080"]
-    options = pproxy_runtime_options(service_args)
-    init_pproxy_logging(options["default_log_level"])
-    translation = translate_pproxy_args(service_args)
-    if not translation.ok:
-        for feature in translation.unsupported:
+    daemon_requested = bool(parsed.get("daemon"))
+    if daemon_requested:
+        print(
+            "pproxy: warning: --daemon is not applicable to the Python runtime; "
+            "running in the foreground",
+            file=sys.stderr,
+        )
+
+    try:
+        options = pproxy_runtime_options(service_args)
+        init_pproxy_logging(options["default_log_level"])
+        translation = translate_pproxy_args(service_args)
+    except Exception as exc:
+        _report_lifecycle_error(exc)
+        return _exit_code_for_exception(exc)
+
+    unsupported = list(translation.unsupported)
+    if daemon_requested:
+        # The Python runtime does not fork; the strict manifest marks
+        # --daemon as not applicable for Python. Ignore only that marker,
+        # and only when nothing else blocks startup.
+        unsupported = [
+            feature
+            for feature in unsupported
+            if getattr(feature, "feature", None) != "daemon"
+        ]
+    if unsupported:
+        for feature in unsupported:
             print(f"pproxy: unsupported: {feature.message}", file=sys.stderr)
         return 5
 
     try:
-        service = PPProxyService.from_args(service_args)
+        service = PPProxyService.from_args(service_args, allow_partial=True)
     except Exception as exc:
-        print(f"pproxy: startup error: {exc}", file=sys.stderr)
-        return 1
-    handle = service.start()
-    stopped = threading.Event()
+        _report_lifecycle_error(exc)
+        return _exit_code_for_exception(exc)
 
-    def stop(_signum, _frame):
+    handle_box = [None]
+    received = [None]
+    stopped = threading.Event()
+    main_thread = threading.current_thread() is threading.main_thread()
+
+    def stop(signum, _frame):
+        if received[0] is None:
+            received[0] = signum
         stopped.set()
-        handle.shutdown()
 
     previous = {}
-    for name in ("SIGINT", "SIGTERM"):
-        signal_name = getattr(signal, name, None)
-        if signal_name is not None:
-            previous[signal_name] = signal.signal(signal_name, stop)
+    if main_thread:
+        for name in ("SIGINT", "SIGTERM"):
+            signal_name = getattr(signal, name, None)
+            if signal_name is not None:
+                previous[signal_name] = signal.signal(signal_name, stop)
+
+    exit_code = 0
     try:
-        stopped.wait()
+        handle = service.start()
+        handle_box[0] = handle
+        if main_thread:
+            # The embedded runtime installs its own SIGINT/SIGTERM handlers
+            # while starting; reinstall ours so the Python entry point owns
+            # the exit-code mapping and graceful shutdown call.
+            for signal_name in previous:
+                signal.signal(signal_name, stop)
+        if not stopped.is_set():
+            stopped.wait()
+        try:
+            handle.shutdown()
+        except Exception:
+            pass
     except KeyboardInterrupt:
-        stop(signal.SIGINT, None)
+        exit_code = 130
+        handle = handle_box[0]
+        if handle is not None:
+            try:
+                handle.shutdown()
+            except Exception:
+                pass
+    except Exception as exc:
+        _report_lifecycle_error(exc)
+        exit_code = _exit_code_for_exception(exc)
     finally:
-        for signal_name, old_handler in previous.items():
-            signal.signal(signal_name, old_handler)
+        if main_thread:
+            for signal_name, old_handler in previous.items():
+                signal.signal(signal_name, old_handler)
+
+    if exit_code:
+        return exit_code
+    signum = received[0]
+    if signum is not None:
+        sigint = getattr(signal, "SIGINT", None)
+        sigterm = getattr(signal, "SIGTERM", None)
+        if sigint is not None and signum == sigint:
+            return 130
+        if sigterm is not None and signum == sigterm:
+            return 143
     return 0
 
 __all__ = ["AuthTable", "DIRECT", "DUMMY", "ProxyBackward", "ProxyDirect", "ProxyH2",

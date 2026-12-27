@@ -1429,6 +1429,116 @@ fn explain_does_not_advance_round_robin_cursor() {
     }
 }
 
+#[test]
+fn explain_use_unhealthy_preview_matches_select_enabled_and_does_not_mutate() {
+    let u1 = make_upstream("up-1");
+    let u2 = make_upstream("up-2");
+    let u3 = make_upstream("up-3");
+    let config = crate::health::HealthConfig {
+        failures_to_unhealthy: 1,
+        ..Default::default()
+    };
+    u1.health.observe_failure(None, &config);
+    u2.set_enabled(false);
+    u3.health.observe_failure(None, &config);
+
+    let group_id = UpstreamGroupId(Arc::from("unhealthy-preview"));
+    let group = UpstreamGroup::new(
+        group_id.clone(),
+        SchedulerKind::RoundRobin,
+        Arc::from([u1.clone(), u2.clone(), u3.clone()]),
+        GroupFallback::UseUnhealthy,
+    );
+    let rule = CompiledRule {
+        id: RuleId(Arc::from("r1")),
+        matcher: MatchExpr::Any,
+        action: RouteActionSpec::UpstreamGroup(group_id.clone()),
+    };
+    let router = Router::with_groups(vec![rule], RouteActionSpec::Direct, vec![(group_id, group)]);
+    let target = target_domain("example.com", 443);
+    let req = dummy_request(&target);
+
+    let e1 = router.explain(&req, 0);
+    let e2 = router.explain(&req, 0);
+    let e3 = router.explain(&req, 0);
+    assert_eq!(e1.selected_upstream.as_deref(), Some("up-1"));
+    assert_eq!(e1.selected_upstream, e2.selected_upstream);
+    assert_eq!(e2.selected_upstream, e3.selected_upstream);
+
+    match router.select(&router.decide(&req), &req).unwrap() {
+        SelectedRoute::Upstream { upstream, .. } => {
+            assert_eq!(upstream, UpstreamId::new("up-1"));
+        }
+        _ => panic!("expected upstream route"),
+    }
+    assert_eq!(
+        router.explain(&req, 0).selected_upstream.as_deref(),
+        Some("up-3")
+    );
+    match router.select(&router.decide(&req), &req).unwrap() {
+        SelectedRoute::Upstream { upstream, .. } => {
+            assert_eq!(upstream, UpstreamId::new("up-3"));
+        }
+        _ => panic!("expected upstream route"),
+    }
+}
+
+#[test]
+fn explain_use_unhealthy_least_connections_matches_select_enabled_ties() {
+    let u1 = make_upstream("up-1");
+    let u2 = make_upstream("up-2");
+    let u3 = make_upstream("up-3");
+    let config = crate::health::HealthConfig {
+        failures_to_unhealthy: 1,
+        ..Default::default()
+    };
+    for member in [&u1, &u2, &u3] {
+        member.health.observe_failure(None, &config);
+    }
+    u1.in_flight.store(2, std::sync::atomic::Ordering::Relaxed);
+    u2.in_flight.store(1, std::sync::atomic::Ordering::Relaxed);
+    u3.in_flight.store(1, std::sync::atomic::Ordering::Relaxed);
+
+    let group_id = UpstreamGroupId(Arc::from("unhealthy-lc-preview"));
+    let group = UpstreamGroup::new(
+        group_id.clone(),
+        SchedulerKind::LeastConnections,
+        Arc::from([u1.clone(), u2.clone(), u3.clone()]),
+        GroupFallback::UseUnhealthy,
+    );
+    let rule = CompiledRule {
+        id: RuleId(Arc::from("r1")),
+        matcher: MatchExpr::Any,
+        action: RouteActionSpec::UpstreamGroup(group_id.clone()),
+    };
+    let router = Router::with_groups(vec![rule], RouteActionSpec::Direct, vec![(group_id, group)]);
+    let target = target_domain("example.com", 443);
+    let req = dummy_request(&target);
+
+    let e1 = router.explain(&req, 0);
+    assert_eq!(e1.selected_upstream.as_deref(), Some("up-2"));
+    assert_eq!(
+        router.explain(&req, 0).selected_upstream,
+        e1.selected_upstream
+    );
+    match router.select(&router.decide(&req), &req).unwrap() {
+        SelectedRoute::Upstream { upstream, .. } => {
+            assert_eq!(upstream, UpstreamId::new("up-2"));
+        }
+        _ => panic!("expected upstream route"),
+    }
+    assert_eq!(
+        router.explain(&req, 0).selected_upstream.as_deref(),
+        Some("up-3")
+    );
+    match router.select(&router.decide(&req), &req).unwrap() {
+        SelectedRoute::Upstream { upstream, .. } => {
+            assert_eq!(upstream, UpstreamId::new("up-3"));
+        }
+        _ => panic!("expected upstream route"),
+    }
+}
+
 // --- Lease lifecycle tests ---
 
 #[test]

@@ -155,13 +155,20 @@ async fn handle_socks5_connection(
         Socks5TestMode::NoAuth
         | Socks5TestMode::Echo
         | Socks5TestMode::EchoBareResponse
-        | Socks5TestMode::AuthStall
         | Socks5TestMode::AssociateStall => {
             if !methods.contains(&0x00) {
                 stream.write_all(&[0x05, 0xFF]).await?;
                 return Ok(());
             }
             stream.write_all(&[0x05, 0x00]).await?;
+        }
+        Socks5TestMode::AuthStall => {
+            // Credential-configured clients offer only username/password.
+            if !methods.contains(&0x02) {
+                stream.write_all(&[0x05, 0xFF]).await?;
+                return Ok(());
+            }
+            stream.write_all(&[0x05, 0x02]).await?;
         }
         Socks5TestMode::UsernamePassword { .. }
         | Socks5TestMode::EchoWithCredentials { .. }

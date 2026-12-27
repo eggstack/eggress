@@ -292,9 +292,19 @@ fn build_router_from_cli(args: &Cli) -> Result<Router, Box<dyn std::error::Error
             .map_err(|e| format!("failed to read rules file '{rules_file_path}': {e}"))?;
         let compat_rules = eggress_routing::CompatRegexRule::parse_file(&content)
             .map_err(|e| format!("failed to parse rules file '{rules_file_path}': {e}"))?;
-        for (idx, compat) in compat_rules.into_iter().enumerate() {
+        let mut used_rule_ids: std::collections::HashSet<String> =
+            rules.iter().map(|rule| rule.id.0.to_string()).collect();
+        let mut next_id = 1usize;
+        for compat in compat_rules {
+            let id = loop {
+                let candidate = format!("rules-file-{next_id}");
+                next_id += 1;
+                if used_rule_ids.insert(candidate.clone()) {
+                    break candidate;
+                }
+            };
             rules.push(eggress_routing::CompiledRule {
-                id: eggress_routing::RuleId(Arc::from(format!("rules-file-{}", idx + 1).as_str())),
+                id: eggress_routing::RuleId(Arc::from(id.as_str())),
                 matcher: eggress_routing::MatchExpr::HostPortRegex(compat.pattern),
                 action: rule_action.clone(),
             });

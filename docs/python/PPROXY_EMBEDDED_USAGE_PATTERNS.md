@@ -357,8 +357,12 @@ with svc.start() as handle:
 
 **Status:** Supported — `start_pproxy()` is the direct equivalent of
 `pproxy.main()` for common use cases. `EggressService.from_pproxy_args()` provides
-more control. Not all pproxy flags are supported (e.g., `--sys`, `--daemon`,
-`--reuse`, `--pac`, `--get`). Unsupported flags are reported as diagnostics.
+more control. Unsupported flags are reported as diagnostics. Process-level
+flags differ by entry point: `PPProxyService.from_args()` translates `--test`
+and `--daemon` into configuration/diagnostics only, while `python -m pproxy`
+executes `--test` as the shared native upstream probe and emits a foreground
+warning for `--daemon` (a `not_applicable` Python feature). `--sys`, `--reuse`,
+`--pac`, and `--get` remain translation/diagnostic features only.
 
 ---
 

@@ -69,6 +69,19 @@ no Eggress-native subcommands (including `update`).
 - Exit 130: SIGINT received
 - Exit 143: SIGTERM received
 
+### `python -m pproxy` (and the `pproxy` console entry point)
+- Exit 0: clean shutdown, `--help`, or `--version`
+- Exit 1: other startup/runtime failures
+- Exit 2: CLI argument parse error (strict pproxy argparse contract)
+- Exit 3: invalid configuration generated from pproxy arguments
+- Exit 4: listener or admin bind failure (`listener bind error` / `admin bind error`)
+- Exit 5: unsupported feature specified
+- Exit 130: SIGINT
+- Exit 143: SIGTERM
+- `--daemon` is not applicable to the Python runtime: the entry point prints a
+  warning and runs in the foreground when `--daemon` is the only unsupported
+  feature. `--test` runs the shared native upstream probe.
+
 ### `eggress` (default mode)
 - Exit 0: Clean shutdown
 - Exit 1: Runtime failure

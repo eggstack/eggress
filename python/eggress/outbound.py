@@ -10,7 +10,7 @@ Usage::
 
     # From a pproxy-style URI
     conn = OutboundConnector.from_pproxy_uri("socks5://proxy:1080")
-    print(conn.upstream_count())  # 1
+    print(conn.upstream_count)  # 1
 
     # From TOML config
     conn = OutboundConnector.from_toml('''

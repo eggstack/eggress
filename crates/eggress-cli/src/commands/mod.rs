@@ -6,9 +6,11 @@
 //! termination in [`crate::main`]; handlers in between never call
 //! `process::exit` themselves.
 
+#[cfg(feature = "pproxy-compat")]
 pub mod pproxy;
 pub mod route;
 pub mod run;
+#[cfg(feature = "operations")]
 pub mod system_proxy;
 pub mod update;
 pub mod upstream;

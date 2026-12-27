@@ -283,12 +283,20 @@ fn redact_userinfo_in_hops(input: &str) -> String {
 
 /// Redact credentials in a single URI token.
 ///
-/// Userinfo becomes `****:****@` / `****@`; fragment auth (`#user:pass`)
-/// becomes `#****` and everything after the first `#` is dropped so a
-/// fragment can never leak. Everything else (scheme, host, port, query,
-/// `__` chain separators) is preserved byte-for-byte.
+/// Userinfo becomes `****:****@` / `****@` on every hop and on schemeless
+/// `user:pass@host` tokens; fragment auth (`#user:pass`) becomes `#****` and
+/// everything after the first `#` is dropped so a fragment can never leak.
+/// Everything else (scheme, host, port, query, `__` chain separators) is
+/// preserved byte-for-byte.
 pub(crate) fn redact_uri_token(token: &str) -> String {
-    let mut out = redact_userinfo_in_hops(token);
+    let mut out = if token.contains("://") {
+        redact_userinfo_in_hops(token)
+    } else {
+        match uri_syntax::find_userinfo_separator(token) {
+            Some(at) => format!("{}{}", userinfo_placeholder(&token[..at]), &token[at + 1..]),
+            None => token.to_string(),
+        }
+    };
     if let Some(hash) = out.find('#') {
         out.truncate(hash);
         out.push_str("#****");
@@ -299,10 +307,15 @@ pub(crate) fn redact_uri_token(token: &str) -> String {
 /// Redact secret-bearing URI input before embedding it in error messages.
 pub(crate) fn redact_uri_for_error(uri: &str) -> String {
     // Strip userinfo (`user:pass@`) and fragment auth; keep the remainder for
-    // diagnostics. Bound length so huge inputs cannot blow up logs.
+    // diagnostics. Bound length so huge inputs cannot blow up logs, cutting on
+    // a UTF-8 character boundary so non-ASCII input cannot panic.
     let mut out = redact_uri_token(uri);
     if out.len() > 256 {
-        out.truncate(256);
+        let mut cut = 256;
+        while cut > 0 && !out.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.truncate(cut);
         out.push_str("...");
     }
     out
@@ -317,7 +330,9 @@ pub(crate) fn redact_uri_for_error(uri: &str) -> String {
 pub fn redact_argv_tokens(args: &[String]) -> Vec<String> {
     args.iter()
         .map(|arg| {
-            if arg.contains("://") {
+            if arg.contains("://")
+                || (!arg.starts_with('-') && uri_syntax::find_userinfo_separator(arg).is_some())
+            {
                 redact_uri_token(arg)
             } else {
                 arg.clone()
@@ -1682,6 +1697,21 @@ mod tests {
         let redacted = redact_uri_for_error(&long);
         assert!(redacted.len() <= 259, "redaction must bound length");
         assert!(!redacted.contains(&"s".repeat(16)));
+        // Schemeless userinfo and fragments are masked too.
+        assert_eq!(
+            redact_uri_for_error("user:pass@proxy:8080#secret"),
+            "****:****@proxy:8080#****"
+        );
+        assert_eq!(
+            redact_uri_for_error("http://proxy:8080#user:pass"),
+            "http://proxy:8080#****"
+        );
+        // Non-ASCII input must truncate on a character boundary without
+        // panicking.
+        let long_unicode = format!("user:pass@{}", "é".repeat(400));
+        let redacted = redact_uri_for_error(&long_unicode);
+        assert!(redacted.len() <= 259, "redaction must bound length");
+        assert!(!redacted.contains("pass"));
     }
 
     #[test]
@@ -1717,5 +1747,17 @@ mod tests {
         assert_eq!(redacted, "-l socks5://****@proxy:1080#**** -r direct://");
         assert!(!redacted.contains("user"));
         assert!(!redacted.contains("u:p"));
+    }
+
+    #[test]
+    fn test_redact_argv_for_annotation_schemeless_userinfo() {
+        let args: Vec<String> = ["-l", "user:pass@proxy:1080", "--unknown"]
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
+        let redacted = redact_argv_for_annotation(&args);
+        assert_eq!(redacted, "-l ****:****@proxy:1080 --unknown");
+        assert!(!redacted.contains("user"));
+        assert!(!redacted.contains("pass"));
     }
 }

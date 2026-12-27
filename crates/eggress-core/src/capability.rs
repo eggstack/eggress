@@ -1,3 +1,4 @@
+use eggress_uri::CredentialSpec;
 use eggress_uri::ProtocolSpec;
 use eggress_uri::ProxyChainSpec;
 
@@ -33,6 +34,18 @@ impl UpstreamCapabilities {
     }
 }
 
+/// Whether `method` is a Shadowsocks AEAD method supported by the UDP
+/// relay codec.
+///
+/// Mirrors `CipherMethod::parse_method` exactly: the four AEAD names are
+/// matched case-insensitively and legacy or unknown methods are rejected.
+pub fn shadowsocks_udp_method_supported(method: &str) -> bool {
+    matches!(
+        method.to_lowercase().as_str(),
+        "aes-128-gcm" | "aes-192-gcm" | "aes-256-gcm" | "chacha20-ietf-poly1305"
+    )
+}
+
 /// Classify the capabilities of a proxy chain.
 ///
 /// Rules:
@@ -56,7 +69,7 @@ pub fn classify_upstream_chain(chain: &ProxyChainSpec) -> UpstreamCapabilities {
         1 => {
             let hop = &chain.hops[0];
             if hop.protocols.len() == 1 {
-                classify_single_protocol(hop.protocols[0], hop.credentials.is_some())
+                classify_single_protocol(hop.protocols[0], hop.credentials.as_ref())
             } else if hop.protocols.contains(&ProtocolSpec::Quic)
                 && hop.protocols.iter().any(|protocol| {
                     matches!(
@@ -96,14 +109,7 @@ pub fn classify_upstream_chain(chain: &ProxyChainSpec) -> UpstreamCapabilities {
             }
         }
         _ => {
-            let udp_supported = chain.hops.iter().all(|hop| {
-                hop.protocols.len() == 1
-                    && match hop.protocols[0] {
-                        ProtocolSpec::Socks5 => true,
-                        ProtocolSpec::Shadowsocks => hop.credentials.is_some(),
-                        _ => false,
-                    }
-            });
+            let udp_supported = chain.hops.iter().all(hop_supports_udp);
             UpstreamCapabilities {
                 tcp_connect: CapabilityResult::Supported,
                 udp_associate: if udp_supported {
@@ -117,10 +123,16 @@ pub fn classify_upstream_chain(chain: &ProxyChainSpec) -> UpstreamCapabilities {
                             )
                     });
                     CapabilityResult::UnsupportedChain {
-                        reason: if all_udp_protocols {
+                        reason: if !all_udp_protocols {
+                            "multi-hop contains a non-UDP protocol".to_string()
+                        } else if chain.hops.iter().any(|hop| {
+                            hop.protocols[0] == ProtocolSpec::Shadowsocks
+                                && hop.credentials.is_none()
+                        }) {
                             "multi-hop contains a credential-less Shadowsocks hop".to_string()
                         } else {
-                            "multi-hop contains a non-UDP protocol".to_string()
+                            "multi-hop contains a Shadowsocks hop with an unsupported method"
+                                .to_string()
                         },
                     }
                 },
@@ -129,7 +141,24 @@ pub fn classify_upstream_chain(chain: &ProxyChainSpec) -> UpstreamCapabilities {
     }
 }
 
-fn classify_single_protocol(protocol: ProtocolSpec, has_credentials: bool) -> UpstreamCapabilities {
+fn hop_supports_udp(hop: &eggress_uri::ProxyHopSpec) -> bool {
+    if hop.protocols.len() != 1 {
+        return false;
+    }
+    match hop.protocols[0] {
+        ProtocolSpec::Socks5 => true,
+        ProtocolSpec::Shadowsocks => hop
+            .credentials
+            .as_ref()
+            .is_some_and(|credentials| shadowsocks_udp_method_supported(&credentials.username)),
+        _ => false,
+    }
+}
+
+fn classify_single_protocol(
+    protocol: ProtocolSpec,
+    credentials: Option<&CredentialSpec>,
+) -> UpstreamCapabilities {
     match protocol {
         ProtocolSpec::Http | ProtocolSpec::HttpOnly => UpstreamCapabilities {
             tcp_connect: CapabilityResult::Supported,
@@ -149,12 +178,16 @@ fn classify_single_protocol(protocol: ProtocolSpec, has_credentials: bool) -> Up
         },
         ProtocolSpec::Shadowsocks => UpstreamCapabilities {
             tcp_connect: CapabilityResult::Supported,
-            udp_associate: if has_credentials {
-                CapabilityResult::Supported
-            } else {
-                CapabilityResult::UnsupportedProtocol {
+            udp_associate: match credentials {
+                None => CapabilityResult::UnsupportedProtocol {
                     protocol: "Shadowsocks (missing credentials)".to_string(),
+                },
+                Some(credentials) if !shadowsocks_udp_method_supported(&credentials.username) => {
+                    CapabilityResult::UnsupportedProtocol {
+                        protocol: "Shadowsocks (unsupported method)".to_string(),
+                    }
                 }
+                Some(_) => CapabilityResult::Supported,
             },
         },
         ProtocolSpec::ShadowsocksR => UpstreamCapabilities {
@@ -311,9 +344,15 @@ mod tests {
         );
     }
 
+    fn shadowsocks_hop(method: &str) -> ProxyHopSpec {
+        let mut hop = hop_with_creds(vec![ProtocolSpec::Shadowsocks]);
+        hop.credentials.as_mut().unwrap().username = method.to_string();
+        hop
+    }
+
     #[test]
     fn single_shadowsocks_hop() {
-        let c = chain(vec![hop_with_creds(vec![ProtocolSpec::Shadowsocks])]);
+        let c = chain(vec![shadowsocks_hop("aes-256-gcm")]);
         let caps = classify_upstream_chain(&c);
         assert!(caps.is_tcp_supported());
         assert!(caps.is_udp_supported());
@@ -338,7 +377,7 @@ mod tests {
     #[test]
     fn multi_hop_shadowsocks_without_credentials_udp_unsupported() {
         let c = chain(vec![
-            hop_with_creds(vec![ProtocolSpec::Shadowsocks]),
+            shadowsocks_hop("aes-256-gcm"),
             hop(vec![ProtocolSpec::Shadowsocks]),
         ]);
         let caps = classify_upstream_chain(&c);
@@ -347,8 +386,68 @@ mod tests {
         assert!(matches!(
             caps.udp_associate,
             CapabilityResult::UnsupportedChain { ref reason }
-                if reason.starts_with("multi-hop")
+                if reason == "multi-hop contains a credential-less Shadowsocks hop"
         ));
+    }
+
+    #[test]
+    fn shadowsocks_udp_method_predicate_matches_supported_aead_set() {
+        for method in [
+            "aes-128-gcm",
+            "aes-192-gcm",
+            "aes-256-gcm",
+            "chacha20-ietf-poly1305",
+            "AES-256-GCM",
+            "ChaCha20-IETF-Poly1305",
+        ] {
+            assert!(shadowsocks_udp_method_supported(method), "{method}");
+        }
+        for method in ["aes-256-cfb", "rc4-md5", "chacha20", "", "aes-256-gcm "] {
+            assert!(!shadowsocks_udp_method_supported(method), "{method}");
+        }
+    }
+
+    #[test]
+    fn single_shadowsocks_hop_with_legacy_or_unknown_method_udp_unsupported() {
+        for method in ["aes-256-cfb", "not-a-cipher"] {
+            let c = chain(vec![shadowsocks_hop(method)]);
+            let caps = classify_upstream_chain(&c);
+            assert!(caps.is_tcp_supported());
+            assert!(!caps.is_udp_supported());
+            assert_eq!(
+                caps.udp_associate,
+                CapabilityResult::UnsupportedProtocol {
+                    protocol: "Shadowsocks (unsupported method)".to_string()
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn multi_hop_shadowsocks_with_unsupported_method_udp_unsupported() {
+        let c = chain(vec![
+            shadowsocks_hop("aes-256-gcm"),
+            shadowsocks_hop("aes-256-cfb"),
+        ]);
+        let caps = classify_upstream_chain(&c);
+        assert!(caps.is_tcp_supported());
+        assert!(!caps.is_udp_supported());
+        assert!(matches!(
+            caps.udp_associate,
+            CapabilityResult::UnsupportedChain { ref reason }
+                if reason == "multi-hop contains a Shadowsocks hop with an unsupported method"
+        ));
+    }
+
+    #[test]
+    fn multi_hop_socks5_and_shadowsocks_supported() {
+        let c = chain(vec![
+            hop(vec![ProtocolSpec::Socks5]),
+            shadowsocks_hop("chacha20-ietf-poly1305"),
+        ]);
+        let caps = classify_upstream_chain(&c);
+        assert!(caps.is_tcp_supported());
+        assert!(caps.is_udp_supported());
     }
 
     #[test]

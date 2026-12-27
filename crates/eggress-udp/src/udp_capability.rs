@@ -21,20 +21,22 @@ pub enum UdpRelayCapability {
 }
 
 #[cfg(feature = "shadowsocks")]
+enum ShadowsocksCredsError {
+    MissingCredentials,
+    UnsupportedMethod,
+}
+
+#[cfg(feature = "shadowsocks")]
 fn extract_shadowsocks_creds(
     hop: &eggress_uri::ProxyHopSpec,
-) -> Option<(eggress_protocol_shadowsocks::CipherMethod, String)> {
-    if hop.protocols.len() == 1 && hop.protocols[0] == ProtocolSpec::Shadowsocks {
-        if let Some(ref creds) = hop.credentials {
-            let method =
-                eggress_protocol_shadowsocks::CipherMethod::parse_method(&creds.username).ok()?;
-            Some((method, creds.password.clone()))
-        } else {
-            None
-        }
-    } else {
-        None
-    }
+) -> Result<(eggress_protocol_shadowsocks::CipherMethod, String), ShadowsocksCredsError> {
+    debug_assert!(hop.protocols.len() == 1 && hop.protocols[0] == ProtocolSpec::Shadowsocks);
+    let Some(ref creds) = hop.credentials else {
+        return Err(ShadowsocksCredsError::MissingCredentials);
+    };
+    let method = eggress_protocol_shadowsocks::CipherMethod::parse_method(&creds.username)
+        .map_err(|_| ShadowsocksCredsError::UnsupportedMethod)?;
+    Ok((method, creds.password.clone()))
 }
 
 /// A hop that the composed multi-hop UDP relay can handle. Mirrors the
@@ -46,7 +48,7 @@ fn hop_supports_composed_udp(hop: &eggress_uri::ProxyHopSpec) -> bool {
     match hop.protocols[0] {
         ProtocolSpec::Socks5 => true,
         #[cfg(feature = "shadowsocks")]
-        ProtocolSpec::Shadowsocks => extract_shadowsocks_creds(hop).is_some(),
+        ProtocolSpec::Shadowsocks => extract_shadowsocks_creds(hop).is_ok(),
         _ => false,
     }
 }
@@ -62,22 +64,41 @@ pub fn udp_capability(chain: &ProxyChainSpec) -> UdpRelayCapability {
                 match &hop.protocols[0] {
                     ProtocolSpec::Socks5 => UdpRelayCapability::SupportedSocks5,
                     #[cfg(feature = "shadowsocks")]
-                    ProtocolSpec::Shadowsocks => {
-                        if let Some((method, password)) = extract_shadowsocks_creds(hop) {
+                    ProtocolSpec::Shadowsocks => match extract_shadowsocks_creds(hop) {
+                        Ok((method, password)) => {
                             UdpRelayCapability::SupportedShadowsocks { method, password }
-                        } else {
+                        }
+                        Err(ShadowsocksCredsError::MissingCredentials) => {
                             UdpRelayCapability::UnsupportedProtocol {
                                 protocol: "Shadowsocks (missing credentials)".to_string(),
                             }
                         }
-                    }
+                        Err(ShadowsocksCredsError::UnsupportedMethod) => {
+                            UdpRelayCapability::UnsupportedProtocol {
+                                protocol: "Shadowsocks (unsupported method)".to_string(),
+                            }
+                        }
+                    },
                     ProtocolSpec::ShadowsocksR => UdpRelayCapability::UnsupportedProtocol {
                         protocol: "ShadowsocksR".to_string(),
                     },
                     #[cfg(not(feature = "shadowsocks"))]
-                    ProtocolSpec::Shadowsocks => UdpRelayCapability::UnsupportedProtocol {
-                        protocol: "Shadowsocks".to_string(),
-                    },
+                    ProtocolSpec::Shadowsocks => {
+                        let protocol = match &hop.credentials {
+                            None => "Shadowsocks (missing credentials)",
+                            Some(credentials)
+                                if !eggress_core::capability::shadowsocks_udp_method_supported(
+                                    &credentials.username,
+                                ) =>
+                            {
+                                "Shadowsocks (unsupported method)"
+                            }
+                            Some(_) => "Shadowsocks",
+                        };
+                        UdpRelayCapability::UnsupportedProtocol {
+                            protocol: protocol.to_string(),
+                        }
+                    }
                     other => UdpRelayCapability::UnsupportedProtocol {
                         protocol: format!("{other:?}"),
                     },
@@ -89,15 +110,7 @@ pub fn udp_capability(chain: &ProxyChainSpec) -> UdpRelayCapability {
             }
         }
         _ => {
-            if chain.hops.iter().all(|hop| {
-                hop.protocols.len() == 1
-                    && match hop.protocols[0] {
-                        ProtocolSpec::Socks5 => true,
-                        #[cfg(feature = "shadowsocks")]
-                        ProtocolSpec::Shadowsocks => extract_shadowsocks_creds(hop).is_some(),
-                        _ => false,
-                    }
-            }) {
+            if chain.hops.iter().all(hop_supports_composed_udp) {
                 UdpRelayCapability::SupportedComposed
             } else {
                 UdpRelayCapability::UnsupportedMultiHop
@@ -114,16 +127,21 @@ pub fn udp_capability_from_chain(chain: &ProxyChainSpec) -> UdpRelayCapability {
                 match &chain.hops[0].protocols[0] {
                     ProtocolSpec::Socks5 => UdpRelayCapability::SupportedSocks5,
                     #[cfg(feature = "shadowsocks")]
-                    ProtocolSpec::Shadowsocks => {
-                        if let Some((method, password)) = extract_shadowsocks_creds(&chain.hops[0])
-                        {
+                    ProtocolSpec::Shadowsocks => match extract_shadowsocks_creds(&chain.hops[0]) {
+                        Ok((method, password)) => {
                             UdpRelayCapability::SupportedShadowsocks { method, password }
-                        } else {
+                        }
+                        Err(ShadowsocksCredsError::MissingCredentials) => {
                             UdpRelayCapability::UnsupportedProtocol {
                                 protocol: "Shadowsocks (missing credentials)".to_string(),
                             }
                         }
-                    }
+                        Err(ShadowsocksCredsError::UnsupportedMethod) => {
+                            UdpRelayCapability::UnsupportedProtocol {
+                                protocol: "Shadowsocks (unsupported method)".to_string(),
+                            }
+                        }
+                    },
                     ProtocolSpec::ShadowsocksR => UdpRelayCapability::UnsupportedProtocol {
                         protocol: "ShadowsocksR".to_string(),
                     },
@@ -264,6 +282,56 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "shadowsocks")]
+    #[test]
+    fn shadowsocks_invalid_method_reported_separately() {
+        for method in ["user", "aes-256-cfb"] {
+            let mut hop = hop_with_creds(vec![ProtocolSpec::Shadowsocks]);
+            hop.credentials.as_mut().unwrap().username = method.to_string();
+            let c = chain(vec![hop]);
+            let original = udp_capability(&c);
+            assert!(
+                matches!(
+                    original,
+                    UdpRelayCapability::UnsupportedProtocol { ref protocol }
+                        if protocol == "Shadowsocks (unsupported method)"
+                ),
+                "{method}: {original:?}"
+            );
+            let new = udp_capability_from_chain(&c);
+            assert_eq!(format!("{original:?}"), format!("{new:?}"));
+        }
+
+        let c = chain(vec![hop(vec![ProtocolSpec::Shadowsocks])]);
+        assert!(matches!(
+            udp_capability(&c),
+            UdpRelayCapability::UnsupportedProtocol { ref protocol }
+                if protocol == "Shadowsocks (missing credentials)"
+        ));
+
+        let c = chain(vec![shadowsocks_hop_with_creds()]);
+        assert!(matches!(
+            udp_capability(&c),
+            UdpRelayCapability::SupportedShadowsocks { .. }
+        ));
+    }
+
+    #[cfg(feature = "shadowsocks")]
+    #[test]
+    fn multi_hop_with_invalid_shadowsocks_method_unsupported() {
+        let mut invalid = hop_with_creds(vec![ProtocolSpec::Shadowsocks]);
+        invalid.credentials.as_mut().unwrap().username = "aes-256-cfb".to_string();
+        let c = chain(vec![hop(vec![ProtocolSpec::Socks5]), invalid]);
+        assert!(matches!(
+            udp_capability(&c),
+            UdpRelayCapability::UnsupportedMultiHop
+        ));
+        assert!(matches!(
+            udp_capability_from_chain(&c),
+            UdpRelayCapability::UnsupportedMultiHop
+        ));
+    }
+
     #[test]
     fn multi_protocol_hop_unsupported() {
         let c = chain(vec![hop(vec![ProtocolSpec::Http, ProtocolSpec::Socks5])]);
@@ -373,9 +441,15 @@ mod tests {
         let c = chain(vec![shadowsocks_hop_with_creds()]);
         let original = udp_capability(&c);
         let new = udp_capability_from_chain(&c);
+        #[cfg(feature = "shadowsocks")]
         assert!(matches!(
             original,
             UdpRelayCapability::SupportedShadowsocks { .. }
+        ));
+        #[cfg(not(feature = "shadowsocks"))]
+        assert!(matches!(
+            original,
+            UdpRelayCapability::UnsupportedProtocol { .. }
         ));
         assert_eq!(format!("{original:?}"), format!("{:?}", new));
     }

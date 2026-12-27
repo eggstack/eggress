@@ -87,6 +87,18 @@ pub trait Scheduler: Send + Sync {
     ) -> Option<Arc<UpstreamRuntime>> {
         self.select(group, candidates, request)
     }
+
+    /// Preview selection among enabled members without considering health
+    /// state. This mirrors [`Scheduler::select_enabled`] without advancing
+    /// scheduler state; the default reports the first enabled candidate.
+    fn preview_enabled(
+        &self,
+        _group: &UpstreamGroup,
+        candidates: &[Arc<UpstreamRuntime>],
+        _request: &RouteRequest<'_>,
+    ) -> Option<Arc<UpstreamRuntime>> {
+        candidates.iter().find(|m| m.is_enabled()).cloned()
+    }
 }
 
 pub struct FirstAvailableScheduler;
@@ -102,6 +114,15 @@ impl Scheduler for FirstAvailableScheduler {
     }
 
     fn select_enabled(
+        &self,
+        _group: &UpstreamGroup,
+        candidates: &[Arc<UpstreamRuntime>],
+        _request: &RouteRequest<'_>,
+    ) -> Option<Arc<UpstreamRuntime>> {
+        candidates.iter().find(|m| m.is_enabled()).cloned()
+    }
+
+    fn preview_enabled(
         &self,
         _group: &UpstreamGroup,
         candidates: &[Arc<UpstreamRuntime>],
@@ -158,18 +179,20 @@ impl Scheduler for RoundRobinScheduler {
         candidates: &[Arc<UpstreamRuntime>],
         _request: &RouteRequest<'_>,
     ) -> Option<Arc<UpstreamRuntime>> {
-        if candidates.is_empty() {
-            return None;
-        }
-        let start = self.cursor.load(Ordering::Relaxed) as usize;
-        let len = candidates.len();
-        for i in 0..len {
-            let idx = (start + i) % len;
-            if is_eligible(&candidates[idx]) {
-                return Some(candidates[idx].clone());
-            }
-        }
-        None
+        preview_round_robin(&self.cursor, candidates, is_eligible)
+    }
+
+    fn preview_enabled(
+        &self,
+        _group: &UpstreamGroup,
+        candidates: &[Arc<UpstreamRuntime>],
+        _request: &RouteRequest<'_>,
+    ) -> Option<Arc<UpstreamRuntime>> {
+        preview_round_robin(
+            &self.cursor,
+            candidates,
+            super::upstream::UpstreamRuntime::is_enabled,
+        )
     }
 }
 
@@ -228,6 +251,17 @@ impl Scheduler for RandomScheduler {
         // member deterministically.
         candidates.iter().find(|m| is_eligible(m)).cloned()
     }
+
+    fn preview_enabled(
+        &self,
+        _group: &UpstreamGroup,
+        candidates: &[Arc<UpstreamRuntime>],
+        _request: &RouteRequest<'_>,
+    ) -> Option<Arc<UpstreamRuntime>> {
+        // Random enabled selection is not predictable without consuming the
+        // RNG, so report the first enabled candidate deterministically.
+        candidates.iter().find(|m| m.is_enabled()).cloned()
+    }
 }
 
 /// Selects the least-loaded eligible member, rotating ties for fairness.
@@ -278,13 +312,48 @@ impl Scheduler for LeastConnectionsScheduler {
         candidates: &[Arc<UpstreamRuntime>],
         _request: &RouteRequest<'_>,
     ) -> Option<Arc<UpstreamRuntime>> {
-        // Preview must not advance the tie-breaking cursor.
-        candidates
-            .iter()
-            .filter(|m| is_eligible(m))
-            .min_by_key(|m| m.current_load())
-            .cloned()
+        preview_least_connections(&self.cursor, candidates, is_eligible)
     }
+
+    fn preview_enabled(
+        &self,
+        _group: &UpstreamGroup,
+        candidates: &[Arc<UpstreamRuntime>],
+        _request: &RouteRequest<'_>,
+    ) -> Option<Arc<UpstreamRuntime>> {
+        preview_least_connections(
+            &self.cursor,
+            candidates,
+            super::upstream::UpstreamRuntime::is_enabled,
+        )
+    }
+}
+
+/// Snapshot loads once so concurrent health/load changes cannot make the tie
+/// pass disagree with the minimum pass, and return the tied lowest-load member
+/// indices in candidate order.
+fn least_connections_tied_indices<F>(candidates: &[Arc<UpstreamRuntime>], eligible: F) -> Vec<usize>
+where
+    F: Fn(&UpstreamRuntime) -> bool,
+{
+    let mut min_load: Option<u64> = None;
+    let mut tied = Vec::new();
+    for (idx, member) in candidates.iter().enumerate() {
+        if !eligible(member) {
+            continue;
+        }
+        let load = member.current_load();
+        match min_load {
+            Some(min) if load > min => {}
+            Some(min) if load == min => tied.push(idx),
+            _ => {
+                min_load = Some(load);
+                tied.clear();
+                tied.push(idx);
+            }
+        }
+    }
+    tied
 }
 
 fn select_least_connections<F>(
@@ -295,33 +364,41 @@ fn select_least_connections<F>(
 where
     F: Fn(&UpstreamRuntime) -> bool,
 {
-    // Snapshot loads once so concurrent health/load changes cannot make the
-    // pick pass disagree with the min pass (stale `None` on tied members).
-    let mut min_load: Option<u64> = None;
-    let mut loads: Vec<(usize, u64)> = Vec::new();
-    for (idx, member) in candidates.iter().enumerate() {
-        if !eligible(member) {
-            continue;
-        }
-        let load = member.current_load();
-        loads.push((idx, load));
-        min_load = Some(min_load.map_or(load, |min| min.min(load)));
-    }
-    let min_load = min_load?;
-    let tied_count = loads.iter().filter(|(_, l)| *l == min_load).count();
-    if tied_count == 0 {
+    let tied = least_connections_tied_indices(candidates, eligible);
+    if tied.is_empty() {
         return None;
     }
-    let mut pick = cursor.fetch_add(1, Ordering::Relaxed) as usize % tied_count;
-    for (idx, load) in loads {
-        if load == min_load {
-            if pick == 0 {
-                return Some(candidates[idx].clone());
-            }
-            pick -= 1;
-        }
+    let pick = cursor.fetch_add(1, Ordering::Relaxed) as usize % tied.len();
+    Some(candidates[tied[pick]].clone())
+}
+
+fn preview_least_connections<F>(
+    cursor: &AtomicU64,
+    candidates: &[Arc<UpstreamRuntime>],
+    eligible: F,
+) -> Option<Arc<UpstreamRuntime>>
+where
+    F: Fn(&UpstreamRuntime) -> bool,
+{
+    let tied = least_connections_tied_indices(candidates, eligible);
+    if tied.is_empty() {
+        return None;
     }
-    None
+    let pick = cursor.load(Ordering::Relaxed) as usize % tied.len();
+    Some(candidates[tied[pick]].clone())
+}
+
+fn pick_round_robin<F>(
+    cursor_value: u64,
+    eligible_count: usize,
+    candidates: &[Arc<UpstreamRuntime>],
+    eligible: F,
+) -> Option<Arc<UpstreamRuntime>>
+where
+    F: Fn(&UpstreamRuntime) -> bool,
+{
+    let pick = cursor_value as usize % eligible_count;
+    candidates.iter().filter(|m| eligible(m)).nth(pick).cloned()
 }
 
 fn select_round_robin<F>(
@@ -332,23 +409,34 @@ fn select_round_robin<F>(
 where
     F: Fn(&UpstreamRuntime) -> bool,
 {
-    if candidates.is_empty() {
-        return None;
-    }
     // Count eligible members first so the pick index is uniform over the
     // eligible set with no per-decision allocation.
     let eligible_count = candidates.iter().filter(|member| eligible(member)).count();
     if eligible_count == 0 {
         return None;
     }
-    let mut pick = cursor.fetch_add(1, Ordering::Relaxed) as usize % eligible_count;
-    for member in candidates.iter().filter(|m| eligible(m)) {
-        if pick == 0 {
-            return Some(member.clone());
-        }
-        pick -= 1;
+    let cursor_value = cursor.fetch_add(1, Ordering::Relaxed);
+    pick_round_robin(cursor_value, eligible_count, candidates, eligible)
+}
+
+fn preview_round_robin<F>(
+    cursor: &AtomicU64,
+    candidates: &[Arc<UpstreamRuntime>],
+    eligible: F,
+) -> Option<Arc<UpstreamRuntime>>
+where
+    F: Fn(&UpstreamRuntime) -> bool,
+{
+    let eligible_count = candidates.iter().filter(|member| eligible(member)).count();
+    if eligible_count == 0 {
+        return None;
     }
-    None
+    pick_round_robin(
+        cursor.load(Ordering::Relaxed),
+        eligible_count,
+        candidates,
+        eligible,
+    )
 }
 
 fn select_random<F>(
@@ -542,5 +630,219 @@ mod tests {
         );
         let second = scheduler.select(&group, &candidates, &request).unwrap();
         assert!(Arc::ptr_eq(&second, &b));
+    }
+
+    fn make_unhealthy(member: &Arc<UpstreamRuntime>) {
+        member.health.observe_failure(
+            None,
+            &crate::health::HealthConfig {
+                failures_to_unhealthy: 1,
+                ..Default::default()
+            },
+        );
+    }
+
+    fn test_group(members: Vec<Arc<UpstreamRuntime>>) -> UpstreamGroup {
+        UpstreamGroup {
+            id: crate::UpstreamGroupId("test".into()),
+            scheduler: Arc::new(FirstAvailableScheduler),
+            scheduler_kind: SchedulerKind::RoundRobin,
+            members: Arc::from(members),
+            fallback: GroupFallback::Reject,
+        }
+    }
+
+    fn test_request_parts() -> (TargetAddr, ClientIdentity) {
+        (
+            TargetAddr {
+                host: TargetHost::Domain("example.com".to_string()),
+                port: 80,
+            },
+            ClientIdentity::Anonymous,
+        )
+    }
+
+    #[test]
+    fn round_robin_preview_matches_next_select_and_does_not_advance() {
+        let scheduler = RoundRobinScheduler::new();
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let c = make_upstream("c");
+        make_unhealthy(&b);
+        let group = test_group(vec![a.clone(), b.clone(), c.clone()]);
+        let (target, identity) = test_request_parts();
+        let request = crate::RouteRequest {
+            target: &target,
+            source: None,
+            listener: "test",
+            inbound_protocol: ProtocolId::Http,
+            identity: &identity,
+            transport: crate::TransportKind::Tcp,
+        };
+        let candidates = vec![a.clone(), b.clone(), c.clone()];
+
+        for _ in 0..3 {
+            let preview = scheduler.preview(&group, &candidates, &request).unwrap();
+            assert!(Arc::ptr_eq(&preview, &a));
+        }
+        for expected in [&a, &c, &a, &c] {
+            let preview = scheduler.preview(&group, &candidates, &request).unwrap();
+            assert!(
+                Arc::ptr_eq(&preview, expected),
+                "preview must match the next select"
+            );
+            let selected = scheduler.select(&group, &candidates, &request).unwrap();
+            assert!(
+                Arc::ptr_eq(&selected, expected),
+                "select must match the preceding preview"
+            );
+        }
+    }
+
+    #[test]
+    fn round_robin_preview_enabled_matches_next_select_enabled() {
+        let scheduler = RoundRobinScheduler::new();
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let c = make_upstream("c");
+        b.set_enabled(false);
+        make_unhealthy(&c);
+        let group = test_group(vec![a.clone(), b.clone(), c.clone()]);
+        let (target, identity) = test_request_parts();
+        let request = crate::RouteRequest {
+            target: &target,
+            source: None,
+            listener: "test",
+            inbound_protocol: ProtocolId::Http,
+            identity: &identity,
+            transport: crate::TransportKind::Tcp,
+        };
+        let candidates = vec![a.clone(), b.clone(), c.clone()];
+
+        for expected in [&a, &c, &a, &c] {
+            let preview = scheduler
+                .preview_enabled(&group, &candidates, &request)
+                .unwrap();
+            assert!(
+                Arc::ptr_eq(&preview, expected),
+                "preview_enabled must match the next select_enabled"
+            );
+            let selected = scheduler
+                .select_enabled(&group, &candidates, &request)
+                .unwrap();
+            assert!(
+                Arc::ptr_eq(&selected, expected),
+                "select_enabled must match the preceding preview_enabled"
+            );
+        }
+    }
+
+    #[test]
+    fn least_connections_preview_matches_next_select_on_ties() {
+        let scheduler = LeastConnectionsScheduler::new();
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let c = make_upstream("c");
+        let d = make_upstream("d");
+        a.active.store(2, Ordering::Relaxed);
+        make_unhealthy(&b);
+        c.active.store(1, Ordering::Relaxed);
+        d.active.store(1, Ordering::Relaxed);
+        let group = test_group(vec![a.clone(), b.clone(), c.clone(), d.clone()]);
+        let (target, identity) = test_request_parts();
+        let request = crate::RouteRequest {
+            target: &target,
+            source: None,
+            listener: "test",
+            inbound_protocol: ProtocolId::Http,
+            identity: &identity,
+            transport: crate::TransportKind::Tcp,
+        };
+        let candidates = vec![a.clone(), b.clone(), c.clone(), d.clone()];
+
+        for expected in [&c, &d, &c, &d] {
+            let preview = scheduler.preview(&group, &candidates, &request).unwrap();
+            assert!(
+                Arc::ptr_eq(&preview, expected),
+                "preview must match the next select on ties"
+            );
+            let selected = scheduler.select(&group, &candidates, &request).unwrap();
+            assert!(
+                Arc::ptr_eq(&selected, expected),
+                "select must match the preceding preview on ties"
+            );
+        }
+    }
+
+    #[test]
+    fn least_connections_preview_enabled_matches_next_select_enabled() {
+        let scheduler = LeastConnectionsScheduler::new();
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let c = make_upstream("c");
+        let d = make_upstream("d");
+        a.active.store(2, Ordering::Relaxed);
+        b.set_enabled(false);
+        c.active.store(1, Ordering::Relaxed);
+        d.active.store(1, Ordering::Relaxed);
+        make_unhealthy(&d);
+        let group = test_group(vec![a.clone(), b.clone(), c.clone(), d.clone()]);
+        let (target, identity) = test_request_parts();
+        let request = crate::RouteRequest {
+            target: &target,
+            source: None,
+            listener: "test",
+            inbound_protocol: ProtocolId::Http,
+            identity: &identity,
+            transport: crate::TransportKind::Tcp,
+        };
+        let candidates = vec![a.clone(), b.clone(), c.clone(), d.clone()];
+
+        for expected in [&c, &d, &c, &d] {
+            let preview = scheduler
+                .preview_enabled(&group, &candidates, &request)
+                .unwrap();
+            assert!(Arc::ptr_eq(&preview, expected));
+            let selected = scheduler
+                .select_enabled(&group, &candidates, &request)
+                .unwrap();
+            assert!(Arc::ptr_eq(&selected, expected));
+        }
+    }
+
+    #[test]
+    fn random_preview_enabled_does_not_consume_rng() {
+        let rng = Arc::new(DeterministicRandom::new(vec![1, 0]));
+        let scheduler = RandomScheduler::with_rng(rng);
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let c = make_upstream("c");
+        b.set_enabled(false);
+        let group = test_group(vec![a.clone(), b.clone(), c.clone()]);
+        let (target, identity) = test_request_parts();
+        let request = crate::RouteRequest {
+            target: &target,
+            source: None,
+            listener: "test",
+            inbound_protocol: ProtocolId::Http,
+            identity: &identity,
+            transport: crate::TransportKind::Tcp,
+        };
+        let candidates = vec![a.clone(), b.clone(), c.clone()];
+
+        for _ in 0..3 {
+            let preview = scheduler
+                .preview_enabled(&group, &candidates, &request)
+                .unwrap();
+            assert!(Arc::ptr_eq(&preview, &a));
+        }
+        let first = scheduler
+            .select_enabled(&group, &candidates, &request)
+            .unwrap();
+        assert!(Arc::ptr_eq(&first, &c), "preview must not consume the RNG");
+        let second = scheduler
+            .select_enabled(&group, &candidates, &request)
+            .unwrap();
+        assert!(Arc::ptr_eq(&second, &a));
     }
 }

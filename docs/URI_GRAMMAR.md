@@ -77,3 +77,11 @@ socks5+tls://proxy:1080?insecure
 shadowsocks://aes-256-gcm:secret@proxy:8388
 trojan://password@proxy:443
 ```
+
+## Redaction
+
+`RedactedUri::Display` and `redact_proxy_uri` mask every credential-bearing
+part of a URI: userinfo becomes `****:****@` or `****@` (including schemeless
+`user:pass@host` tokens), and any `#fragment` (`auth_prefix`) becomes `#****`
+with everything after the first `#` dropped. Display redaction never leaks
+fragment credentials even when no userinfo is present.

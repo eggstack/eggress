@@ -210,7 +210,10 @@ pub(crate) fn build_intermediates(
     if let Some(value) = args.test_value.as_deref() {
         output = output.with_warning(
             "test-mode",
-            format!("pproxy --test {value} will run an upstream request and exit"),
+            format!(
+                "pproxy --test {} will run an upstream request and exit",
+                crate::uri::redact_uri_for_error(value)
+            ),
         );
     }
     for _value in &args.log_values {

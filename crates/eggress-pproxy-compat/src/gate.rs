@@ -9,6 +9,7 @@
 
 use crate::args::PproxyArgs;
 use crate::error::CompatError;
+use crate::uri::redact_uri_for_error;
 use crate::warnings::{CompatWarning, TranslationOutput, UnsupportedFeature};
 
 /// One reason why pproxy compatibility execution cannot start.
@@ -40,7 +41,9 @@ impl ExecutionGate {
         self.blockers
             .iter()
             .map(|b| match b {
-                BlockReason::UnknownFlag(f) => format!("unknown option '{f}'"),
+                BlockReason::UnknownFlag(f) => {
+                    format!("unknown option '{}'", redact_uri_for_error(f))
+                }
                 BlockReason::Unsupported(u) => format!("{u}"),
             })
             .collect::<Vec<_>>()
@@ -57,7 +60,10 @@ impl ExecutionGate {
 pub fn validate_invocation(args: &PproxyArgs) -> Result<(), CompatError> {
     if let Some(flag) = args.strict_parser_violations().first() {
         return Err(CompatError::InvalidArgs {
-            message: format!("unknown option or positional argument '{flag}'"),
+            message: format!(
+                "unknown option or positional argument '{}'",
+                redact_uri_for_error(flag)
+            ),
         });
     }
     args.validate_strict_values()
@@ -91,6 +97,32 @@ mod tests {
     fn parse(args: &[&str]) -> PproxyArgs {
         let raw: Vec<String> = args.iter().map(std::string::ToString::to_string).collect();
         PproxyArgs::parse(&raw).expect("parser failed")
+    }
+
+    #[test]
+    fn strict_diagnostics_redact_credentials_but_raw_violations_stay_intact() {
+        let args = parse(&["-l", "http://:8080", "user:pass@proxy:1080"]);
+        assert_eq!(
+            args.strict_parser_violations(),
+            vec!["user:pass@proxy:1080".to_string()]
+        );
+        let err = validate_invocation(&args).unwrap_err().to_string();
+        assert!(err.contains("****:****@proxy:1080"), "{err}");
+        assert!(!err.contains("user"), "{err}");
+        assert!(!err.contains("pass"), "{err}");
+
+        let args = parse(&["-l", "http://:8080", "--bogus=user:pass@proxy:1080"]);
+        let output = crate::translate::translate_pproxy_args(&args).unwrap();
+        let gate = evaluate(&args, &output);
+        let summary = gate.blocker_summary();
+        assert!(summary.contains("unknown option"), "{summary}");
+        assert!(summary.contains("****"), "{summary}");
+        assert!(!summary.contains("user"), "{summary}");
+        assert!(!summary.contains("pass"), "{summary}");
+        assert_eq!(
+            args.strict_parser_violations(),
+            vec!["--bogus=user:pass@proxy:1080".to_string()]
+        );
     }
 
     #[test]
