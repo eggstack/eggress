@@ -52,6 +52,18 @@ def test_python_test_mode_uses_native_bridge_without_listener_startup():
     assert "started" not in result.stderr
     assert "listen:" not in result.stderr
 
+def test_python_translation_failures_exit_with_config_code():
+    # Argument translation failures are configuration errors (exit 3), both
+    # for normal startup and for the native --test bridge.
+    for args in (
+        ("-r", "socks5://127.0.0.1:1"),
+        ("-r", "socks5://127.0.0.1:1", "--test", "http://example.com/phase6"),
+    ):
+        result = run_pproxy(*args)
+        assert result.returncode == 3, (args, result.returncode, result.stderr)
+        assert "started" not in result.stderr
+
+
 def test_argparse_action_ordering_and_short_forms():
     for args in (
         ("--version",),

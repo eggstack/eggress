@@ -377,6 +377,18 @@ pub fn generate_revert_commands(rollback: &RollbackState) -> Vec<Command> {
                     commands.push(Command::new("networksetup", args));
                 }
             }
+            if let Some(ref no_proxy) = rollback.no_proxy {
+                if !no_proxy.is_empty() {
+                    commands.push(Command::new(
+                        "networksetup",
+                        vec![
+                            "-setwebproxybypassdomains".into(),
+                            svc.into(),
+                            no_proxy.clone(),
+                        ],
+                    ));
+                }
+            }
             commands
         }
         "windows" => {
@@ -425,13 +437,33 @@ pub fn generate_revert_commands(rollback: &RollbackState) -> Vec<Command> {
                     ));
                 }
             }
+            if let Some(ref no_proxy) = rollback.no_proxy {
+                if !no_proxy.is_empty() {
+                    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+                    commands.push(Command::new(
+                        "reg",
+                        vec![
+                            "add".into(),
+                            key.into(),
+                            "/v".into(),
+                            "ProxyOverride".into(),
+                            "/t".into(),
+                            "REG_SZ".into(),
+                            "/d".into(),
+                            no_proxy.clone(),
+                            "/f".into(),
+                        ],
+                    ));
+                }
+            }
             commands
         }
         "linux" => {
             let mut commands = crate::backends::linux::generate_gnome_disable_commands();
             let has_any = rollback.http_proxy.is_some()
                 || rollback.https_proxy.is_some()
-                || rollback.socks_proxy.is_some();
+                || rollback.socks_proxy.is_some()
+                || rollback.no_proxy.is_some();
             if has_any {
                 // Revert must not fail when stored rollback values are stale;
                 // fall back to disable-only rather than aborting restore.
@@ -832,6 +864,85 @@ mod tests {
                 "*Wi-Fi",
                 "socks.local",
                 "1080"
+            ]
+        );
+    }
+
+    #[test]
+    fn revert_commands_restore_no_proxy_on_all_platforms() {
+        let macos = RollbackState {
+            timestamp: "12345".to_string(),
+            platform: "macos".to_string(),
+            service: Some("*Wi-Fi".to_string()),
+            http_proxy: None,
+            https_proxy: None,
+            socks_proxy: None,
+            no_proxy: Some("localhost,*.local".to_string()),
+            proxy_enabled: None,
+        };
+        let macos_commands = generate_revert_commands(&macos);
+        let bypass = macos_commands
+            .iter()
+            .find(|c| c.args.first().map(String::as_str) == Some("-setwebproxybypassdomains"))
+            .expect("macOS no_proxy restore command");
+        assert_eq!(
+            bypass.args,
+            vec!["-setwebproxybypassdomains", "*Wi-Fi", "localhost,*.local"]
+        );
+
+        let windows = RollbackState {
+            timestamp: "12345".to_string(),
+            platform: "windows".to_string(),
+            service: None,
+            http_proxy: None,
+            https_proxy: None,
+            socks_proxy: None,
+            no_proxy: Some("localhost;*.local".to_string()),
+            proxy_enabled: None,
+        };
+        let windows_commands = generate_revert_commands(&windows);
+        let override_cmd = windows_commands
+            .iter()
+            .find(|c| c.args.iter().any(|a| a == "ProxyOverride"))
+            .expect("Windows ProxyOverride restore command");
+        assert_eq!(override_cmd.program, "reg");
+        assert_eq!(
+            override_cmd.args,
+            vec![
+                "add",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                "/v",
+                "ProxyOverride",
+                "/t",
+                "REG_SZ",
+                "/d",
+                "localhost;*.local",
+                "/f"
+            ]
+        );
+
+        let linux = RollbackState {
+            timestamp: "12345".to_string(),
+            platform: "linux".to_string(),
+            service: None,
+            http_proxy: None,
+            https_proxy: None,
+            socks_proxy: None,
+            no_proxy: Some("localhost,*.local".to_string()),
+            proxy_enabled: None,
+        };
+        let linux_commands = generate_revert_commands(&linux);
+        let ignore = linux_commands
+            .iter()
+            .find(|c| c.args.iter().any(|a| a == "ignore-hosts"))
+            .expect("Linux ignore-hosts restore command");
+        assert_eq!(
+            ignore.args,
+            vec![
+                "set",
+                "org.gnome.system.proxy",
+                "ignore-hosts",
+                "['localhost', '*.local']"
             ]
         );
     }

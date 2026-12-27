@@ -13,6 +13,22 @@ use tracing::Instrument;
 
 use crate::error::RuntimeError;
 
+#[cfg(any(feature = "quic", test))]
+fn h3_connection_identity(
+    auth: &eggress_server::accept::InboundAuthentication,
+) -> eggress_core::ClientIdentity {
+    match auth {
+        eggress_server::accept::InboundAuthentication::UsernamePassword { username, .. }
+        | eggress_server::accept::InboundAuthentication::UsernamePasswordWithReuse {
+            username,
+            ..
+        } => eggress_core::ClientIdentity::Username(username.clone()),
+        eggress_server::accept::InboundAuthentication::None => {
+            eggress_core::ClientIdentity::Anonymous
+        }
+    }
+}
+
 pub(crate) mod accounting;
 pub(crate) mod connection;
 pub(crate) mod listeners;
@@ -1144,6 +1160,7 @@ impl ServiceSupervisor {
                                                 }
                                             };
                                             let generation = state.snapshot.load().generation;
+                                            let identity = h3_connection_identity(&auth);
                                             let config = eggress_server::ConnectionConfig {
                                                 routing: routing as Arc<dyn RouteService>,
                                                 context: eggress_server::ConnectionContext {
@@ -1174,7 +1191,7 @@ impl ServiceSupervisor {
                                                 client: stream,
                                                 protocol: eggress_server::accept::TunnelProtocol::Http3,
                                                 reply_context: eggress_server::accept::ReplyContext::Http3,
-                                                identity: eggress_core::ClientIdentity::Anonymous,
+                                                identity,
                                             };
                                             let metrics = SessionMetricsGuard::start(Some(
                                                 state.metrics.clone(),
@@ -1559,6 +1576,34 @@ mod tests {
         f.write_all(content.as_bytes()).unwrap();
         f.flush().unwrap();
         f
+    }
+
+    #[test]
+    fn h3_identity_reflects_inbound_authentication() {
+        use eggress_server::accept::{AuthReuseCache, InboundAuthentication};
+
+        let direct = super::h3_connection_identity(&InboundAuthentication::UsernamePassword {
+            username: "alice".to_string(),
+            password: "secret".to_string(),
+        });
+        assert_eq!(
+            direct,
+            eggress_core::ClientIdentity::Username("alice".to_string())
+        );
+
+        let reused =
+            super::h3_connection_identity(&InboundAuthentication::UsernamePasswordWithReuse {
+                username: "bob".to_string(),
+                password: "secret".to_string(),
+                reuse: std::sync::Arc::new(AuthReuseCache::new(std::time::Duration::from_secs(60))),
+            });
+        assert_eq!(
+            reused,
+            eggress_core::ClientIdentity::Username("bob".to_string())
+        );
+
+        let anonymous = super::h3_connection_identity(&InboundAuthentication::None);
+        assert_eq!(anonymous, eggress_core::ClientIdentity::Anonymous);
     }
 
     #[test]

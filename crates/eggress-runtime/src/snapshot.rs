@@ -121,9 +121,12 @@ fn build_one_upstream_runtime(u: &UpstreamConfig) -> Arc<UpstreamRuntime> {
         UpstreamRuntime::new(id, u.chain.clone()).with_health_config(u.health.clone());
 
     if let Some(first_hop) = u.chain.hops.first() {
-        match format!("{}:{}", first_hop.endpoint.host, first_hop.endpoint.port)
-            .parse::<std::net::SocketAddr>()
-        {
+        let endpoint = format!(
+            "{}:{}",
+            eggress_uri::syntax::format_host(&first_hop.endpoint.host),
+            first_hop.endpoint.port
+        );
+        match endpoint.parse::<std::net::SocketAddr>() {
             Ok(addr) => {
                 runtime =
                     runtime.with_health_probe(eggress_routing::health::HealthProbe::TcpConnect {
@@ -194,6 +197,49 @@ mod tests {
         let snap = compile_runtime_snapshot(&cfg, None).unwrap();
         assert_eq!(snap.upstreams.len(), 1);
         assert!(snap.upstreams.contains_key("proxy1"));
+    }
+
+    #[test]
+    fn ipv6_literal_upstream_gets_tcp_health_probe() {
+        let mut cfg = empty_config();
+        cfg.upstreams = vec![UpstreamConfig {
+            id: "ipv6-proxy".to_string(),
+            chain: ProxyChainSpec {
+                hops: vec![eggress_uri::ProxyHopSpec {
+                    protocols: vec![eggress_uri::ProtocolSpec::Socks5],
+                    endpoint: eggress_uri::EndpointSpec {
+                        host: "::1".to_string(),
+                        port: 8080,
+                    },
+                    credentials: None,
+                    rule: None,
+                    local_bind: None,
+                    tls: false,
+                    server_name: None,
+                    insecure: false,
+                    plugins: Vec::new(),
+                    auth_prefix: None,
+                }],
+            },
+            health: default_health(),
+            h2: None,
+        }];
+        let expected_timeout = default_health().timeout;
+        let snap = compile_runtime_snapshot(&cfg, None).unwrap();
+        let upstream = snap.upstreams.get("ipv6-proxy").unwrap();
+        match upstream.health_probe.clone() {
+            Some(eggress_routing::health::HealthProbe::TcpConnect { target, timeout }) => {
+                assert_eq!(
+                    target,
+                    std::net::SocketAddr::new(
+                        std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+                        8080
+                    )
+                );
+                assert_eq!(timeout, expected_timeout);
+            }
+            other => panic!("expected TCP connect probe for IPv6 literal, got {other:?}"),
+        }
     }
 
     #[test]

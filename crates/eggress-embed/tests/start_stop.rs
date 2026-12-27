@@ -200,3 +200,69 @@ protocols = ["socks5"]
     // Shutdown after reload should complete cleanly
     handle.shutdown_blocking().unwrap();
 }
+
+#[tokio::test]
+async fn drop_async_handle_without_shutdown_inside_runtime_does_not_panic() {
+    let config = eggress_embed::EggressConfig::from_toml_str(
+        r#"
+version = 1
+
+[[listeners]]
+name = "socks"
+bind = "127.0.0.1:0"
+protocols = ["socks5"]
+"#,
+    )
+    .unwrap();
+
+    let handle = eggress_embed::EggressService::new(config)
+        .start()
+        .await
+        .unwrap();
+    assert!(handle.status().readiness);
+    drop(handle);
+}
+
+#[tokio::test]
+async fn shutdown_blocking_inside_tokio_runtime_does_not_panic() {
+    let config = eggress_embed::EggressConfig::from_toml_str(
+        r#"
+version = 1
+
+[[listeners]]
+name = "http"
+bind = "127.0.0.1:0"
+protocols = ["http"]
+"#,
+    )
+    .unwrap();
+
+    let handle = eggress_embed::EggressService::new(config)
+        .start()
+        .await
+        .unwrap();
+    handle.shutdown_blocking().unwrap();
+}
+
+#[tokio::test]
+async fn async_start_surfaces_real_bind_error() {
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = occupied.local_addr().unwrap();
+    let config = eggress_embed::EggressConfig::from_toml_str(&format!(
+        "version = 1\n\n[[listeners]]\nname = \"socks\"\nbind = \"{addr}\"\nprotocols = [\"socks5\"]\n"
+    ))
+    .unwrap();
+
+    let error = match eggress_embed::EggressService::new(config).start().await {
+        Ok(handle) => {
+            drop(occupied);
+            handle.shutdown().await.unwrap();
+            panic!("occupied listener port must fail startup");
+        }
+        Err(error) => error,
+    };
+    let message = error.to_string();
+    assert!(message.contains("listener bind error"), "{message}");
+    assert!(!message.contains("startup channel dropped"), "{message}");
+    drop(occupied);
+}

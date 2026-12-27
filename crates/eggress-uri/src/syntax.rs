@@ -207,10 +207,10 @@ pub fn parse_host_port(endpoint: &str) -> Result<HostPort, SyntaxError> {
             let host = &endpoint[..colon_pos];
             let port_str = &endpoint[colon_pos + 1..];
             if host.contains(':') {
-                return Err(SyntaxError::new(format!(
-                    "endpoint '{endpoint}' contains multiple ':' separators; \
-                     use [ipv6]:port form for IPv6 literals"
-                )));
+                return Err(SyntaxError::new(
+                    "endpoint contains multiple ':' separators; \
+                     use [ipv6]:port form for IPv6 literals",
+                ));
             }
             let port = parse_port_str(port_str)?;
             Ok(HostPort {
@@ -228,7 +228,7 @@ fn parse_port_str(port_str: &str) -> Result<u16, SyntaxError> {
     }
     port_str
         .parse::<u16>()
-        .map_err(|e| SyntaxError::new(format!("invalid port '{port_str}': {e}")))
+        .map_err(|e| SyntaxError::new(format!("invalid port: {e}")))
 }
 
 /// Split raw userinfo on the FIRST `:`.
@@ -302,6 +302,19 @@ mod tests {
 
         assert!(parse_host_port("::1:8080").is_err());
         assert!(parse_host_port("host:notaport").is_err());
+    }
+
+    #[test]
+    fn host_port_errors_do_not_echo_raw_endpoint_or_port() {
+        let multi = parse_host_port("secret-host:80:90")
+            .unwrap_err()
+            .to_string();
+        assert!(!multi.contains("secret-host"), "{multi}");
+        assert!(multi.contains("multiple ':' separators"), "{multi}");
+
+        let bad_port = parse_host_port("host:notaport").unwrap_err().to_string();
+        assert!(!bad_port.contains("notaport"), "{bad_port}");
+        assert!(bad_port.contains("invalid port"), "{bad_port}");
     }
 
     #[test]

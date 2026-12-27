@@ -428,7 +428,22 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
         let is_trailing_bind = if has_earlier_userinfo {
             trailing_bind_has_endpoint
         } else {
-            base_is_endpoint
+            // Without earlier userinfo a single `@` is ambiguous:
+            // `http://user:1234@127.0.0.1:8080` can be credentials (numeric
+            // password) or a host:port endpoint plus an IPv4 trailing bind.
+            let suffix_is_socket_addr = after_at.parse::<std::net::SocketAddr>().is_ok();
+            let base_host_is_ip = parse_endpoint(base_endpoint)
+                .ok()
+                .is_some_and(|endpoint| endpoint.host.parse::<std::net::IpAddr>().is_ok());
+            if suffix_is_socket_addr {
+                // `IP:port@IP:port` is the canonical endpoint + bind form;
+                // keep it as a trailing bind. A domain-shaped left side
+                // (`user:1234`) is far more likely to be credentials.
+                base_is_endpoint && base_host_is_ip
+            } else {
+                // Bare-IP bind suffixes (`@127.0.0.1`) remain binds.
+                base_is_endpoint
+            }
         };
         let has_userinfo = !is_trailing_bind;
         // pproxy @<bind> only accepts IP/socket literals; hostname
@@ -1168,6 +1183,43 @@ mod tests {
         assert_eq!(hop.plugins, vec!["obfs", "tls1.2"]);
         assert_eq!(hop.auth_prefix.as_deref(), Some("****"));
         assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1"));
+    }
+
+    #[test]
+    fn test_numeric_password_credentials_not_trailing_bind() {
+        // A numeric password looks like a port; the full socket suffix after
+        // the last '@' is credentials, not a trailing IPv4 local bind.
+        let spec = parse_proxy_chain("http://user:1234@127.0.0.1:8080").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "127.0.0.1");
+        assert_eq!(hop.endpoint.port, 8080);
+        let creds = hop.credentials.as_ref().expect("credentials");
+        assert_eq!(creds.username, "user");
+        assert_eq!(creds.password, "1234");
+        assert_eq!(hop.local_bind, None);
+    }
+
+    #[test]
+    fn test_bare_ipv4_suffix_remains_trailing_bind() {
+        // A bare IP after '@' is still a valid trailing local-bind modifier.
+        let spec = parse_proxy_chain("socks5://proxy:1080@127.0.0.1").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy");
+        assert_eq!(hop.endpoint.port, 1080);
+        assert!(hop.credentials.is_none());
+        assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1"));
+    }
+
+    #[test]
+    fn test_ip_endpoint_with_socket_trailing_bind_stays_bind() {
+        // An IP-literal endpoint plus an IP:port bind suffix is the canonical
+        // endpoint + local-bind form, not userinfo credentials.
+        let spec = parse_proxy_chain("http://127.0.0.1:1234@127.0.0.1:5678").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "127.0.0.1");
+        assert_eq!(hop.endpoint.port, 1234);
+        assert!(hop.credentials.is_none());
+        assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1:5678"));
     }
 
     #[test]

@@ -200,26 +200,37 @@ impl EggressService {
     /// directly via `ServiceSupervisor::start_from_config`; no temporary
     /// config file round trip is performed.
     pub async fn start(self) -> Result<EggressHandle, EggressError> {
-        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<
+            Result<
+                (
+                    Arc<eggress_runtime::RuntimeState>,
+                    tokio_util::sync::CancellationToken,
+                ),
+                EggressError,
+            >,
+        >();
         let rt_config = self.config.into_compiled();
 
-        let join = tokio::task::spawn_blocking(move || -> Result<
-            (
-                Arc<eggress_runtime::RuntimeState>,
-                tokio_util::sync::CancellationToken,
-            ),
-            EggressError,
-        > {
-            let (state, token, run_handle) = startup_in_memory(rt_config, None)?;
-            let _ = ready_tx.send(Ok((state.clone(), token.clone())));
+        let join = tokio::task::spawn_blocking(move || {
+            let (state, token, run_handle) = match startup_in_memory(rt_config, None) {
+                Ok(started) => started,
+                Err(error) => {
+                    let _ = ready_tx.send(Err(error));
+                    return;
+                }
+            };
+            let cancel_if_unclaimed = token.clone();
+            if ready_tx.send(Ok((state, token))).is_err() {
+                // The caller dropped the start future before readiness;
+                // stop the supervisor so its runtime thread cannot leak.
+                cancel_if_unclaimed.cancel();
+            }
 
             // Wait for the run thread to finish (shutdown)
             match run_handle.join() {
                 Ok(()) => {}
                 Err(_) => tracing::debug!("runtime thread panicked"),
             }
-
-            Ok((state, token))
         });
 
         let (state, token) = ready_rx
@@ -228,8 +239,7 @@ impl EggressService {
 
         let join = tokio::task::spawn(async move {
             match join.await {
-                Ok(Ok(_)) => Ok(()),
-                Ok(Err(e)) => Err(EggressError::Startup(format!("startup failed: {e}"))),
+                Ok(()) => Ok(()),
                 Err(e) => Err(EggressError::Startup(format!("startup task panicked: {e}"))),
             }
         });
@@ -659,6 +669,11 @@ impl EggressHandle {
     }
 
     /// Initiate graceful shutdown (blocking).
+    ///
+    /// When called from inside a Tokio runtime (for example on a handle
+    /// created by `start().await`), the remaining join task is awaited by a
+    /// detached task on the current runtime instead of creating a nested
+    /// runtime, which would panic on `Runtime::block_on`.
     pub fn shutdown_blocking(mut self) -> Result<(), EggressError> {
         if let Some(token) = self.token.take() {
             token.cancel();
@@ -667,11 +682,17 @@ impl EggressHandle {
             let _ = jh.join();
         }
         if let Some(task) = self._runtime_task.take() {
-            let rt = tokio::runtime::Runtime::new()
-                .map_err(|e| EggressError::Shutdown(e.to_string()))?;
-            rt.block_on(async {
-                let _ = task.await;
-            });
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+                });
+            } else {
+                let rt = tokio::runtime::Runtime::new()
+                    .map_err(|e| EggressError::Shutdown(e.to_string()))?;
+                rt.block_on(async {
+                    let _ = task.await;
+                });
+            }
         }
         let _ = self._config_path.take();
         Ok(())
@@ -682,10 +703,12 @@ impl Drop for EggressHandle {
     /// Cancel the shutdown token and best-effort join the supervisor.
     ///
     /// This is a fallback for callers who do not call `shutdown()` explicitly.
-    /// The async path creates a throwaway Tokio runtime to await the task with
-    /// a 5-second timeout; if the timeout expires, the task is abandoned.
-    /// Prefer explicit `shutdown()` or `shutdown_blocking()` for guaranteed
-    /// orderly teardown.
+    /// The async join task is awaited with a 5-second timeout: from inside a
+    /// Tokio runtime a detached waiter is spawned on the current handle (a
+    /// nested `Runtime::block_on` would panic); outside a runtime a throwaway
+    /// runtime performs the wait. If the timeout expires, the task is
+    /// abandoned. Prefer explicit `shutdown()` or `shutdown_blocking()` for
+    /// guaranteed orderly teardown.
     fn drop(&mut self) {
         if let Some(token) = self.token.take() {
             token.cancel();
@@ -694,14 +717,20 @@ impl Drop for EggressHandle {
             let _ = jh.join();
         }
         if let Some(task) = self._runtime_task.take() {
-            match tokio::runtime::Runtime::new() {
-                Ok(rt) => {
-                    rt.block_on(async {
-                        let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
-                    });
-                }
-                Err(e) => {
-                    tracing::warn!("failed to create runtime for Drop join: {e}");
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+                });
+            } else {
+                match tokio::runtime::Runtime::new() {
+                    Ok(rt) => {
+                        rt.block_on(async {
+                            let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+                        });
+                    }
+                    Err(e) => {
+                        tracing::warn!("failed to create runtime for Drop join: {e}");
+                    }
                 }
             }
         }

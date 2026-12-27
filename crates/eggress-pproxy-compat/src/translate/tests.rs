@@ -1073,6 +1073,7 @@ fn udp_remote_errors_redact_credentials() {
         ),
         ("socks5://user:p@ss@[::1", "socks5://****:****@[::1"),
         ("tunnel://user:pass@{bad}", "tunnel://****:****@{bad}"),
+        ("socks5://user:p[a@host:1:2", "socks5://****:****@host:1:2"),
     ] {
         let args = PproxyArgs::parse(&[
             "-l".into(),

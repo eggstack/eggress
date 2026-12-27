@@ -292,7 +292,7 @@ pub(crate) fn redact_uri_token(token: &str) -> String {
     let mut out = if token.contains("://") {
         redact_userinfo_in_hops(token)
     } else {
-        match uri_syntax::find_userinfo_separator(token) {
+        match uri_syntax::find_userinfo_separator(token).or_else(|| token.rfind('@')) {
             Some(at) => format!("{}{}", userinfo_placeholder(&token[..at]), &token[at + 1..]),
             None => token.to_string(),
         }
@@ -330,13 +330,25 @@ pub(crate) fn redact_uri_for_error(uri: &str) -> String {
 pub fn redact_argv_tokens(args: &[String]) -> Vec<String> {
     args.iter()
         .map(|arg| {
-            if arg.contains("://")
-                || (!arg.starts_with('-') && uri_syntax::find_userinfo_separator(arg).is_some())
-            {
-                redact_uri_token(arg)
-            } else {
-                arg.clone()
+            if arg.contains("://") {
+                return redact_uri_token(arg);
             }
+            let flag_with_value = arg
+                .split_once('=')
+                .filter(|(prefix, _)| prefix.starts_with('-'));
+            if let Some((prefix, value)) = flag_with_value {
+                return if value.contains('@') {
+                    format!("{prefix}={}", redact_uri_token(value))
+                } else {
+                    arg.clone()
+                };
+            }
+            if !arg.starts_with('-')
+                && (uri_syntax::find_userinfo_separator(arg).is_some() || arg.rfind('@').is_some())
+            {
+                return redact_uri_token(arg);
+            }
+            arg.clone()
         })
         .collect()
 }
@@ -1706,6 +1718,17 @@ mod tests {
             redact_uri_for_error("http://proxy:8080#user:pass"),
             "http://proxy:8080#****"
         );
+        // Schemeless tokens with unmatched brackets/braces still fall back to
+        // the last raw '@' so malformed input cannot leak credentials.
+        assert_eq!(
+            redact_uri_for_error("user:p[a@host:1:2"),
+            "****:****@host:1:2"
+        );
+        assert_eq!(redact_uri_for_error("user:p{a@host:1"), "****:****@host:1");
+        assert_eq!(
+            redact_uri_for_error("user:p[a@host:80#frag"),
+            "****:****@host:80#****"
+        );
         // Non-ASCII input must truncate on a character boundary without
         // panicking.
         let long_unicode = format!("user:pass@{}", "é".repeat(400));
@@ -1759,5 +1782,25 @@ mod tests {
         assert_eq!(redacted, "-l ****:****@proxy:1080 --unknown");
         assert!(!redacted.contains("user"));
         assert!(!redacted.contains("pass"));
+    }
+
+    #[test]
+    fn test_redact_argv_for_annotation_malformed_schemeless_userinfo() {
+        let args: Vec<String> = [
+            "-a=user:p[a@host:1:2",
+            "user:p{a@host:1",
+            "socks5://user:p[a@host:1080",
+        ]
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
+        let redacted = redact_argv_for_annotation(&args);
+        assert_eq!(
+            redacted,
+            "-a=****:****@host:1:2 ****:****@host:1 socks5://****:****@host:1080"
+        );
+        assert!(!redacted.contains("user"));
+        assert!(!redacted.contains("p["));
+        assert!(!redacted.contains("p{"));
     }
 }

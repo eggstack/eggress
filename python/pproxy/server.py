@@ -33,8 +33,8 @@ def _test_exit_code(exc: BaseException) -> int:
     """Map a native ``--test`` failure to a process exit code.
 
     ``UnsupportedFeatureError`` → 5 (matches the ``translate`` unsupported
-    path in :func:`main`), ``ConfigError`` → 3, parse ``ValueError`` and
-    anything else → 2.
+    path in :func:`main`), ``ConfigError`` and translation failures → 3,
+    parse ``ValueError`` and anything else → 2.
     """
     try:
         from eggress._eggress import ConfigError, UnsupportedFeatureError
@@ -44,6 +44,8 @@ def _test_exit_code(exc: BaseException) -> int:
     if isinstance(exc, UnsupportedFeatureError):
         return 5
     if isinstance(exc, ConfigError):
+        return 3
+    if isinstance(exc, ValueError) and str(exc).startswith("pproxy translation error:"):
         return 3
     return 2
 
@@ -431,10 +433,18 @@ def main(args=None):
     try:
         options = pproxy_runtime_options(service_args)
         init_pproxy_logging(options["default_log_level"])
-        translation = translate_pproxy_args(service_args)
     except Exception as exc:
         _report_lifecycle_error(exc)
         return _exit_code_for_exception(exc)
+
+    try:
+        translation = translate_pproxy_args(service_args)
+    except Exception as exc:
+        # A translation/parse failure here means the pproxy arguments could
+        # not produce a valid configuration (exit 3), not that an unsupported
+        # feature was requested (those are reported via `translation.unsupported`).
+        _report_lifecycle_error(exc)
+        return 3
 
     unsupported = list(translation.unsupported)
     if daemon_requested:

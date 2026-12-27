@@ -182,19 +182,15 @@ async fn handle_client_datagram(
                                 let flow_target = target.clone();
                                 let flow_socket = udp_socket.clone();
                                 let flow_cancel = cancel.clone();
-                                let target_idle_timeout = config.limits.target_idle_timeout;
 
                                 let recv_task = tokio::spawn(async move {
                                     let mut recv_buf = [0u8; 65535];
                                     loop {
                                         let result = tokio::select! {
                                             _ = flow_cancel.cancelled() => break,
-                                            result = tokio::time::timeout(
-                                                target_idle_timeout,
-                                                flow_socket.recv_from(&mut recv_buf),
-                                            ) => result,
+                                            result = flow_socket.recv_from(&mut recv_buf) => result,
                                         };
-                                        let Ok(Ok((n, peer))) = result else { break };
+                                        let Ok((n, peer)) = result else { break };
                                         if peer != relay_addr {
                                             tracing::trace!(%peer, %relay_addr, "discarding UDP response from unexpected peer");
                                             continue;
@@ -296,12 +292,7 @@ async fn handle_client_datagram(
                     }
                     std::collections::hash_map::Entry::Vacant(e) => {
                         let hop = &chain.hops[0];
-                        let upstream_addr: SocketAddr =
-                            format!("{}:{}", hop.endpoint.host, hop.endpoint.port)
-                                .parse()
-                                .map_err(|_| {
-                                    UdpError::Other("invalid shadowsocks upstream address".into())
-                                })?;
+                        let upstream_addr = crate::flow::resolve_endpoint(&hop.endpoint).await?;
 
                         let udp_socket = Arc::new(
                             UdpSocket::bind("127.0.0.1:0")
@@ -322,19 +313,15 @@ async fn handle_client_datagram(
                         );
                         let flow_password_ikm_for_recv = flow_password_ikm.clone();
                         let flow_cancel = cancel.clone();
-                        let target_idle_timeout = config.limits.target_idle_timeout;
 
                         let recv_task = tokio::spawn(async move {
                             let mut recv_buf = [0u8; 65535];
                             loop {
                                 let result = tokio::select! {
                                     _ = flow_cancel.cancelled() => break,
-                                    result = tokio::time::timeout(
-                                        target_idle_timeout,
-                                        flow_socket.recv_from(&mut recv_buf),
-                                    ) => result,
+                                    result = flow_socket.recv_from(&mut recv_buf) => result,
                                 };
-                                let Ok(Ok((n, _peer))) = result else { break };
+                                let Ok((n, _peer)) = result else { break };
                                 if let Ok((resp_target, resp_payload)) =
                                     eggress_protocol_shadowsocks::udp::decode_udp_packet_with_ikm(
                                         flow_method,
@@ -456,18 +443,14 @@ async fn handle_client_datagram(
                         let flow_response_tx = response_tx.clone();
                         let flow_metrics = config.udp_metrics.clone();
                         let flow_cancel = cancel.clone();
-                        let target_idle_timeout = config.limits.target_idle_timeout;
                         let recv_task = tokio::spawn(async move {
                             let mut recv_buf = [0u8; 65535];
                             loop {
                                 let result = tokio::select! {
                                     _ = flow_cancel.cancelled() => break,
-                                    result = tokio::time::timeout(
-                                        target_idle_timeout,
-                                        flow_socket.recv_from(&mut recv_buf),
-                                    ) => result,
+                                    result = flow_socket.recv_from(&mut recv_buf) => result,
                                 };
-                                let Ok(Ok((n, _peer))) = result else { break };
+                                let Ok((n, _peer)) = result else { break };
                                 if let Ok((target, payload)) =
                                     flow_stack.decode_response(&recv_buf[..n])
                                 {
@@ -560,19 +543,15 @@ async fn handle_client_datagram(
             let flow_metrics = config.udp_metrics.clone();
             let flow_socket = flow.socket.clone();
             let flow_cancel = cancel.clone();
-            let target_idle_timeout = config.limits.target_idle_timeout;
 
             let recv_task = tokio::spawn(async move {
                 let mut recv_buf = Box::new([0u8; 65535]);
                 loop {
                     let result = tokio::select! {
                         _ = flow_cancel.cancelled() => break,
-                        result = tokio::time::timeout(
-                        target_idle_timeout,
-                            flow_socket.recv(&mut recv_buf[..]),
-                        ) => result,
+                        result = flow_socket.recv(&mut recv_buf[..]) => result,
                     };
-                    let Ok(Ok(n)) = result else { break };
+                    let Ok(n) = result else { break };
                     let payload = recv_buf[..n].to_vec();
                     match flow_response_tx.try_send(ResponseMsg {
                         target: target_addr_clone.clone(),
@@ -621,7 +600,7 @@ pub async fn udp_relay_loop(
     cancel: CancellationToken,
 ) -> Result<(), UdpError> {
     let mut buf = vec![0u8; config.limits.max_datagram_size];
-    let mut flows: HashMap<UdpFlowKey, TargetFlowEntry> = HashMap::new();
+    let mut flows = RelayFlows::new(Arc::clone(&config.udp_metrics));
 
     let (response_tx, mut response_rx) = mpsc::channel::<ResponseMsg>(RESPONSE_CHANNEL_CAPACITY);
     let mut response_buf = Vec::new();
@@ -677,6 +656,8 @@ pub async fn udp_relay_loop(
                             config.udp_metrics.record_dropped();
                             continue;
                         }
+                    } else {
+                        association.record_client_addr(client_addr);
                     }
 
                     if let Err(e) = handle_client_datagram(
@@ -729,34 +710,61 @@ pub async fn udp_relay_loop(
     .await;
 
     config.udp_metrics.record_association_closed();
-
-    for entry in flows.values() {
-        entry.recv_task.abort();
-        match &entry.flow {
-            UdpFlowKind::Socks5Upstream(ref u) => {
-                u.control_cancel.cancel();
-                u.control_task.abort();
-            }
-            #[cfg(feature = "shadowsocks")]
-            UdpFlowKind::ShadowsocksUpstream(_) => {}
-            UdpFlowKind::Direct(_) => {}
-            UdpFlowKind::Composed(ref c) => {
-                for cancel in &c.control_cancels {
-                    cancel.cancel();
-                }
-                for task in &c.control_tasks {
-                    task.abort();
-                }
-            }
-        }
-        config.udp_metrics.record_target_flow_closed();
-    }
+    flows.finish();
 
     association.close();
     cleanup_guard.disarm();
     registry.remove(assoc_id).await;
 
     result
+}
+
+/// Association flow map with drop-time metric accounting.
+///
+/// Target entries are inserted after `record_target_flow_created` and removed
+/// either by `reap_idle_flows` (which records the timeout) or by
+/// `finish` on the normal cleanup path. If the relay future is aborted or
+/// panics, `Drop` drains whatever remains and records each close so
+/// `target_flows_active` cannot stay elevated.
+struct RelayFlows {
+    entries: HashMap<UdpFlowKey, TargetFlowEntry>,
+    metrics: Arc<UdpMetrics>,
+}
+
+impl RelayFlows {
+    fn new(metrics: Arc<UdpMetrics>) -> Self {
+        Self {
+            entries: HashMap::new(),
+            metrics,
+        }
+    }
+
+    fn finish(&mut self) {
+        for (_, entry) in self.entries.drain() {
+            drop(entry);
+            self.metrics.record_target_flow_closed();
+        }
+    }
+}
+
+impl Drop for RelayFlows {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
+impl std::ops::Deref for RelayFlows {
+    type Target = HashMap<UdpFlowKey, TargetFlowEntry>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+
+impl std::ops::DerefMut for RelayFlows {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.entries
+    }
 }
 
 /// Drop-guard releasing an association's registry slot unconditionally.
@@ -1913,7 +1921,8 @@ mod tests {
         use eggress_uri::{CredentialSpec, EndpointSpec, ProtocolSpec, ProxyHopSpec};
         use rand::RngCore;
 
-        // Start a synthetic Shadowsocks UDP echo server
+        // Use a hostname endpoint so the relay must resolve it instead of
+        // parsing format!("host:port") as a SocketAddr literal.
         let ss_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let ss_addr = ss_socket.local_addr().unwrap();
         let ss_method = CipherMethod::Aes256Gcm;
@@ -1948,7 +1957,7 @@ mod tests {
         let hop = ProxyHopSpec {
             protocols: vec![ProtocolSpec::Shadowsocks],
             endpoint: EndpointSpec {
-                host: ss_addr.ip().to_string(),
+                host: "localhost".to_string(),
                 port: ss_addr.port(),
             },
             credentials: Some(CredentialSpec {
@@ -2073,5 +2082,145 @@ mod tests {
 
         let final_count = registry_ref.active_count().await;
         assert_eq!(final_count, 0, "registry must be empty after relay exit");
+    }
+
+    #[tokio::test]
+    async fn relay_client_pin_disabled_delivers_response_and_tracks_roaming_client() {
+        let echo_addr = start_udp_echo().await;
+        let assoc = test_assoc();
+        let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let relay_addr = relay_socket.local_addr().unwrap();
+
+        let mut config = relay_config(direct_router());
+        config.limits.client_pin = false;
+        let cancel = CancellationToken::new();
+
+        let relay_cancel = cancel.clone();
+        let relay_assoc = assoc.clone();
+        let relay_sock = relay_socket.clone();
+        let relay_handle = tokio::spawn(async move {
+            udp_relay_loop(relay_sock, relay_assoc, config, relay_cancel).await
+        });
+
+        let mut recv_buf = [0u8; 65535];
+        for payload in [b"first".as_slice(), b"roamed".as_slice()] {
+            let client_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let client_addr = client_socket.local_addr().unwrap();
+            client_socket.connect(relay_addr).await.unwrap();
+
+            let pkt = ipv4_socks5_packet([127, 0, 0, 1], echo_addr.port(), payload);
+            client_socket.send(&pkt).await.unwrap();
+
+            let n = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                client_socket.recv(&mut recv_buf),
+            )
+            .await
+            .expect("client received no response")
+            .unwrap();
+            let resp = decode_packet(&recv_buf[..n], &UdpLimits::default()).unwrap();
+            assert_eq!(resp.payload, payload);
+            assert_eq!(assoc.client_udp_addr(), Some(client_addr));
+        }
+
+        cancel.cancel();
+        relay_handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn relay_receive_task_survives_target_idle_period_without_response() {
+        let target_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target_socket.local_addr().unwrap();
+        let target_task = tokio::spawn(async move {
+            let started = tokio::time::Instant::now();
+            let mut buf = [0u8; 65535];
+            while let Ok((n, peer)) = target_socket.recv_from(&mut buf).await {
+                if started.elapsed() >= std::time::Duration::from_millis(400) {
+                    let _ = target_socket.send_to(&buf[..n], peer).await;
+                }
+            }
+        });
+
+        let assoc = test_assoc();
+        let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let relay_addr = relay_socket.local_addr().unwrap();
+
+        let mut config = relay_config(direct_router());
+        config.limits.target_idle_timeout = std::time::Duration::from_millis(150);
+        config.limits.idle_timeout = std::time::Duration::from_secs(10);
+        let cancel = CancellationToken::new();
+
+        let relay_cancel = cancel.clone();
+        let relay_assoc = assoc.clone();
+        let relay_sock = relay_socket.clone();
+        let relay_handle = tokio::spawn(async move {
+            udp_relay_loop(relay_sock, relay_assoc, config, relay_cancel).await
+        });
+
+        let client_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client_socket.connect(relay_addr).await.unwrap();
+
+        let pkt = ipv4_socks5_packet([127, 0, 0, 1], target_addr.port(), b"survive");
+        let mut recv_buf = [0u8; 65535];
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut received = None;
+        while tokio::time::Instant::now() < deadline {
+            client_socket.send(&pkt).await.unwrap();
+            match tokio::time::timeout(
+                std::time::Duration::from_millis(25),
+                client_socket.recv(&mut recv_buf),
+            )
+            .await
+            {
+                Ok(Ok(n)) => {
+                    received = Some(n);
+                    break;
+                }
+                Ok(Err(error)) => panic!("client receive failed: {error}"),
+                Err(_) => {}
+            }
+        }
+        let n = received.expect("response must arrive after target idle period");
+        let resp = decode_packet(&recv_buf[..n], &UdpLimits::default()).unwrap();
+        assert_eq!(resp.payload, b"survive");
+
+        cancel.cancel();
+        relay_handle.await.unwrap().unwrap();
+        target_task.abort();
+    }
+
+    #[tokio::test]
+    async fn aborting_relay_releases_target_flow_metric() {
+        let echo_addr = start_udp_echo().await;
+        let assoc = test_assoc();
+        let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let relay_addr = relay_socket.local_addr().unwrap();
+
+        let metrics = Arc::new(UdpMetrics::new());
+        let mut config = relay_config(direct_router());
+        config.udp_metrics = metrics.clone();
+        let cancel = CancellationToken::new();
+        let relay_handle =
+            tokio::spawn(udp_relay_loop(relay_socket, assoc, config, cancel.clone()));
+
+        let client_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client_socket.connect(relay_addr).await.unwrap();
+        let pkt = ipv4_socks5_packet([127, 0, 0, 1], echo_addr.port(), b"abort flow");
+        client_socket.send(&pkt).await.unwrap();
+        let mut recv_buf = [0u8; 65535];
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client_socket.recv(&mut recv_buf),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(metrics.target_flows_active.load(Ordering::Relaxed), 1);
+
+        relay_handle.abort();
+        let _ = relay_handle.await;
+        assert_eq!(metrics.target_flows_active.load(Ordering::Relaxed), 0);
+
+        cancel.cancel();
     }
 }

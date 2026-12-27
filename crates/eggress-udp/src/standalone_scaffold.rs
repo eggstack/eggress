@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc::{self, Receiver, Sender};
@@ -355,7 +355,6 @@ impl<W: StandaloneWire> Session<W> {
                     std::collections::hash_map::Entry::Vacant(e) => {
                         match build_direct_flow(
                             self.params.allow_private_egress,
-                            self.params.limits.target_idle_timeout,
                             reply_sink(client_addr, &self.responses, &self.params.metrics),
                             e.key().target().clone(),
                             self.params.shutdown.clone(),
@@ -439,7 +438,6 @@ impl<W: StandaloneWire> Session<W> {
                                             &self.params.metrics,
                                         ),
                                         target.clone(),
-                                        self.params.limits.target_idle_timeout,
                                         self.params.shutdown.clone(),
                                     );
 
@@ -538,7 +536,6 @@ impl<W: StandaloneWire> Session<W> {
                                 target.clone(),
                                 flow_method,
                                 flow_password_ikm.clone(),
-                                self.params.limits.target_idle_timeout,
                                 self.params.shutdown.clone(),
                             );
 
@@ -617,7 +614,6 @@ impl<W: StandaloneWire> Session<W> {
                                 flow.socket.clone(),
                                 flow.stack.clone(),
                                 reply_sink(client_addr, &self.responses, &self.params.metrics),
-                                self.params.limits.target_idle_timeout,
                                 self.params.shutdown.clone(),
                             );
                             self.params.metrics.record_standalone_flow_created();
@@ -655,20 +651,13 @@ impl<W: StandaloneWire> Session<W> {
 /// Open a direct target flow and start its receive loop.
 async fn build_direct_flow(
     allow_private_egress: bool,
-    idle_timeout: Duration,
     sink: ReplySink,
     target: SocksAddr,
     shutdown: TaskShutdown,
 ) -> Result<TargetFlowEntry, UdpError> {
     let flow =
         UdpTargetFlow::new(target.clone(), local_udp_bind_addr(), allow_private_egress).await?;
-    let recv_task = spawn_direct_recv(
-        flow.socket.clone(),
-        sink.clone(),
-        target,
-        idle_timeout,
-        shutdown,
-    );
+    let recv_task = spawn_direct_recv(flow.socket.clone(), sink.clone(), target, shutdown);
 
     sink.metrics.record_standalone_flow_created();
 
@@ -682,22 +671,15 @@ fn spawn_direct_recv(
     socket: Arc<UdpSocket>,
     sink: ReplySink,
     target: SocksAddr,
-    idle_timeout: Duration,
     shutdown: TaskShutdown,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut recv_buf = vec![0u8; 65535];
         loop {
-            let Some(result) = shutdown
-                .scope(tokio::time::timeout(
-                    idle_timeout,
-                    socket.recv(&mut recv_buf),
-                ))
-                .await
-            else {
+            let Some(result) = shutdown.scope(socket.recv(&mut recv_buf)).await else {
                 break;
             };
-            let Ok(Ok(n)) = result else { break };
+            let Ok(n) = result else { break };
             let payload = recv_buf[..n].to_vec();
             forward_direct_response(
                 &sink.responses,
@@ -718,22 +700,15 @@ fn spawn_socks5_upstream_recv<W: StandaloneWire>(
     relay_addr: SocketAddr,
     sink: ReplySink,
     target: SocksAddr,
-    idle_timeout: Duration,
     shutdown: TaskShutdown,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut recv_buf = vec![0u8; 65535];
         loop {
-            let Some(result) = shutdown
-                .scope(tokio::time::timeout(
-                    idle_timeout,
-                    socket.recv_from(&mut recv_buf),
-                ))
-                .await
-            else {
+            let Some(result) = shutdown.scope(socket.recv_from(&mut recv_buf)).await else {
                 break;
             };
-            let Ok(Ok((n, peer))) = result else { break };
+            let Ok((n, peer)) = result else { break };
             if peer != relay_addr {
                 tracing::trace!(%peer, %relay_addr, "discarding UDP response from unexpected peer");
                 continue;
@@ -762,22 +737,15 @@ fn spawn_shadowsocks_upstream_recv(
     target: SocksAddr,
     method: eggress_protocol_shadowsocks::CipherMethod,
     password_ikm: Arc<[u8]>,
-    idle_timeout: Duration,
     shutdown: TaskShutdown,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut recv_buf = vec![0u8; 65535];
         loop {
-            let Some(result) = shutdown
-                .scope(tokio::time::timeout(
-                    idle_timeout,
-                    socket.recv_from(&mut recv_buf),
-                ))
-                .await
-            else {
+            let Some(result) = shutdown.scope(socket.recv_from(&mut recv_buf)).await else {
                 break;
             };
-            let Ok(Ok((n, _peer))) = result else { break };
+            let Ok((n, _peer)) = result else { break };
             if let Ok((resp_target, resp_payload)) =
                 eggress_protocol_shadowsocks::udp::decode_udp_packet_with_ikm(
                     method,
@@ -812,22 +780,15 @@ fn spawn_composed_recv(
     socket: Arc<UdpSocket>,
     stack: UdpHopStack,
     sink: ReplySink,
-    idle_timeout: Duration,
     shutdown: TaskShutdown,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut recv_buf = vec![0u8; 65535];
         loop {
-            let Some(result) = shutdown
-                .scope(tokio::time::timeout(
-                    idle_timeout,
-                    socket.recv_from(&mut recv_buf),
-                ))
-                .await
-            else {
+            let Some(result) = shutdown.scope(socket.recv_from(&mut recv_buf)).await else {
                 break;
             };
-            let Ok(Ok((n, _peer))) = result else { break };
+            let Ok((n, _peer)) = result else { break };
             if let Ok((target, payload)) = stack.decode_response(&recv_buf[..n]) {
                 forward_response(
                     &sink.responses,

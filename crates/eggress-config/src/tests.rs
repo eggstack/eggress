@@ -1782,6 +1782,49 @@ upstream_group = "main"
 }
 
 #[test]
+fn udp_listener_with_negated_tcp_match_and_http_upstream_rejected() {
+    // A negated TCP matcher can match UDP traffic, so validation must stay
+    // conservative and reject an HTTP-only upstream set behind it.
+    let config = r#"
+version = 1
+
+[[listeners]]
+name = "socks-in"
+bind = "127.0.0.1:1080"
+protocols = ["socks5"]
+udp_enabled = true
+
+[[upstreams]]
+id = "http-proxy"
+uri = "http://proxy.example:8080"
+
+[[upstream_groups]]
+id = "main"
+members = ["http-proxy"]
+
+[[rules]]
+id = "not-tcp"
+upstream_group = "main"
+
+[rules.match]
+not = { transport = "tcp" }
+"#;
+    let f = write_config(config);
+    let path = f.path().to_str().unwrap();
+    let result = load_and_validate(path);
+    assert!(
+        result.is_err(),
+        "HTTP upstream with UDP listener should be rejected for a negated TCP match: {:?}",
+        result.ok()
+    );
+    let err_msg = format!("{}", result.unwrap_err());
+    assert!(
+        err_msg.contains("no UDP-capable upstreams"),
+        "error should mention UDP capability: {err_msg}"
+    );
+}
+
+#[test]
 fn udp_listener_with_socks5_upstream_accepted() {
     let config = r#"
 version = 1

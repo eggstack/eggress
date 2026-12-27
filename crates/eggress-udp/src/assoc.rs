@@ -105,6 +105,19 @@ impl UdpAssociation {
         Ok(())
     }
 
+    /// Record the latest client UDP address without pinning.
+    ///
+    /// Used when `client_pin` is disabled so responses still have a
+    /// destination and a roaming client's new address takes effect.
+    pub fn record_client_addr(&self, addr: SocketAddr) {
+        let mut stored = self
+            .meta
+            .client_udp_addr
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *stored = Some(addr);
+    }
+
     pub fn client_udp_addr(&self) -> Option<SocketAddr> {
         *self
             .meta
@@ -254,5 +267,28 @@ mod tests {
         assert!(!assoc.cancel.is_cancelled());
         assoc.close();
         assert!(assoc.cancel.is_cancelled());
+    }
+
+    #[test]
+    fn record_client_addr_updates_latest_addr_without_pinning() {
+        let assoc = UdpAssociation::new(
+            UdpAssociationId(1),
+            "test".to_string(),
+            test_addr(),
+            eggress_core::ClientIdentity::Anonymous,
+            1,
+        );
+        let addr1: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let addr2: SocketAddr = "127.0.0.1:5001".parse().unwrap();
+
+        assoc.record_client_addr(addr1);
+        assert_eq!(assoc.client_udp_addr(), Some(addr1));
+        assoc.record_client_addr(addr2);
+        assert_eq!(assoc.client_udp_addr(), Some(addr2));
+        // Recording is not pinning: a later pin mismatch is still rejected.
+        assert!(matches!(
+            assoc.pin_client_addr(addr1),
+            Err(UdpError::ClientAddressMismatch)
+        ));
     }
 }

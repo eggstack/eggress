@@ -330,6 +330,7 @@ pub fn reap_idle_flows(
         if !keep {
             for entry in state.target_flows.drain().map(|(_, entry)| entry) {
                 shutdown_flow(&entry);
+                metrics.record_standalone_flow_reap();
                 removed += 1;
             }
         }
@@ -471,5 +472,46 @@ mod tests {
             &SocksAddr::Domain("127.0.0.1".to_string(), 80),
             &SocksAddr::IPv4([127, 0, 0, 2], 80)
         ));
+    }
+
+    #[tokio::test]
+    async fn reap_idle_flows_records_client_expiry_flow_reaps() {
+        use std::sync::atomic::Ordering;
+
+        let metrics = UdpMetrics::new();
+        metrics.record_standalone_flow_created();
+
+        let target = SocksAddr::IPv4([127, 0, 0, 1], 9);
+        let flow = UdpTargetFlow::new(target.clone(), local_udp_bind_addr(), true)
+            .await
+            .unwrap();
+        let recv_task = tokio::spawn(async {});
+        let mut target_flows = HashMap::new();
+        target_flows.insert(
+            UdpFlowKey::Direct { target },
+            TargetFlowEntry {
+                flow: UdpFlowKind::Direct(flow),
+                recv_task,
+            },
+        );
+
+        let mut clients = HashMap::new();
+        clients.insert(
+            SocketAddr::from(([127, 0, 0, 1], 5000)),
+            ClientFlowState {
+                last_activity: Instant::now() - std::time::Duration::from_secs(60),
+                target_flows,
+            },
+        );
+
+        let limits = UdpLimits {
+            idle_timeout: std::time::Duration::from_secs(1),
+            target_idle_timeout: std::time::Duration::from_secs(60),
+            ..UdpLimits::default()
+        };
+        let removed = reap_idle_flows(&mut clients, &limits, &metrics);
+        assert_eq!(removed, 1);
+        assert_eq!(metrics.standalone_flow_reaps.load(Ordering::Relaxed), 1);
+        assert_eq!(metrics.standalone_flows_active.load(Ordering::Relaxed), 0);
     }
 }

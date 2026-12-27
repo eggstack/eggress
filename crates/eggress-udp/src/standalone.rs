@@ -256,6 +256,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn standalone_receive_task_survives_target_idle_period_without_response() {
+        let target_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target_socket.local_addr().unwrap();
+        let target_task = tokio::spawn(async move {
+            let started = tokio::time::Instant::now();
+            let mut buf = [0u8; 65535];
+            while let Ok((n, peer)) = target_socket.recv_from(&mut buf).await {
+                if started.elapsed() >= std::time::Duration::from_millis(400) {
+                    let _ = target_socket.send_to(&buf[..n], peer).await;
+                }
+            }
+        });
+
+        let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let relay_addr = relay_socket.local_addr().unwrap();
+        let limits = UdpLimits {
+            target_idle_timeout: std::time::Duration::from_millis(150),
+            idle_timeout: std::time::Duration::from_secs(10),
+            ..UdpLimits::default()
+        };
+        let config = standalone_config_with_limits(direct_router(), limits);
+        let cancel = CancellationToken::new();
+
+        let relay_cancel = cancel.clone();
+        let relay_sock = relay_socket.clone();
+        let relay_handle =
+            tokio::spawn(
+                async move { standalone_udp_relay(relay_sock, config, relay_cancel).await },
+            );
+
+        let client_socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client_socket.connect(relay_addr).await.unwrap();
+
+        let pkt = ipv4_socks5_packet([127, 0, 0, 1], target_addr.port(), b"standalone survive");
+        let mut recv_buf = [0u8; 65535];
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut received = None;
+        while tokio::time::Instant::now() < deadline {
+            client_socket.send(&pkt).await.unwrap();
+            match tokio::time::timeout(
+                std::time::Duration::from_millis(25),
+                client_socket.recv(&mut recv_buf),
+            )
+            .await
+            {
+                Ok(Ok(n)) => {
+                    received = Some(n);
+                    break;
+                }
+                Ok(Err(error)) => panic!("client receive failed: {error}"),
+                Err(_) => {}
+            }
+        }
+        let n = received.expect("response must arrive after target idle period");
+        let resp = decode_packet(&recv_buf[..n], &UdpLimits::default()).unwrap();
+        assert_eq!(resp.payload, b"standalone survive");
+
+        cancel.cancel();
+        relay_handle.await.unwrap().unwrap();
+        target_task.abort();
+    }
+
+    #[tokio::test]
     async fn standalone_route_reject_drops_packet() {
         let echo_addr = start_udp_echo().await;
         let relay_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());

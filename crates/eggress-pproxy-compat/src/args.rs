@@ -358,9 +358,15 @@ fn resolved_from_spec(
 }
 
 fn ambiguous_option(token: &str, matches: &[&str]) -> CompatError {
+    let display = match token.split_once('=') {
+        Some((prefix, value)) if prefix.starts_with('-') => {
+            format!("{prefix}={}", crate::uri::redact_uri_for_error(value))
+        }
+        _ => crate::uri::redact_uri_for_error(token),
+    };
     CompatError::InvalidArgs {
         message: format!(
-            "ambiguous option: {token} could match {}",
+            "ambiguous option: {display} could match {}",
             matches.join(", ")
         ),
     }
@@ -520,13 +526,21 @@ fn invalid_udp_listen(value: &str) -> CompatError {
     }
 }
 
+fn valid_udp_listen_host(host: &str) -> bool {
+    !host.contains(['[', ']']) && !host.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 fn validate_udp_listen_value(value: &str) -> Result<(), CompatError> {
     if value.contains("://") {
-        return crate::uri::parse_pproxy_uri(value)
-            .map(|_| ())
-            .map_err(|error| CompatError::InvalidArgs {
+        let parsed =
+            crate::uri::parse_pproxy_uri(value).map_err(|error| CompatError::InvalidArgs {
                 message: format!("invalid udp-listen URI: {error}"),
-            });
+            })?;
+        return if valid_udp_listen_host(&parsed.host) {
+            Ok(())
+        } else {
+            Err(invalid_udp_listen(value))
+        };
     }
     if value.is_empty() || value == ":" {
         return Ok(());
@@ -542,7 +556,10 @@ fn validate_udp_listen_value(value: &str) -> Result<(), CompatError> {
         let Some((host, port)) = inner.split_once("]:") else {
             return Err(invalid_udp_listen(value));
         };
-        return if !host.is_empty() && !port.contains(':') && port.parse::<u16>().is_ok() {
+        return if host.parse::<std::net::Ipv6Addr>().is_ok()
+            && !port.contains(':')
+            && port.parse::<u16>().is_ok()
+        {
             Ok(())
         } else {
             Err(invalid_udp_listen(value))
@@ -550,8 +567,8 @@ fn validate_udp_listen_value(value: &str) -> Result<(), CompatError> {
     }
     if let Some((host, port)) = value.split_once(':') {
         if host.is_empty()
+            || !valid_udp_listen_host(host)
             || host.contains(':')
-            || host.chars().any(|c| c.is_whitespace() || c.is_control())
             || port.is_empty()
             || port.contains(':')
             || port.parse::<u16>().is_err()
@@ -2446,6 +2463,63 @@ mod strict_execution_parser_tests {
         let message = err(&["--s"]);
         assert!(message.contains("--ssl"), "{message}");
         assert!(message.contains("--sys"), "{message}");
+    }
+
+    #[test]
+    fn ambiguous_option_redacts_explicit_value() {
+        let message = err(&["--s=user:secret@proxy:1080"]);
+        assert!(
+            message.contains("ambiguous option: --s=****:****@proxy:1080"),
+            "{message}"
+        );
+        assert!(!message.contains("user"), "leaked username in {message}");
+        assert!(!message.contains("secret"), "leaked password in {message}");
+    }
+
+    #[test]
+    fn strict_udp_listen_validates_host_shape() {
+        for value in [
+            "[a b]:80",
+            "[::1]]:80",
+            "[[::1]:80",
+            "socks5://[a b]:80",
+            "[proxy]:80",
+        ] {
+            let message = err(&["-l", "socks5://127.0.0.1:1080", "-ul", value]);
+            assert!(
+                message.contains("invalid udp-listen address"),
+                "expected invalid udp-listen for {value:?}: {message}"
+            );
+        }
+
+        let malformed_uri = err(&[
+            "-l",
+            "socks5://127.0.0.1:1080",
+            "-ul",
+            "socks5://user:p[a@host:1:2",
+        ]);
+        assert!(
+            malformed_uri.contains("invalid udp-listen URI"),
+            "{malformed_uri}"
+        );
+        assert!(!malformed_uri.contains("user:"), "{malformed_uri}");
+        assert!(!malformed_uri.contains("p["), "{malformed_uri}");
+
+        for value in [
+            "",
+            ":",
+            ":0",
+            "1081",
+            "host:1081",
+            "[::1]:1081",
+            "socks5://:1081",
+            "socks5://[::1]:1081",
+        ] {
+            assert!(
+                exec(&["-l", "socks5://127.0.0.1:1080", "-ul", value]).is_ok(),
+                "expected {value:?} to pass strict -ul validation"
+            );
+        }
     }
 
     #[test]

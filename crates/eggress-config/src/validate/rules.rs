@@ -50,8 +50,12 @@ pub(crate) fn matcher_could_match_udp_limited(matcher: &MatchExprConfig, depth: 
                     .iter()
                     .any(|child| matcher_could_match_udp_limited(child, depth + 1));
             }
-            if let Some(ref not) = composite.not {
-                return matcher_could_match_udp_limited(not, depth + 1);
+            if composite.not.is_some() {
+                // A negated matcher can match UDP even when its child
+                // explicitly excludes UDP (e.g. `not = { transport = "tcp" }`).
+                // Stay conservative so UDP validation never suppresses a
+                // useful warning.
+                return true;
             }
             true
         }
