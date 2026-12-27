@@ -79,6 +79,23 @@ class TestConnectionContract:
         with pytest.raises(ConnectionError):
             Connection()
 
+    def test_connection_rejects_flag_like_uri_tokens(self):
+        from eggress.connection import Connection, ConnectionError
+
+        for args in (("--bogus",), ("-vh",), (_SOCKS5_URI, "--bogus")):
+            with pytest.raises(ConnectionError, match="expected a proxy URI"):
+                Connection(*args)
+
+    def test_connection_flag_like_error_does_not_echo_token(self):
+        from eggress.connection import Connection, ConnectionError
+
+        with pytest.raises(ConnectionError) as excinfo:
+            Connection("--user:secret@proxy:1080")
+        message = str(excinfo.value)
+        assert "expected a proxy URI" in message
+        assert "secret" not in message
+        assert "user" not in message
+
     def test_connection_constructor_accepts_uris(self):
         from eggress.connection import Connection
 

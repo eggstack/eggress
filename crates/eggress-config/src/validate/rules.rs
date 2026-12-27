@@ -308,7 +308,7 @@ pub(crate) fn validate_match_expr(
                 }
             }
             if let Some(ref proto) = leaf.protocol {
-                if !VALID_PROTOCOLS.contains(&proto.as_str()) && proto != "httponly" {
+                if !VALID_PROTOCOLS.contains(&proto.as_str()) {
                     errors.push(ConfigError::validation(
                         &format!("{path}.protocol"),
                         &format!("unknown protocol: {proto}"),

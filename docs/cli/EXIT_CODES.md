@@ -57,7 +57,11 @@ no Eggress-native subcommands (including `update`).
 - Exit 2: Invalid pproxy arguments
 
 ### `eggress pproxy check`
-- Always exits 0 (check only reports compatibility, doesn't fail)
+- Exit 0: compatibility report produced (findings and warnings do not fail)
+- Exit 2: pproxy argument parse/validation error
+- Exit 3: translation failure
+- Exit 5: execution gate blocked (for example, an unsupported feature)
+- Exit 1: JSON output serialization failure
 - Use `--json` for machine-readable output with tier field
 
 ### `eggress pproxy run`

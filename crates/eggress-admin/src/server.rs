@@ -110,6 +110,37 @@ pub struct AdminServer {
     cancel: CancellationToken,
 }
 
+fn auth_failure_response(blocked_for: Option<Duration>) -> http::Response<Full<Bytes>> {
+    let mut response =
+        http::Response::new(Full::new(Bytes::from_static(if blocked_for.is_some() {
+            b"too many authentication failures"
+        } else {
+            b"unauthorized"
+        })));
+    *response.status_mut() = if blocked_for.is_some() {
+        http::StatusCode::TOO_MANY_REQUESTS
+    } else {
+        http::StatusCode::UNAUTHORIZED
+    };
+    response.headers_mut().insert(
+        http::header::WWW_AUTHENTICATE,
+        http::HeaderValue::from_static("Bearer, Basic"),
+    );
+    if let Some(duration) = blocked_for {
+        let seconds = duration.as_secs().saturating_add(1).max(1);
+        if let Ok(value) = http::HeaderValue::from_str(&seconds.to_string()) {
+            response
+                .headers_mut()
+                .insert(http::header::RETRY_AFTER, value);
+        }
+    }
+    response.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("text/plain"),
+    );
+    response
+}
+
 fn authorized(
     req: &http::Request<hyper::body::Incoming>,
     auth: &eggress_config::compile::AdminAuthConfig,
@@ -331,43 +362,26 @@ impl AdminServer {
                                     return Ok::<_, std::convert::Infallible>(response);
                                 }
                                 let response = match state.auth.as_ref() {
-                                    Some(auth) if !authorized(&req, auth) => {
-                                        // Record-then-check: the Nth failure that
-                                        // trips the limit is itself a 429.
-                                        auth_failures.record_failure(addr.ip());
-                                        let blocked_for = auth_failures.blocked_for(addr.ip());
-                                        let mut response = http::Response::new(Full::new(
-                                            Bytes::from_static(if blocked_for.is_some() {
-                                                b"too many authentication failures"
-                                            } else {
-                                                b"unauthorized"
-                                            }),
-                                        ));
-                                        *response.status_mut() = if blocked_for.is_some() {
-                                            http::StatusCode::TOO_MANY_REQUESTS
+                                    Some(auth) => {
+                                        // Check the block before credentials so a
+                                        // blocked request cannot clear or extend it.
+                                        if let Some(blocked_for) =
+                                            auth_failures.blocked_for(addr.ip())
+                                        {
+                                            auth_failure_response(Some(blocked_for))
+                                        } else if authorized(&req, auth) {
+                                            auth_failures.record_success(addr.ip());
+                                            handle_request(req, &state).await
                                         } else {
-                                            http::StatusCode::UNAUTHORIZED
-                                        };
-                                        response.headers_mut().insert(
-                                            http::header::WWW_AUTHENTICATE,
-                                            http::HeaderValue::from_static("Bearer, Basic"),
-                                        );
-                                        if let Some(duration) = blocked_for {
-                                            let seconds = duration.as_secs().saturating_add(1).max(1);
-                                            if let Ok(value) = http::HeaderValue::from_str(&seconds.to_string()) {
-                                                response.headers_mut().insert(http::header::RETRY_AFTER, value);
-                                            }
+                                            // Record-then-check: the Nth failure that
+                                            // trips the limit is itself a 429.
+                                            auth_failures.record_failure(addr.ip());
+                                            auth_failure_response(
+                                                auth_failures.blocked_for(addr.ip()),
+                                            )
                                         }
-                                        response.headers_mut().insert(
-                                            http::header::CONTENT_TYPE,
-                                            http::HeaderValue::from_static("text/plain"),
-                                        );
-                                        response
                                     }
-                                    _ => {
-                                        auth_failures.record_success(addr.ip());
-                                        handle_request(req, &state).await
-                                    }
+                                    None => handle_request(req, &state).await,
                                 };
                                 Ok::<_, std::convert::Infallible>(response)
                             }

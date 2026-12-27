@@ -313,3 +313,15 @@ class TestLenientTranslationHelpers:
             run_pproxy_test(["--log", "access.log"], "http://example.com/")
         with pytest.raises(ValueError, match="unknown option"):
             run_pproxy_test(["http://:0"], "http://example.com/")
+
+    def test_validate_helper_follows_strict_action_precedence(self):
+        from eggress._eggress import validate_pproxy_args
+
+        validate_pproxy_args(["--version", "--bogus"])
+        validate_pproxy_args(["--help", "--bogus"])
+        with pytest.raises(ValueError, match="invalid choice"):
+            validate_pproxy_args(["-s", "invalid", "--version"])
+        with pytest.raises(ValueError, match="invalid choice"):
+            validate_pproxy_args(["-s", "invalid", "--help"])
+        with pytest.raises(ValueError, match="ambiguous option"):
+            validate_pproxy_args(["--s"])

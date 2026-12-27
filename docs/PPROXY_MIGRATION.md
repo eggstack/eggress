@@ -240,8 +240,10 @@ Eggress pproxy subcommands use granular exit codes to indicate failure classes:
 pproxy uses a generic exit code of `1` for all failures. Eggress provides
 differentiated codes to enable scripted error handling.
 
-`eggress pproxy check` always exits 0 regardless of compatibility findings —
-it reports parity tiers without failing.
+`eggress pproxy check` exits 0 when it produces a compatibility report
+(including findings and unsupported features), 2 for a parser/validation
+error, 3 when translation fails, 5 when the execution gate is blocked, and 1
+when JSON serialization fails.
 
 ## The `--json` Flag
 

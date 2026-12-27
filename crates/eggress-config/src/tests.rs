@@ -179,6 +179,45 @@ protocol = "httponly"
 }
 
 #[test]
+fn legacy_and_ssr_protocol_aliases_validate_and_compile() {
+    let config = r#"
+version = 1
+
+[[listeners]]
+name = "ssr-in"
+bind = "127.0.0.1:1081"
+protocols = ["ssr"]
+
+[listeners.ssr]
+auth_prefix = "prefix"
+
+[[listeners]]
+name = "http-in"
+bind = "127.0.0.1:1082"
+protocols = ["httponly"]
+
+[[listeners]]
+name = "tunnel-in"
+bind = "127.0.0.1:1083"
+protocols = ["tunnel"]
+"#;
+    let rt = validate_and_compile_toml(config).unwrap();
+    assert_eq!(rt.listeners.len(), 3);
+    assert_eq!(
+        rt.listeners[0].protocols,
+        vec![eggress_core::ProtocolId::ShadowsocksR]
+    );
+    assert_eq!(
+        rt.listeners[1].protocols,
+        vec![eggress_core::ProtocolId::Http]
+    );
+    assert_eq!(
+        rt.listeners[2].protocols,
+        vec![eggress_core::ProtocolId::Raw]
+    );
+}
+
+#[test]
 fn invalid_duration_string() {
     let config = r#"
 [timeouts]

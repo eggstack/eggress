@@ -10,6 +10,7 @@ pub(crate) const VALID_PROTOCOLS: &[&str] = &[
     "socks4",
     "socks5",
     "shadowsocks",
+    "ssr",
     "trojan",
     "h2",
     "h3",
@@ -18,6 +19,8 @@ pub(crate) const VALID_PROTOCOLS: &[&str] = &[
     "ws",
     "wss",
     "raw",
+    "httponly",
+    "tunnel",
     "echo",
 ];
 

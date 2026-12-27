@@ -138,7 +138,7 @@ impl EggressConfig {
     /// Load and validate a TOML configuration file.
     pub fn from_toml_file(path: impl AsRef<Path>) -> Result<Self, EggressError> {
         let path = path.as_ref();
-        let contents = std::fs::read_to_string(path)
+        let contents = eggress_config::file::load_config_file_path(path)
             .map_err(|e| EggressError::Config(format!("failed to read {path:?}: {e}")))?;
         Self::from_toml_str(&contents)
     }
@@ -398,6 +398,26 @@ fn startup_in_memory(
                 Err(error) => EggressError::Startup(error),
             });
         }
+        if run_handle.is_finished() {
+            token.cancel();
+            let panicked = run_handle.join().is_err();
+            if panicked {
+                return Err(EggressError::Startup(
+                    "supervisor thread panicked".to_string(),
+                ));
+            }
+            let outcome = outcome_slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            return Err(match outcome {
+                Some(Ok(())) => {
+                    EggressError::Startup("supervisor exited before readiness".to_string())
+                }
+                Some(Err(error)) => EggressError::Startup(error),
+                None => EggressError::Startup("supervisor exited before readiness".to_string()),
+            });
+        }
         if started.elapsed() > timeout {
             token.cancel();
             let _ = run_handle.join();
@@ -592,7 +612,7 @@ impl EggressHandle {
     /// Reload configuration from a file.
     pub fn reload_toml_file(&self, path: impl AsRef<Path>) -> Result<ReloadOutcome, EggressError> {
         let path = path.as_ref();
-        let contents = std::fs::read_to_string(path).map_err(|e| {
+        let contents = eggress_config::file::load_config_file_path(path).map_err(|e| {
             self.state.runtime_metrics.record_reload(false);
             EggressError::Reload(format!("failed to read {path:?}: {e}"))
         })?;
@@ -795,6 +815,9 @@ pub enum ReloadOutcome {
 const REDACTED_SECRET_KEYS: &[&str] = &[
     "password",
     "password_env",
+    "auth_password",
+    "auth_password_env",
+    "auth_prefix",
     "secret",
     "secret_ref",
     "token",

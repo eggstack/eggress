@@ -143,3 +143,49 @@ protocols = ["http"]
         "active connections should start at 0"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unix_bind_conflict_aborts_startup_before_readiness() {
+    let temp = tempfile::tempdir().unwrap();
+    let sock_path = temp.path().join("conflict.sock");
+    let held = std::os::unix::net::UnixListener::bind(&sock_path).unwrap();
+
+    let config = format!(
+        r#"
+version = 1
+
+[[listeners]]
+name = "unix-conflict"
+bind = "127.0.0.1:0"
+protocols = ["http"]
+
+[listeners.unix]
+path = "{}"
+unlink_existing = false
+"#,
+        sock_path.display()
+    );
+    let f = write_config(&config);
+    let path = f.path().to_str().unwrap().to_string();
+
+    let mut supervisor = eggress_runtime::ServiceSupervisor::start(&path).unwrap();
+    let state = supervisor.state().clone();
+    let result = tokio::task::spawn_blocking(move || supervisor.run())
+        .await
+        .expect("spawn_blocking failed");
+
+    assert!(
+        matches!(
+            result,
+            Err(eggress_runtime::RuntimeError::ListenerBind { .. })
+        ),
+        "expected ListenerBind error, got {result:?}"
+    );
+    assert!(
+        !state.readiness.load(Ordering::Relaxed),
+        "readiness should remain false when unix bind fails"
+    );
+
+    drop(held);
+}

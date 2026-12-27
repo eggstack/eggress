@@ -831,6 +831,34 @@ translation_cases! {
         assert!(output.toml.contains("[upstreams.health]"));
         assert!(output.toml.contains("interval = \"10s\""));
     }
+    test_alive_zero_disables_health_config: [
+        "-l",
+        "socks5://127.0.0.1:1080",
+        "-r",
+        "http://proxy:8080",
+        "-a",
+        "0",
+    ] => |output| {
+        assert!(!output.toml.contains("[upstreams.health]"));
+        assert!(!output
+            .warnings()
+            .iter()
+            .any(|w| w.category == "alive-check"));
+    }
+    test_alive_negative_disables_health_config: [
+        "-l",
+        "socks5://127.0.0.1:1080",
+        "-r",
+        "http://proxy:8080",
+        "-a",
+        "-5",
+    ] => |output| {
+        assert!(!output.toml.contains("[upstreams.health]"));
+        assert!(!output
+            .warnings()
+            .iter()
+            .any(|w| w.category == "alive-check"));
+    }
     test_pac_flag_generates_admin_pac_config: [
         "-l",
         "socks5://127.0.0.1:1080",

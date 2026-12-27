@@ -26,7 +26,9 @@ pub(crate) mod startup;
 pub(crate) mod state;
 pub(crate) mod udp_runtime;
 
-pub(crate) use accounting::{handle_accept_error, ActiveConnectionGuard, ListenerConnectionSlot};
+pub(crate) use accounting::{
+    handle_accept_error, ActiveConnectionGuard, ListenerConnectionSlot, SessionMetricsGuard,
+};
 #[cfg(feature = "quic")]
 #[allow(unused_imports)]
 pub(crate) use connection::PreparedQuicListener;
@@ -1113,9 +1115,12 @@ impl ServiceSupervisor {
                             #[cfg(feature = "ssh")]
                             let listener_ssh_sessions_for_connection = listener_ssh_sessions.clone();
                             conn_tasks.spawn(async move {
+                                let _active_guard =
+                                    ActiveConnectionGuard::new(state.active_connections.clone());
+                                let handler_cancel = conn_cancel.clone();
                                 let result = eggress_protocol_h3::serve_connection(
                                     connection,
-                                    conn_cancel.clone(),
+                                    conn_cancel,
                                     authorization,
                                     move |request, stream, peer| {
                                         let routing = routing.clone();
@@ -1125,6 +1130,7 @@ impl ServiceSupervisor {
                                         let protocols = protocols.clone();
                                         let active_streams = active_streams.clone();
                                         let tls_client_config = tls_client_config_for_connection.clone();
+                                        let handler_cancel = handler_cancel.clone();
                                         #[cfg(feature = "ssh")]
                                         let ssh_sessions = listener_ssh_sessions_for_connection.clone();
                                         async move {
@@ -1170,12 +1176,22 @@ impl ServiceSupervisor {
                                                 reply_context: eggress_server::accept::ReplyContext::Http3,
                                                 identity: eggress_core::ClientIdentity::Anonymous,
                                             };
-                                            state.metrics.record_session_start();
-                                            let report = eggress_server::execute::execute(
-                                                eggress_server::accept::AcceptedSession::Tunnel(pending),
-                                                &config,
-                                            ).await;
-                                            state.metrics.record_session(&report);
+                                            let metrics = SessionMetricsGuard::start(Some(
+                                                state.metrics.clone(),
+                                            ));
+                                            let report = tokio::select! {
+                                                _ = handler_cancel.cancelled() =>
+                                                    eggress_server::execute::SessionReport::cancelled(
+                                                        None,
+                                                        None,
+                                                        String::new(),
+                                                    ),
+                                                report = eggress_server::execute::execute(
+                                                    eggress_server::accept::AcceptedSession::Tunnel(pending),
+                                                    &config,
+                                                ) => report,
+                                            };
+                                            metrics.finish(&report);
                                             drop(slot);
                                         }
                                     },
@@ -1207,6 +1223,7 @@ impl ServiceSupervisor {
                                 let protocols = protocols_for_handler.clone();
                                 let auth = auth_for_handler.clone();
                                 let active_streams = active_streams.clone();
+                                let conn_cancel = conn_cancel.clone();
                                 #[cfg(feature = "ssh")]
                                 let ssh_sessions = listener_ssh_sessions_for_handler.clone();
                                 let tls_client_config = tls_client_config_for_listener.clone();
@@ -1217,6 +1234,9 @@ impl ServiceSupervisor {
                                     ) else {
                                         return;
                                     };
+                                    let _active_guard = ActiveConnectionGuard::new(
+                                        state.active_connections.clone(),
+                                    );
                                     let generation = state.snapshot.load().generation;
                                     let config = build_connection_config(ConnectionBuildParams {
                                         routing: routing as Arc<dyn RouteService>,
@@ -1241,7 +1261,15 @@ impl ServiceSupervisor {
                                         #[cfg(feature = "ssh")]
                                         ssh_sessions,
                                     });
-                                    let _ = eggress_server::serve_connection(stream, config).await;
+                                    let _ = tokio::select! {
+                                        report = eggress_server::serve_connection(stream, config) => report,
+                                        _ = conn_cancel.cancelled() =>
+                                            eggress_server::execute::SessionReport::cancelled(
+                                                None,
+                                                None,
+                                                String::new(),
+                                            ),
+                                    };
                                     drop(slot);
                                 }
                             })

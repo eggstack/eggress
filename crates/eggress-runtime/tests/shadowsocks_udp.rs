@@ -273,20 +273,11 @@ all = [
     assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
-// The premise is "rc4-md5 is not a valid AEAD method", which only holds while
-// `legacy-crypto` is out of the build: once the full 2.7.9 cipher inventory is
-// compiled in, the datagram is encrypted and forwarded instead of dropped.
-#[cfg(not(feature = "legacy-crypto"))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn shadowsocks_udp_unsupported_method_rejected() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    eggress_transport_tls::install_default_crypto_provider();
-
-    let echo_addr = start_udp_echo().await;
-
-    let config = format!(
-        r#"
+// `rc4-md5` is not an AEAD method, so the config validator rejects a UDP
+// route whose only upstream is that Shadowsocks hop before startup.
+#[test]
+fn shadowsocks_udp_unsupported_method_rejected() {
+    let config = r#"
 version = 1
 
 [[listeners]]
@@ -297,7 +288,7 @@ udp_enabled = true
 
 [[upstreams]]
 id = "ss-proxy"
-uri = "shadowsocks://rc4-md5:pass@127.0.0.1:{port}"
+uri = "shadowsocks://rc4-md5:pass@127.0.0.1:8388"
 
 [[upstream_groups]]
 id = "main"
@@ -309,75 +300,24 @@ upstream_group = "main"
 
 [rules.match]
 all = [
-  {{ transport = "udp" }}
+  { transport = "udp" }
 ]
-"#,
-        port = echo_addr.port()
-    );
+"#;
 
-    let f = write_config(&config);
+    let f = write_config(config);
     let path = f.path().to_str().unwrap();
-    let mut sup = eggress_runtime::ServiceSupervisor::start(path).unwrap();
-    let state = sup.state().clone();
-    let token = sup.shutdown_token();
-    let jh = tokio::task::spawn_blocking(move || sup.run());
-
-    wait_ready(&state).await;
-
-    let listener_addr = {
-        let addrs = state.listener_addrs.lock().unwrap();
-        addrs[0].unwrap()
+    let error = match eggress_runtime::ServiceSupervisor::start(path) {
+        Ok(sup) => {
+            sup.shutdown_token().cancel();
+            panic!("rc4-md5 UDP upstream must be rejected at config validation");
+        }
+        Err(error) => error,
     };
-
-    // Connect via SOCKS5
-    let mut stream = tokio::net::TcpStream::connect(listener_addr)
-        .await
-        .expect("connect");
-
-    // SOCKS5 handshake
-    stream.write_all(&[0x05, 0x01, 0x00]).await.unwrap();
-    let mut resp = [0u8; 2];
-    stream.read_exact(&mut resp).await.unwrap();
-    assert_eq!(resp, [0x05, 0x00]);
-
-    // SOCKS5 UDP ASSOCIATE - request UDP relay
-    stream
-        .write_all(&[0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-        .await
-        .unwrap();
-    let mut assoc_resp = [0u8; 10];
-    stream.read_exact(&mut assoc_resp).await.unwrap();
-    assert_eq!(assoc_resp[1], 0x00, "UDP ASSOCIATE should succeed");
-
-    // Parse the relay address from the response
-    let relay_ip =
-        std::net::Ipv4Addr::new(assoc_resp[4], assoc_resp[5], assoc_resp[6], assoc_resp[7]);
-    let relay_port = u16::from_be_bytes([assoc_resp[8], assoc_resp[9]]);
-    let relay_addr = std::net::SocketAddr::new(std::net::IpAddr::V4(relay_ip), relay_port);
-
-    // Send a UDP packet through the relay with unsupported method
-    // The packet should be dropped because rc4-md5 is not a valid AEAD method
-    let client_socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let pkt = ipv4_socks5_packet([127, 0, 0, 1], 9090, b"unsupported method test");
-    client_socket.send_to(&pkt, relay_addr).await.unwrap();
-
-    // Should not receive a response (packet dropped)
-    let result = tokio::time::timeout(std::time::Duration::from_millis(500), async {
-        let mut buf = [0u8; 65535];
-        client_socket.recv(&mut buf).await
-    })
-    .await;
-
-    // Timeout = no response = packet was dropped (correct behavior for unsupported method)
+    let message = format!("{error:?}");
     assert!(
-        result.is_err(),
-        "unsupported method should cause packet to be dropped"
+        message.contains("no UDP-capable upstreams"),
+        "unexpected startup error: {message}"
     );
-
-    drop(stream);
-    token.cancel();
-    let result = tokio::time::timeout(std::time::Duration::from_secs(5), jh).await;
-    assert!(result.is_ok(), "shutdown should complete within timeout");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

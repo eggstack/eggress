@@ -159,13 +159,17 @@ pub(crate) fn build_intermediates(
         }
     }
     if let Some(interval) = args.alive.as_deref() {
-        health_interval = Some(format!("{interval}s"));
-        output = output.with_warning(
-            "alive-check",
-            format!(
-                "pproxy -a {interval} (alive check interval) maps to eggress health probes; configure 'health.interval' on each [[upstreams]] entry (e.g., interval = \"{interval}s\")"
-            ),
-        );
+        if let Ok(seconds) = interval.parse::<i64>() {
+            if seconds > 0 {
+                health_interval = Some(format!("{seconds}s"));
+                output = output.with_warning(
+                    "alive-check",
+                    format!(
+                        "pproxy -a {seconds} (alive check interval) maps to eggress health probes; configure 'health.interval' on each [[upstreams]] entry (e.g., interval = \"{seconds}s\")"
+                    ),
+                );
+            }
+        }
     }
     if let Some(ssl_value) = args.ssl.as_deref() {
         let parts: Vec<&str> = ssl_value.splitn(2, ',').collect();

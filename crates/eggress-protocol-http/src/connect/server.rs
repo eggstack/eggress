@@ -89,7 +89,8 @@ async fn read_connect_request(stream: &mut BoxStream) -> Result<ConnectRequest, 
     // `handle_connect`; `read_request_head` explains why that matters.
     let head_buf = read_request_head(stream, HeaderLineBound::Reached(MAX_HEADER_LINES)).await?;
 
-    let head_str = String::from_utf8_lossy(&head_buf);
+    let head_str = std::str::from_utf8(&head_buf)
+        .map_err(|_| HttpError::MalformedRequest("request head is not valid UTF-8".into()))?;
     let mut lines = head_str.split("\r\n");
 
     // Parse request line
@@ -463,6 +464,30 @@ mod tests {
         let _ =
             tokio::time::timeout(std::time::Duration::from_secs(2), stream.read(&mut buf)).await;
         jh.abort();
+    }
+
+    #[tokio::test]
+    async fn test_invalid_utf8_request_head_is_rejected() {
+        use tokio::io::AsyncWriteExt;
+
+        let (mut client, server) = tokio::io::duplex(1024);
+        client
+            .write_all(b"CONNECT example.com:443 HTTP/1.1\r\nX-Bad: \xff\xfe\r\n\r\n")
+            .await
+            .unwrap();
+        drop(client);
+
+        let stream: BoxStream = Box::new(server);
+        let Err(err) = handle_connect(stream, false, None).await else {
+            panic!("invalid UTF-8 must be rejected");
+        };
+        assert!(
+            matches!(
+                &err,
+                HttpError::MalformedRequest(message) if message.contains("not valid UTF-8")
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 
     #[tokio::test]

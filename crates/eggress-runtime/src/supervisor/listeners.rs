@@ -204,7 +204,16 @@ pub(crate) async fn prepare_listener_set(
                             unix_cfg.path.display(),
                             lcfg.name
                         );
-                        continue;
+                        let source = match e {
+                            eggress_server::listener::unix::UnixListenerError::Io(error) => error,
+                            eggress_server::listener::unix::UnixListenerError::InvalidPath(
+                                message,
+                            ) => std::io::Error::other(message),
+                        };
+                        return Err(RuntimeError::ListenerBind {
+                            addr: unix_cfg.path.display().to_string(),
+                            source,
+                        });
                     }
                 }
             }

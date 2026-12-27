@@ -247,6 +247,39 @@ async fn metrics_balanced_after_handshake_timeout() {
 }
 
 #[tokio::test]
+async fn aborting_serve_connection_records_cancelled_terminal() {
+    let metrics = Arc::new(RecordingMetrics::new());
+    let (_client_stream, server_stream) = tokio::io::duplex(1024);
+    let boxed: eggress_core::BoxStream = Box::new(server_stream);
+    let mut config = metrics_config(metrics.clone());
+    config.handshake_timeout = Duration::from_secs(60);
+    let task = tokio::spawn(serve_connection(boxed, config));
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while metrics.starts.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("serve_connection must record session start");
+    assert_eq!(metrics.terminals.load(Ordering::SeqCst), 0);
+
+    task.abort();
+    match task.await {
+        Err(error) => assert!(error.is_cancelled()),
+        Ok(_) => panic!("serve_connection must be cancelled when aborted"),
+    }
+
+    assert_eq!(metrics.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(metrics.terminals.load(Ordering::SeqCst), 1);
+    let reports = metrics.terminal_reports.lock().unwrap();
+    assert!(matches!(
+        reports.last(),
+        Some(execute::SessionOutcome::Cancelled)
+    ));
+}
+
+#[tokio::test]
 async fn no_double_finalization_for_route_failure() {
     let rules = vec![eggress_routing::CompiledRule {
         id: eggress_routing::RuleId(std::sync::Arc::from("block")),

@@ -12,7 +12,10 @@ fn parse_auth_duration(value: &str) -> Result<Duration, CompatError> {
         });
     }
     let seconds: i64 = trimmed.parse().map_err(|_| CompatError::InvalidArgs {
-        message: format!("--auth value '{trimmed}' is not a valid integer"),
+        message: format!(
+            "--auth value '{}' is not a valid integer",
+            crate::uri::redact_uri_for_error(trimmed)
+        ),
     })?;
     // argparse accepts negative integers. pproxy's AuthTable then expires
     // those entries immediately, so preserve that behavior as a zero-length
@@ -508,6 +511,62 @@ fn validate_strict_block_value(value: &str) -> Result<(), CompatError> {
     }
 }
 
+fn invalid_udp_listen(value: &str) -> CompatError {
+    CompatError::InvalidArgs {
+        message: format!(
+            "invalid udp-listen address '{}' (expected [host:]port or URI)",
+            crate::uri::redact_uri_for_error(value)
+        ),
+    }
+}
+
+fn validate_udp_listen_value(value: &str) -> Result<(), CompatError> {
+    if value.contains("://") {
+        return crate::uri::parse_pproxy_uri(value)
+            .map(|_| ())
+            .map_err(|error| CompatError::InvalidArgs {
+                message: format!("invalid udp-listen URI: {error}"),
+            });
+    }
+    if value.is_empty() || value == ":" {
+        return Ok(());
+    }
+    if let Some(rest) = value.strip_prefix(':') {
+        return if !rest.is_empty() && !rest.contains(':') && rest.parse::<u16>().is_ok() {
+            Ok(())
+        } else {
+            Err(invalid_udp_listen(value))
+        };
+    }
+    if let Some(inner) = value.strip_prefix('[') {
+        let Some((host, port)) = inner.split_once("]:") else {
+            return Err(invalid_udp_listen(value));
+        };
+        return if !host.is_empty() && !port.contains(':') && port.parse::<u16>().is_ok() {
+            Ok(())
+        } else {
+            Err(invalid_udp_listen(value))
+        };
+    }
+    if let Some((host, port)) = value.split_once(':') {
+        if host.is_empty()
+            || host.contains(':')
+            || host.chars().any(|c| c.is_whitespace() || c.is_control())
+            || port.is_empty()
+            || port.contains(':')
+            || port.parse::<u16>().is_err()
+        {
+            return Err(invalid_udp_listen(value));
+        }
+        return Ok(());
+    }
+    if value.parse::<u16>().is_ok() {
+        Ok(())
+    } else {
+        Err(invalid_udp_listen(value))
+    }
+}
+
 fn validate_strict_value(id: OptionId, value: &str) -> Result<(), CompatError> {
     match id {
         OptionId::Local => crate::uri::parse_pproxy_chain(value)
@@ -520,17 +579,7 @@ fn validate_strict_value(id: OptionId, value: &str) -> Result<(), CompatError> {
             .map_err(|error| CompatError::InvalidArgs {
                 message: format!("invalid -r URI: {error}"),
             }),
-        OptionId::UdpListen => {
-            if value.contains("://") {
-                crate::uri::parse_pproxy_uri(value)
-                    .map(|_| ())
-                    .map_err(|error| CompatError::InvalidArgs {
-                        message: format!("invalid udp-listen URI: {error}"),
-                    })
-            } else {
-                Ok(())
-            }
-        }
+        OptionId::UdpListen => validate_udp_listen_value(value),
         OptionId::UdpRemote => crate::uri::parse_pproxy_uri(value)
             .map(|_| ())
             .map_err(|error| CompatError::InvalidArgs {
@@ -541,7 +590,10 @@ fn validate_strict_value(id: OptionId, value: &str) -> Result<(), CompatError> {
                 Ok(())
             } else {
                 Err(CompatError::InvalidArgs {
-                    message: format!("invalid choice: '{value}' (choose from fa, rr, rc, lc)"),
+                    message: format!(
+                        "invalid choice: '{}' (choose from fa, rr, rc, lc)",
+                        crate::uri::redact_uri_for_error(value)
+                    ),
                 })
             }
         }
@@ -549,7 +601,10 @@ fn validate_strict_value(id: OptionId, value: &str) -> Result<(), CompatError> {
             .parse::<i64>()
             .map(|_| ())
             .map_err(|_| CompatError::InvalidArgs {
-                message: format!("argument -a: invalid int value: '{value}' (not a valid integer)"),
+                message: format!(
+                    "argument -a: invalid int value: '{}' (not a valid integer)",
+                    crate::uri::redact_uri_for_error(value)
+                ),
             }),
         OptionId::Block => validate_strict_block_value(value),
         _ => Ok(()),
@@ -842,12 +897,15 @@ fn parse_arguments(raw: &[String], strict: bool) -> Result<ParseOutcome, CompatE
                         ) {
                             return Err(CompatError::InvalidArgs {
                                 message: format!(
-                                    "invalid choice: '{value}' (choose from fa, rr, rc, lc)"
+                                    "invalid choice: '{}' (choose from fa, rr, rc, lc)",
+                                    crate::uri::redact_uri_for_error(&value)
                                 ),
                             });
                         }
                         if !matches!(value.as_str(), "fa" | "rr" | "rc" | "lc") {
-                            state.strict_violations.push(format!("-s {value}"));
+                            state
+                                .strict_violations
+                                .push(format!("-s {}", crate::uri::redact_uri_for_error(&value)));
                         }
                     } else if strict && !opt.migration_alias {
                         validate_strict_value(opt.id, &value)?;
@@ -858,8 +916,9 @@ fn parse_arguments(raw: &[String], strict: bool) -> Result<ParseOutcome, CompatE
                         (Some(explicit), ExplicitKind::Eq) => {
                             return Err(CompatError::InvalidArgs {
                                 message: format!(
-                                    "argument {}: ignored explicit argument '{explicit}'",
-                                    opt.spelling
+                                    "argument {}: ignored explicit argument '{}'",
+                                    opt.spelling,
+                                    crate::uri::redact_uri_for_error(explicit)
                                 ),
                             });
                         }
@@ -867,8 +926,9 @@ fn parse_arguments(raw: &[String], strict: bool) -> Result<ParseOutcome, CompatE
                             if tail.starts_with('-') {
                                 return Err(CompatError::InvalidArgs {
                                     message: format!(
-                                        "argument {}: ignored explicit argument '{tail}'",
-                                        opt.spelling
+                                        "argument {}: ignored explicit argument '{}'",
+                                        opt.spelling,
+                                        crate::uri::redact_uri_for_error(tail)
                                     ),
                                 });
                             }
@@ -1262,7 +1322,10 @@ impl PproxyArgs {
         if let Some(scheduler) = self.scheduler.as_deref() {
             if !matches!(scheduler, "fa" | "rr" | "rc" | "lc") {
                 return Err(CompatError::InvalidArgs {
-                    message: format!("invalid choice: '{scheduler}' (choose from fa, rr, rc, lc)"),
+                    message: format!(
+                        "invalid choice: '{}' (choose from fa, rr, rc, lc)",
+                        crate::uri::redact_uri_for_error(scheduler)
+                    ),
                 });
             }
         }
@@ -1270,17 +1333,14 @@ impl PproxyArgs {
             interval
                 .parse::<i64>()
                 .map_err(|_| CompatError::InvalidArgs {
-                    message: format!("-a value '{interval}' is not a valid integer"),
+                    message: format!(
+                        "-a value '{}' is not a valid integer",
+                        crate::uri::redact_uri_for_error(interval)
+                    ),
                 })?;
         }
         for value in &self.udp_listen {
-            // `-ul` accepts bare `:1081`, `1081`, and `host:port` forms in
-            // addition to scheme URIs; only URI-shaped values are parsed here.
-            if value.contains("://") {
-                crate::uri::parse_pproxy_uri(value).map_err(|error| CompatError::InvalidArgs {
-                    message: format!("invalid udp-listen URI: {error}"),
-                })?;
-            }
+            validate_udp_listen_value(value)?;
         }
         for value in &self.udp_remote {
             crate::uri::parse_pproxy_uri(value).map_err(|error| CompatError::InvalidArgs {
@@ -2467,7 +2527,25 @@ mod strict_execution_parser_tests {
         assert_eq!(run(&["-l=http://:0"]).local, vec!["http://:0".to_string()]);
         assert_eq!(run(&["-lhttp://:0"]).local, vec!["http://:0".to_string()]);
         assert_eq!(lenient(&["-l="]).local, vec![String::new()]);
-        assert_eq!(run(&["-ul=x"]).udp_listen, vec!["x".to_string()]);
+        assert_eq!(run(&["-ul=1081"]).udp_listen, vec!["1081".to_string()]);
+        assert!(err(&["-ul=%%garbage%%"]).contains("invalid udp-listen address"));
+        for value in [
+            "",
+            ":",
+            ":0",
+            "1081",
+            "host:1081",
+            "[::1]:1081",
+            "socks5://:1081",
+        ] {
+            assert_eq!(run(&["-ul", value]).udp_listen, vec![value.to_string()]);
+        }
+        for value in ["x", "host:bad", "::1", "[::1]", "65536"] {
+            assert!(
+                err(&["-ul", value]).contains("invalid udp-listen address"),
+                "expected -ul rejection for {value:?}"
+            );
+        }
         assert!(err(&["-ulx"]).contains("unknown option or positional argument '-ulx'"));
 
         let parsed = run(&["-vd"]);
@@ -2595,6 +2673,21 @@ mod strict_execution_parser_tests {
             parsed.strict_violations,
             vec!["-s first_available".to_string()]
         );
+    }
+
+    #[test]
+    fn strict_errors_redact_credentials() {
+        let messages = [
+            err(&["--sys=user:secret@proxy:1080"]),
+            err(&["--auth", "user:secret@proxy:1080"]),
+            err(&["-s", "user:secret@proxy:1080"]),
+            err(&["-a", "user:secret@proxy:1080"]),
+        ];
+        for message in messages {
+            assert!(message.contains("****"), "expected redaction in {message}");
+            assert!(!message.contains("user"), "leaked username in {message}");
+            assert!(!message.contains("secret"), "leaked password in {message}");
+        }
     }
 }
 

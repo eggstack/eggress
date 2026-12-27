@@ -52,9 +52,16 @@ impl PyConnection {
 
         // Positional URI arguments mean -l first plus -r for the rest;
         // normalize them to flags so strict invocation validation distinguishes
-        // supported pproxy flags from positional parser violations.
+        // supported pproxy flags from positional parser violations. Reject
+        // flag-like tokens before prefixing so they cannot be misparsed as
+        // pproxy options.
         let mut pproxy_argv: Vec<String> = Vec::new();
         for (index, uri) in uri_values.iter().enumerate() {
+            if uri.starts_with('-') {
+                return Err(ConnectionError::new_err(format!(
+                    "argument parse error: expected a proxy URI at position {index}"
+                )));
+            }
             pproxy_argv.push(if index == 0 { "-l" } else { "-r" }.to_string());
             pproxy_argv.push(uri.clone());
         }

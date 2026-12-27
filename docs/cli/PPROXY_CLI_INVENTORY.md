@@ -23,7 +23,7 @@ on `pproxy.server.main` at the pinned oracle commit.
 | `--auth AUTHTIME` | integer | default `2592000` | source-IP re-authentication reuse interval for listener-URI credentials; `0` disables practical reuse |
 | `--sys` | flag | false | apply after bind and restore on shutdown/failure |
 | `--reuse` | flag | false | set SO_REUSEPORT before TCP bind where supported |
-| `--daemon` | flag | false | parsed, then rejected before startup (exit 5) |
+| `--daemon` | flag | false | default Linux `pproxy-daemon` build detaches via re-exec (parent exits 0); feature omitted exits 5; non-Linux with feature exits 6; Python warns and runs in the foreground |
 | `--test TEST` | one | optional | test every remote in order and exit before listeners start |
 | `--version` | flag | false | print version and exit |
 | `-h/--help` | flag | — | print help and exit |

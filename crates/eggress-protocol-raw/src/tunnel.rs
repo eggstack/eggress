@@ -42,7 +42,19 @@ impl RawTunnelListener {
 
     pub async fn run(&self) -> Result<(), RawTunnelError> {
         loop {
-            let (stream, peer) = self.listener.accept().await?;
+            let (stream, peer) = match self.listener.accept().await {
+                Ok(accepted) => accepted,
+                Err(error) => {
+                    match error.kind() {
+                        std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::Interrupted
+                        | std::io::ErrorKind::ConnectionAborted => {}
+                        _ => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+                    }
+                    tracing::warn!("raw tunnel accept error: {error}");
+                    continue;
+                }
+            };
             let Ok(permit) = self.semaphore.clone().try_acquire_owned() else {
                 tracing::warn!("raw tunnel connection limit reached, rejecting {}", peer);
                 drop(stream);

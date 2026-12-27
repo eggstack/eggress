@@ -92,7 +92,7 @@ strings to `(DiagnosticCode, tier, suggestion)` triples (`classify_unsupported_f
 | Feature | Code | Tier |
 |---|---|---|
 | `ssh-listener`, `ssh-upstream` | `unsupported_protocol` | `intentional_non_parity` |
-| `ssr-listener`, `ssr-upstream`, `ssr-udp` | `unsupported_security_sensitive_legacy_feature` | `intentional_non_parity` |
+| `ssr-udp` (current translation); legacy `ssr-listener`/`ssr-upstream` diagnostics are retained aliases | `unsupported_security_sensitive_legacy_feature` | `intentional_non_parity` |
 | `daemon` without `pproxy-daemon` | `unsupported_flag` | `unsupported` (fail-closed); with the Linux `pproxy-daemon` feature it is `compatible_with_warning` per the `cli.daemon` entry in `docs/parity/pproxy_capability_manifest.toml` |
 | `legacy-cipher` | `invalid_cipher_method` | `unsupported` |
 | `socks4-bind`, `socks5-bind` | `unsupported_protocol` | `unsupported` |

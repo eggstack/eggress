@@ -1070,8 +1070,16 @@ pub(crate) fn validate_pproxy_args(args: &Bound<'_, PySequence>) -> PyResult<()>
     let raw: Vec<String> = (0..len)
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
-    strict_pproxy_args(&raw, true)?;
-    Ok(())
+    let parsed = eggress_pproxy_compat::PproxyArgs::parse_for_execution(&raw)
+        .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?;
+    match parsed {
+        eggress_pproxy_compat::ExecutionArgs::Version
+        | eggress_pproxy_compat::ExecutionArgs::Help => Ok(()),
+        eggress_pproxy_compat::ExecutionArgs::Run(parsed) => {
+            eggress_pproxy_compat::validate_invocation(&parsed)
+                .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))
+        }
+    }
 }
 
 /// Return compatibility runtime options using the canonical Rust parser.

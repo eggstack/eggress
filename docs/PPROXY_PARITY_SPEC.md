@@ -797,8 +797,10 @@ provides granular exit codes to enable scripted error handling:
 | 130 | `interrupted_by_sigint` | SIGINT received |
 | 143 | `terminated_by_sigterm` | SIGTERM received |
 
-`eggress pproxy check` always exits 0 regardless of findings — it reports
-parity tiers without failing. This differs from `translate` and `run` which
+`eggress pproxy check` exits 0 when it produces a compatibility report
+(including findings and unsupported features), 2 for a parser/validation
+error, 3 when translation fails, 5 when the execution gate is blocked, and 1
+when JSON serialization fails. This differs from `translate` and `run` which
 use exit code 5 when unsupported features are present.
 
 ### JSON Output (`--json`)
@@ -880,7 +882,7 @@ pproxy exposes 14 CLI flags/options. The eggress compat layer maps 7 of them:
 | `-s` | `scheduler` in group TOML | Mapped |
 | `-v` | `RUST_LOG=debug` | Mapped |
 | `-a` | Health probe config | Mapped |
-| `--daemon` | rejected | Intentional non-parity |
+| `--daemon` | Linux safe re-exec with `pproxy-daemon` (default build); feature-off exits 5 | Compatible with warning on Linux; fail-closed elsewhere |
 | `--ssl` | TLS config in TOML | Native equivalent — generates TLS listener TOML (Phase 38) |
 | `-b` | rejected | Native equivalent — braced inline regex or pproxy rule-file path becomes a high-priority hostname reject (Phase 2) |
 | `--rulefile` | rejected | Compatible — loads pproxy plain regex lines and lowers them to a high-priority hostname block (Phase 2) |

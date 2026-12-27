@@ -218,8 +218,9 @@ pub fn execute(prepared: PreparedRun, diag_prefix: &str) -> i32 {
             }
         };
         if rt_config.upstreams.is_empty() {
-            eprintln!("{diag_prefix}error: no upstreams to test");
-            return EXIT_CONFIG_VALIDATION;
+            // Match the pinned Python run_pproxy_test(): no upstreams is a
+            // successful no-op.
+            return EXIT_SUCCESS;
         }
         return run_upstream_test(&rt_config, Some(&target), timeout, false);
     }
@@ -498,6 +499,17 @@ mod tests {
             PreparedAction::Run(gated) => compile(*gated).expect("translated TOML must compile"),
             _ => panic!("expected a prepared run"),
         }
+    }
+
+    #[test]
+    fn test_mode_without_upstreams_succeeds() {
+        let prepared = prepared_run(&[
+            "-l",
+            "socks5://127.0.0.1:0",
+            "--test",
+            "http://example.com/",
+        ]);
+        assert_eq!(execute(prepared, ""), EXIT_SUCCESS);
     }
 
     #[test]

@@ -38,6 +38,35 @@ pub trait SessionMetrics: Send + Sync {
     fn record_auth_failure(&self);
 }
 
+/// RAII guard ensuring every started session records exactly one terminal
+/// report, including when the serving future is cancelled or dropped.
+pub(crate) struct SessionMetricsGuard {
+    metrics: Option<Arc<dyn SessionMetrics>>,
+}
+
+impl SessionMetricsGuard {
+    pub(crate) fn start(metrics: Option<Arc<dyn SessionMetrics>>) -> Self {
+        if let Some(metrics) = &metrics {
+            metrics.record_session_start();
+        }
+        Self { metrics }
+    }
+
+    pub(crate) fn finish(mut self, report: &SessionReport) {
+        if let Some(metrics) = self.metrics.take() {
+            metrics.record_session(report);
+        }
+    }
+}
+
+impl Drop for SessionMetricsGuard {
+    fn drop(&mut self) {
+        if let Some(metrics) = self.metrics.take() {
+            metrics.record_session(&SessionReport::cancelled(None, None, String::new()));
+        }
+    }
+}
+
 /// No-op implementation of SessionMetrics for builds without operations support.
 pub struct NoopMetrics;
 
@@ -131,9 +160,7 @@ pub async fn serve_connection(
     // prefetch stays available to later reads on the same stream.
     let client: eggress_core::BoxStream = Box::new(tokio::io::BufReader::new(client));
 
-    if let Some(metrics) = &config.metrics {
-        metrics.record_session_start();
-    }
+    let metrics = SessionMetricsGuard::start(config.metrics.clone());
 
     let accepted = tokio::time::timeout(
         config.handshake_timeout,
@@ -198,9 +225,7 @@ pub async fn serve_connection(
         },
     };
 
-    if let Some(metrics) = &config.metrics {
-        metrics.record_session(&report);
-    }
+    metrics.finish(&report);
 
     #[cfg(feature = "extended")]
     if let Some(ss_metrics) = &config.shadowsocks_metrics {

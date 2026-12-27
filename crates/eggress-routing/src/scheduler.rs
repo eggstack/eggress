@@ -398,7 +398,12 @@ where
     F: Fn(&UpstreamRuntime) -> bool,
 {
     let pick = cursor_value as usize % eligible_count;
-    candidates.iter().filter(|m| eligible(m)).nth(pick).cloned()
+    candidates
+        .iter()
+        .filter(|m| eligible(m))
+        .nth(pick)
+        .cloned()
+        .or_else(|| candidates.iter().find(|m| eligible(m)).cloned())
 }
 
 fn select_round_robin<F>(
@@ -697,6 +702,40 @@ mod tests {
                 "select must match the preceding preview"
             );
         }
+    }
+
+    #[test]
+    fn round_robin_falls_back_when_eligibility_changes_during_pick() {
+        use std::cell::Cell;
+        let a = make_upstream("a");
+        let b = make_upstream("b");
+        let candidates = vec![a.clone(), b.clone()];
+
+        let checks = Cell::new(0u32);
+        let eligible = |member: &UpstreamRuntime| {
+            checks.set(checks.get() + 1);
+            if std::ptr::eq(member, a.as_ref()) {
+                checks.get() <= 2
+            } else {
+                true
+            }
+        };
+        let cursor = AtomicU64::new(1);
+        let selected = select_round_robin(&cursor, &candidates, eligible).unwrap();
+        assert!(Arc::ptr_eq(&selected, &b));
+
+        let checks = Cell::new(0u32);
+        let eligible = |member: &UpstreamRuntime| {
+            checks.set(checks.get() + 1);
+            if std::ptr::eq(member, a.as_ref()) {
+                checks.get() <= 2
+            } else {
+                true
+            }
+        };
+        let cursor = AtomicU64::new(1);
+        let preview = preview_round_robin(&cursor, &candidates, eligible).unwrap();
+        assert!(Arc::ptr_eq(&preview, &b));
     }
 
     #[test]

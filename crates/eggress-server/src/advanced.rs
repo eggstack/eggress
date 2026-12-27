@@ -91,9 +91,7 @@ pub async fn serve_h2_connection(
         let request_body = request.into_body();
         let target_for_cancel = target.to_string();
         tasks.spawn(async move {
-            if let Some(metrics) = &stream_config.metrics {
-                metrics.record_session_start();
-            }
+            let metrics = crate::SessionMetricsGuard::start(stream_config.metrics.clone());
             let report = tokio::select! {
                 _ = stream_cancel.cancelled() => {
                     crate::execute::SessionReport::cancelled(
@@ -110,9 +108,7 @@ pub async fn serve_h2_connection(
                     &stream_config,
                 ) => result,
             };
-            if let Some(metrics) = &stream_config.metrics {
-                metrics.record_session(&report);
-            }
+            metrics.finish(&report);
         });
     }
 
@@ -151,13 +147,9 @@ pub async fn serve_websocket_connection(
         reply_context: ReplyContext::WebSocket,
         identity,
     };
-    if let Some(metrics) = &config.metrics {
-        metrics.record_session_start();
-    }
+    let metrics = crate::SessionMetricsGuard::start(config.metrics.clone());
     let report = crate::execute::execute(AcceptedSession::Tunnel(pending), &config).await;
-    if let Some(metrics) = &config.metrics {
-        metrics.record_session(&report);
-    }
+    metrics.finish(&report);
     Ok(())
 }
 

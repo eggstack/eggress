@@ -225,3 +225,40 @@ protocols = ["http"]
 
     handle.shutdown_blocking().unwrap();
 }
+
+#[test]
+fn oversized_config_file_is_rejected_by_loader_and_reload() {
+    let small = r#"
+version = 1
+
+[[listeners]]
+name = "http-in"
+bind = "127.0.0.1:0"
+protocols = ["http"]
+"#;
+    let small_file = write_config(small);
+    let path = small_file.path().to_str().unwrap();
+    let config = eggress_embed::EggressConfig::from_toml_file(path).unwrap();
+    let handle = eggress_embed::EggressService::new(config)
+        .start_blocking()
+        .unwrap();
+    let generation = handle.status().generation;
+
+    let mut big = NamedTempFile::new().unwrap();
+    let oversized = vec![b'#'; 1024 * 1024 + 1];
+    big.write_all(&oversized).unwrap();
+    big.flush().unwrap();
+
+    let err = eggress_embed::EggressConfig::from_toml_file(big.path())
+        .err()
+        .unwrap();
+    assert!(matches!(err, eggress_embed::EggressError::Config(_)));
+    assert!(err.to_string().contains("exceeds maximum size"), "{err}");
+
+    let err = handle.reload_toml_file(big.path()).err().unwrap();
+    assert!(matches!(err, eggress_embed::EggressError::Reload(_)));
+    assert!(err.to_string().contains("exceeds maximum size"), "{err}");
+    assert_eq!(handle.status().generation, generation);
+
+    handle.shutdown_blocking().unwrap();
+}

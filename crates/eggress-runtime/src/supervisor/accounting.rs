@@ -83,3 +83,36 @@ impl Drop for ActiveConnectionGuard {
         self.active.fetch_sub(1, Ordering::Release);
     }
 }
+
+/// Session-metrics guard used by detached per-stream tasks (H3) so a
+/// cancelled or aborted task still records exactly one terminal report.
+pub(crate) struct SessionMetricsGuard {
+    metrics: Option<Arc<dyn eggress_server::SessionMetrics>>,
+}
+
+impl SessionMetricsGuard {
+    pub(crate) fn start(metrics: Option<Arc<dyn eggress_server::SessionMetrics>>) -> Self {
+        if let Some(metrics) = &metrics {
+            metrics.record_session_start();
+        }
+        Self { metrics }
+    }
+
+    pub(crate) fn finish(mut self, report: &eggress_server::SessionReport) {
+        if let Some(metrics) = self.metrics.take() {
+            metrics.record_session(report);
+        }
+    }
+}
+
+impl Drop for SessionMetricsGuard {
+    fn drop(&mut self) {
+        if let Some(metrics) = self.metrics.take() {
+            metrics.record_session(&eggress_server::SessionReport::cancelled(
+                None,
+                None,
+                String::new(),
+            ));
+        }
+    }
+}

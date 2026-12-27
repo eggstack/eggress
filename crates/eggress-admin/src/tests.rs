@@ -106,9 +106,20 @@ async fn start_server(state: AdminState) -> String {
 }
 
 async fn http_get(addr: &str, path: &str) -> (u16, String) {
+    http_get_with_headers(addr, path, &[]).await
+}
+
+async fn http_get_with_headers(addr: &str, path: &str, headers: &[(&str, &str)]) -> (u16, String) {
     let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
 
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    let mut request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        request.push_str(name);
+        request.push_str(": ");
+        request.push_str(value);
+        request.push_str("\r\n");
+    }
+    request.push_str("\r\n");
     tokio::io::AsyncWriteExt::write_all(&mut stream, request.as_bytes())
         .await
         .unwrap();
@@ -204,6 +215,41 @@ async fn configured_auth_rejects_unauthenticated_requests() {
     let (status, body) = http_get(&addr, "/-/status").await;
     assert_eq!(status, 401);
     assert_eq!(body, "unauthorized");
+}
+
+#[tokio::test]
+async fn auth_block_precedes_credentials_and_is_not_cleared_by_success() {
+    let mut state = test_state();
+    state.auth = Some(eggress_config::compile::AdminAuthConfig {
+        bearer_token: Some("secret".to_string()),
+        basic_username: None,
+        basic_password: None,
+    });
+    let addr = start_server(state).await;
+    let valid_auth = [("Authorization", "Bearer secret")];
+
+    for _ in 0..4 {
+        let (status, body) = http_get(&addr, "/-/status").await;
+        assert_eq!(status, 401);
+        assert_eq!(body, "unauthorized");
+    }
+    let (status, body) = http_get_with_headers(&addr, "/-/status", &valid_auth).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("generation"), "{body}");
+
+    for _ in 0..4 {
+        let (status, body) = http_get(&addr, "/-/status").await;
+        assert_eq!(status, 401);
+        assert_eq!(body, "unauthorized");
+    }
+    let (status, body) = http_get(&addr, "/-/status").await;
+    assert_eq!(status, 429);
+    assert_eq!(body, "too many authentication failures");
+
+    // A valid credential during the block must not clear the block.
+    let (status, body) = http_get_with_headers(&addr, "/-/status", &valid_auth).await;
+    assert_eq!(status, 429);
+    assert_eq!(body, "too many authentication failures");
 }
 
 #[tokio::test]

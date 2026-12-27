@@ -272,3 +272,66 @@ uri = "socks5://admin:s3cret_p@ssw0rd@10.0.0.1:1080"
     );
     assert!(redacted.contains("****@10.0.0.1:1080"));
 }
+
+#[test]
+fn to_redacted_toml_hides_reverse_auth_password_and_env() {
+    let server = eggress_embed::EggressConfig::from_toml_str(
+        r#"
+version = 1
+
+[[reverse_servers]]
+id = "rev-server"
+control_bind = "127.0.0.1:0"
+external_bind = "127.0.0.1:0"
+auth_username = "revuser"
+auth_password = "reverse_secret_password"
+"#,
+    )
+    .unwrap();
+    let redacted = server.to_redacted_toml().unwrap();
+    assert!(!redacted.contains("reverse_secret_password"), "{redacted}");
+    assert!(redacted.contains("****"), "{redacted}");
+
+    let env_name = "EGGRESS_EMBED_REVERSE_AUTH_PASSWORD_ENV";
+    std::env::set_var(env_name, "env_secret_password");
+    let client = eggress_embed::EggressConfig::from_toml_str(
+        r#"
+version = 1
+
+[[reverse_clients]]
+id = "rev-client"
+server_addr = "127.0.0.1:8443"
+auth_username = "revuser"
+auth_password_env = "EGGRESS_EMBED_REVERSE_AUTH_PASSWORD_ENV"
+default_target_host = "127.0.0.1"
+default_target_port = 80
+"#,
+    )
+    .unwrap();
+    std::env::remove_var(env_name);
+    let redacted = client.to_redacted_toml().unwrap();
+    assert!(!redacted.contains(env_name), "{redacted}");
+    assert!(!redacted.contains("env_secret_password"), "{redacted}");
+    assert!(redacted.contains("****"), "{redacted}");
+}
+
+#[test]
+fn to_redacted_toml_hides_ssr_auth_prefix() {
+    let config = eggress_embed::EggressConfig::from_toml_str(
+        r#"
+version = 1
+
+[[listeners]]
+name = "ssr-in"
+bind = "127.0.0.1:0"
+protocols = ["ssr"]
+
+[listeners.ssr]
+auth_prefix = "ssr_secret_prefix"
+"#,
+    )
+    .unwrap();
+    let redacted = config.to_redacted_toml().unwrap();
+    assert!(!redacted.contains("ssr_secret_prefix"), "{redacted}");
+    assert!(redacted.contains("****"), "{redacted}");
+}
