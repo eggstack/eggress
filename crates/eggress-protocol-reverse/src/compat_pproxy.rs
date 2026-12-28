@@ -541,6 +541,7 @@ impl PproxyBackwardServer {
         let external_target = config.socks5_target.clone();
         tasks.spawn(async move {
             let mut relays = JoinSet::new();
+            let mut pending_external = 0usize;
             loop {
                 tokio::select! {
                     result = external_listener.accept() => {
@@ -551,10 +552,25 @@ impl PproxyBackwardServer {
                                 continue;
                             }
                         };
+                        if pending_external >= config.max_pending_external {
+                            debug!(
+                                %peer,
+                                pending = pending_external,
+                                max = config.max_pending_external,
+                                "pproxy backward external client rejected: max_pending_external reached"
+                            );
+                            drop(external);
+                            continue;
+                        }
+                        pending_external += 1;
                         let control = tokio::select! {
                             value = control_rx.recv() => value,
-                            _ = external_cancel.cancelled() => break,
+                            _ = external_cancel.cancelled() => {
+                                drop(external);
+                                break;
+                            },
                         };
+                        pending_external -= 1;
                         let Some(control) = control else { break };
                         let timeout = config.read_timeout_ms;
                         let target = external_target.clone();
@@ -572,6 +588,11 @@ impl PproxyBackwardServer {
                                 debug!(%peer, %error, "pproxy backward relay finished with error");
                             }
                         });
+                    }
+                    Some(joined) = relays.join_next(), if !relays.is_empty() => {
+                        if let Err(error) = joined {
+                            debug!(%error, "pproxy backward relay task failed");
+                        }
                     }
                     _ = external_cancel.cancelled() => break,
                 }
@@ -737,35 +758,42 @@ async fn read_socks5_connect_reply(stream: &mut TcpStream) -> Result<(), Protoco
 /// Send a SOCKS5 CONNECT request through the channel to inform the worker
 /// of the destination it should reach. The worker dials that target via its
 /// `-r` upstream chain and relays bytes back through the channel.
+fn encode_socks5_connect_request(host: &str, port: u16) -> Result<Vec<u8>, ProtocolError> {
+    let mut out = Vec::with_capacity(4 + host.len() + 2);
+    out.extend_from_slice(&[0x05, 0x01, 0x00]);
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ipv4)) => {
+            out.push(0x01);
+            out.extend_from_slice(&ipv4.octets());
+        }
+        Ok(std::net::IpAddr::V6(ipv6)) => {
+            out.push(0x04);
+            out.extend_from_slice(&ipv6.octets());
+        }
+        Err(_) => {
+            let bytes = host.as_bytes();
+            if bytes.len() > usize::from(u8::MAX) {
+                return Err(ProtocolError::ConfigInvalid(format!(
+                    "SOCKS5 target host too long: {}",
+                    bytes.len()
+                )));
+            }
+            out.push(0x03);
+            out.push(bytes.len() as u8);
+            out.extend_from_slice(bytes);
+        }
+    }
+    out.extend_from_slice(&port.to_be_bytes());
+    Ok(out)
+}
+
 async fn reply_socks5_connect(
     stream: &mut TcpStream,
     host: &str,
     port: u16,
 ) -> Result<(), ProtocolError> {
-    // CONNECT request header
-    stream.write_all(&[0x05, 0x01, 0x00]).await?;
-    // ATYP + address
-    let parsed_host: std::net::IpAddr = host
-        .parse()
-        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-    if let std::net::IpAddr::V4(ipv4) = parsed_host {
-        stream.write_all(&[0x01]).await?;
-        stream.write_all(&ipv4.octets()).await?;
-    } else if let std::net::IpAddr::V6(ipv6) = parsed_host {
-        stream.write_all(&[0x04]).await?;
-        stream.write_all(&ipv6.octets()).await?;
-    } else {
-        let bytes = host.as_bytes();
-        if bytes.len() > 255 {
-            return Err(ProtocolError::ConfigInvalid(format!(
-                "SOCKS5 target host too long: {}",
-                bytes.len()
-            )));
-        }
-        stream.write_all(&[0x03, bytes.len() as u8]).await?;
-        stream.write_all(bytes).await?;
-    }
-    stream.write_all(&port.to_be_bytes()).await?;
+    let request = encode_socks5_connect_request(host, port)?;
+    stream.write_all(&request).await?;
     stream.flush().await?;
     Ok(())
 }
@@ -1000,6 +1028,80 @@ mod tests {
                 port: self.0.port(),
             }
         }
+    }
+
+    #[test]
+    fn socks5_connect_request_encodes_domains_as_domain_atyp() {
+        let encoded = encode_socks5_connect_request("example.com", 443).unwrap();
+        assert_eq!(&encoded[..3], &[0x05, 0x01, 0x00]);
+        assert_eq!(encoded[3], 0x03);
+        assert_eq!(encoded[4], "example.com".len() as u8);
+        assert_eq!(&encoded[5..5 + "example.com".len()], b"example.com");
+        assert_eq!(&encoded[5 + "example.com".len()..], &443u16.to_be_bytes());
+
+        let ipv4 = encode_socks5_connect_request("127.0.0.1", 80).unwrap();
+        assert_eq!(ipv4[3], 0x01);
+        assert_eq!(&ipv4[4..8], &[127, 0, 0, 1]);
+        assert_eq!(&ipv4[8..10], &80u16.to_be_bytes());
+
+        let ipv6 = encode_socks5_connect_request("::1", 80).unwrap();
+        assert_eq!(ipv6[3], 0x04);
+        assert_eq!(
+            &ipv6[4..20],
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+        );
+        assert_eq!(&ipv6[20..22], &80u16.to_be_bytes());
+
+        let too_long = format!("{}.example", "a".repeat(250));
+        assert!(encode_socks5_connect_request(&too_long, 80).is_err());
+    }
+
+    #[tokio::test]
+    async fn max_pending_external_zero_rejects_external_without_pairing() {
+        let control_addr = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let external_addr = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let server = PproxyBackwardServer::new(PproxyBackwardServerConfig {
+            control_bind: control_addr,
+            external_bind: external_addr,
+            max_pending_external: 0,
+            read_timeout_ms: 2_000,
+            ..Default::default()
+        });
+        let cancel = server.cancel_token();
+        let task = tokio::spawn(server.run());
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let mut external = loop {
+            match TcpStream::connect(external_addr).await {
+                Ok(stream) => break stream,
+                Err(error) if tokio::time::Instant::now() < deadline => {
+                    debug!(%error, "waiting for backward external listener in test");
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Err(error) => panic!("backward external listener did not start: {error}"),
+            }
+        };
+        let mut buf = [0u8; 8];
+        let n = tokio::time::timeout(Duration::from_secs(2), external.read(&mut buf))
+            .await
+            .expect("cap-zero external probe timed out")
+            .unwrap();
+        assert_eq!(n, 0, "cap-zero external must be dropped without pairing");
+
+        cancel.cancel();
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
     }
 
     #[test]

@@ -9,6 +9,10 @@ use tokio::net::TcpListener;
 
 static INIT: Once = Once::new();
 
+// `clear_h2_pool_registries` resets process-global H2 pools; tests that assert
+// physical connection reuse must not overlap with it.
+static H2_POOL_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn install_crypto() {
     INIT.call_once(|| {
         eggress_transport_tls::install_default_crypto_provider();
@@ -1980,6 +1984,7 @@ upstream_group = "tcp-upstream"
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn h2_hop_zero_same_policy_reuses_physical_connection() {
+    let _pool_guard = H2_POOL_TEST_MUTEX.lock().await;
     install_crypto();
     let echo_addr = start_tcp_echo().await;
     let (h2_proxy_addr, accepted_connections) = start_h2_connect_proxy_counted().await;
@@ -2079,6 +2084,7 @@ upstream_group = "tcp-upstream"
 async fn h2_hop_zero_local_bind_honors_source_socket() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    let _pool_guard = H2_POOL_TEST_MUTEX.lock().await;
     install_crypto();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy_addr = listener.local_addr().unwrap();

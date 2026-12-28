@@ -113,10 +113,30 @@ pub fn parse_pproxy_version(output: &str) -> Result<ReleaseVersion, String> {
 
 /// Execute a staged candidate and capture its version output.
 pub fn run_candidate_version(exe: &Path, arg: &str) -> Result<String, String> {
-    let output = Command::new(exe)
-        .arg(arg)
-        .output()
-        .map_err(|e| format!("failed to execute staged candidate {}: {e}", exe.display()))?;
+    // A staged script or binary can briefly report ETXTBSY when another thread
+    // in this process forks while the staged file is still open for writing:
+    // the child inherits the write descriptor until it execs. Retry only that
+    // transient error with a short, bounded wait.
+    const MAX_ATTEMPTS: u32 = 10;
+    let mut attempt = 0;
+    let output = loop {
+        match Command::new(exe).arg(arg).output() {
+            Ok(output) => break output,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && attempt + 1 < MAX_ATTEMPTS =>
+            {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(error) => {
+                return Err(format!(
+                    "failed to execute staged candidate {}: {error}",
+                    exe.display()
+                ));
+            }
+        }
+    };
     if !output.status.success() {
         return Err(format!(
             "staged candidate {} exited with {}",
@@ -257,6 +277,36 @@ mod tests {
         assert!(parse_pproxy_version("pproxy 1.2.3").is_err());
         assert!(parse_eggress_version("eggress 1.2.3\neggress 1.2.3").is_err());
         assert!(parse_eggress_version("").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_candidate_version_retries_transient_text_file_busy() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "eggress-verify-busy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("eggress");
+        std::fs::write(&exe, b"#!/bin/sh\necho 'eggress 9.9.9'\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        // Keep the script open for writing while the candidate is executed;
+        // on Unix this yields ETXTBSY until the descriptor closes.
+        let writer = std::fs::OpenOptions::new().write(true).open(&exe).unwrap();
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            drop(writer);
+        });
+        let output = run_candidate_version(&exe, "version").unwrap();
+        assert_eq!(output.trim(), "eggress 9.9.9");
+        releaser.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

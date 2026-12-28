@@ -978,11 +978,11 @@ mod tests {
         // Test-only mutation-sensitivity control (no production API change):
         // when both executors deliberately share the same `Arc<ClientConfig>`
         // — and therefore the same policy-scoped H2 pool registry — the
-        // server must observe two TLS accepts but exactly one successful H2
+        // server must observe exactly one TLS accept and one successful H2
         // handshake, because executor B reuses executor A's pooled physical
-        // session and discards its candidate TLS stream before H2 handshake.
-        // This proves the strengthened regression above is sensitive: it
-        // distinguishes pool reuse (1 H2 handshake) from isolation (2).
+        // session without dialing a throwaway TLS candidate. This proves the
+        // strengthened regression above is sensitive: it distinguishes pool
+        // reuse (1 TLS accept, 1 H2 handshake) from isolation (2, 2).
         eggress_transport_tls::install_default_crypto_provider();
         let (server_cert_pem, server_key_pem) = generate_cert_and_key(&["127.0.0.1"]);
         let counters = std::sync::Arc::new(TlsH2ServerCounters::new());
@@ -1028,16 +1028,16 @@ mod tests {
         .expect("executor B must complete within timeout")
         .expect("executor B must succeed via the shared pooled session");
 
-        wait_for_counter(&counters.tls_accepts, 2, true).await;
-        // Give the server a bounded window to (not) perform a second H2
-        // handshake; reuse must not create one.
+        wait_for_counter(&counters.tls_accepts, 1, true).await;
+        // Give the server a bounded window to (not) accept another TLS
+        // connection or perform a second H2 handshake; reuse must skip both.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        assert!(
+        assert_eq!(
             counters
                 .tls_accepts
-                .load(std::sync::atomic::Ordering::Relaxed)
-                >= 2,
-            "both executors must have completed TLS even when sharing one H2 session"
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "shared physical H2 reuse must not dial a throwaway TLS candidate"
         );
         assert_eq!(
             counters

@@ -213,30 +213,45 @@ impl UdpAssociation {
                     }
                 }
             }
-            UdpAssociationKind::Socks5 { socket, .. } => {
+            UdpAssociationKind::Socks5 {
+                socket, relay_addr, ..
+            } => {
                 let mut tmp = vec![0u8; OUTBOUND_MAX_DATAGRAM_SIZE];
-                let (n, _) = tokio::select! {
-                    result = socket.recv_from(&mut tmp) => {
-                        result.map_err(|e| OutboundError::Runtime(format!("udp upstream recv failed: {e}")))?
+                loop {
+                    let (n, peer) = tokio::select! {
+                        result = socket.recv_from(&mut tmp) => {
+                            result.map_err(|e| OutboundError::Runtime(format!("udp upstream recv failed: {e}")))?
+                        }
+                        _ = self.inner.cancel.cancelled() => {
+                            return Err(OutboundError::Runtime("udp association closed during recv".to_string()));
+                        }
+                    };
+                    // Fixed-target semantics: only the negotiated relay and a
+                    // datagram carrying the association's target are valid.
+                    if peer != *relay_addr {
+                        continue;
                     }
-                    _ = self.inner.cancel.cancelled() => {
-                        return Err(OutboundError::Runtime("udp association closed during recv".to_string()));
+                    let req =
+                        eggress_protocol_socks::socks5::udp_codec::decode_socks5_udp_datagram(
+                            &tmp[..n],
+                        )
+                        .map_err(|e| {
+                            OutboundError::Runtime(format!("udp upstream decode failed: {e}"))
+                        })?;
+                    if !eggress_udp::socks_addr_equivalent(&req.target, &self.inner.target) {
+                        continue;
                     }
-                };
-                let req = eggress_protocol_socks::socks5::udp_codec::decode_socks5_udp_datagram(
-                    &tmp[..n],
-                )
-                .map_err(|e| OutboundError::Runtime(format!("udp upstream decode failed: {e}")))?;
-                let payload = req.payload;
-                if payload.len() > buf.len() {
-                    return Err(OutboundError::Config(format!(
-                        "udp payload {} exceeds receive buffer {}",
-                        payload.len(),
-                        buf.len()
-                    )));
+                    let payload = req.payload;
+                    if payload.len() > buf.len() {
+                        return Err(OutboundError::Config(format!(
+                            "udp payload {} exceeds receive buffer {}",
+                            payload.len(),
+                            buf.len()
+                        )));
+                    }
+                    buf[..payload.len()].copy_from_slice(payload);
+                    return Ok(payload.len());
                 }
-                buf[..payload.len()].copy_from_slice(payload);
-                Ok(payload.len())
             }
         }
     }
@@ -462,5 +477,81 @@ pub(crate) fn map_socks5_upstream_error(
         UdpUpstreamError::MalformedSocksReply
         | UdpUpstreamError::UdpRelayAddressInvalid
         | UdpUpstreamError::Io(_) => OutboundError::Runtime(e.to_string()),
+    }
+}
+
+#[cfg(all(test, feature = "udp"))]
+mod tests {
+    use super::*;
+    use eggress_protocol_socks::socks5::server::SocksAddr;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    fn encode(target: &SocksAddr, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        eggress_protocol_socks::socks5::udp_codec::encode_socks5_udp_datagram(
+            target, payload, &mut out,
+        )
+        .unwrap();
+        out
+    }
+
+    #[tokio::test]
+    async fn socks5_recv_ignores_spoofed_sender_and_wrong_target() {
+        let relay = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let relay_addr = relay.local_addr().unwrap();
+        let spoof = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let assoc_socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let target = SocksAddr::IPv4([127, 0, 0, 1], 5353);
+        let other = SocksAddr::IPv4([127, 0, 0, 1], 5354);
+
+        let control_cancel = tokio_util::sync::CancellationToken::new();
+        let control_task = tokio::spawn(async {});
+        let live_count = Arc::new(AtomicU64::new(0));
+        let assoc = UdpAssociation::new_socks5(
+            Arc::new(assoc_socket),
+            relay_addr,
+            target.clone(),
+            control_cancel,
+            control_task,
+            live_count.clone(),
+        );
+        assert_eq!(live_count.load(Ordering::Acquire), 1);
+        let assoc_addr = assoc.local_addr().unwrap();
+
+        // A valid SOCKS5 datagram from the wrong sender is ignored.
+        spoof
+            .send_to(&encode(&target, b"spoofed"), assoc_addr)
+            .await
+            .unwrap();
+        assert!(assoc
+            .recv_timeout(&mut [0u8; 64], Duration::from_millis(50))
+            .await
+            .is_err());
+
+        // A datagram from the negotiated relay for another target is ignored.
+        relay
+            .send_to(&encode(&other, b"wrong-target"), assoc_addr)
+            .await
+            .unwrap();
+        assert!(assoc
+            .recv_timeout(&mut [0u8; 64], Duration::from_millis(50))
+            .await
+            .is_err());
+
+        // Relay + fixed target delivers the payload.
+        relay
+            .send_to(&encode(&target, b"payload"), assoc_addr)
+            .await
+            .unwrap();
+        let mut buf = [0u8; 64];
+        let n = assoc
+            .recv_timeout(&mut buf, Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert_eq!(&buf[..n], b"payload");
+        assoc.close();
+        assert!(assoc.is_closed());
     }
 }

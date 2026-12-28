@@ -15,6 +15,15 @@ type HandshakeFuture<'a> = Pin<
     >,
 >;
 
+/// A boxed future that resolves to an optional reused connection.
+type ReuseFuture<'a> = Pin<
+    Box<
+        dyn Future<Output = Result<Option<BoxStream>, Box<dyn std::error::Error + Send + Sync>>>
+            + Send
+            + 'a,
+    >,
+>;
+
 /// Errors that can occur during chain execution.
 #[derive(Debug, thiserror::Error)]
 pub enum ChainError {
@@ -99,6 +108,23 @@ pub trait HopHandler: Send + Sync {
         hop: &'a ProxyHopSpec,
         hop_index: usize,
     ) -> HandshakeFuture<'a>;
+
+    /// Attempt to reuse an already-established pooled connection for this
+    /// hop instead of dialing a fresh transport.
+    ///
+    /// Returning `Ok(None)` means no reusable connection is available and
+    /// chain execution will dial and handshake normally. Implementations must
+    /// only return a stream that is already equivalent to the completed
+    /// handshake for `target` within this hop's pool scope; the chain engine
+    /// then skips hop-zero connect, TLS wrapping and `handshake`.
+    fn try_reuse<'a>(
+        &'a self,
+        _target: &'a TargetAddr,
+        _hop: &'a ProxyHopSpec,
+        _hop_index: usize,
+    ) -> ReuseFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// Resolved TLS ownership for a single proxy hop.
@@ -287,6 +313,13 @@ impl ChainExecutor {
         };
         let first_hop_addr = endpoint_to_target_addr(&first_hop.endpoint)?;
 
+        let first_application_protocols = application_protocols(&first_hop.protocols);
+        let first_handler = if first_application_protocols.is_empty() {
+            None
+        } else {
+            Some(find_handler(&self.handlers, &first_application_protocols)?)
+        };
+        let mut hop_zero_reused = false;
         let mut metadata = ConnectionMetadata::default();
         let mut current_stream: BoxStream = if first_hop.protocols.contains(&ProtocolSpec::Http3)
             || first_hop.protocols.contains(&ProtocolSpec::Quic)
@@ -328,32 +361,64 @@ impl ChainExecutor {
                 });
             }
         } else {
-            let local_bind = first_hop
-                .local_bind
-                .as_deref()
-                .map(|value| {
-                    value.parse().map_err(|e| ChainError::InvalidChain {
-                        reason: format!("hop 0: invalid local bind '{value}': {e}"),
+            let mut reused = None;
+            if let Some(handler) = first_handler {
+                let owns_tls = matches!(
+                    resolve_tls_ownership(first_hop, Some(handler)),
+                    HopTlsOwnership::TransportOwned | HopTlsOwnership::HandlerOwned(_)
+                );
+                // Mirror the validation the ordinary hop loop performs so a
+                // reuse hit can never mask a TLS configuration error.
+                let reuse_eligible = if first_hop.tls && !owns_tls {
+                    self.tls_wrapper.is_some()
+                        && (!first_hop.insecure
+                            || self.insecure_shared_tls_config.is_some()
+                            || cfg!(feature = "insecure-tls"))
+                } else {
+                    !first_hop.insecure || owns_tls
+                };
+                if reuse_eligible {
+                    reused = handler
+                        .try_reuse(&first_target, first_hop, 0)
+                        .await
+                        .map_err(|e| ChainError::HandshakeFailed {
+                            hop_index: 0,
+                            protocol: format_protocols(&first_hop.protocols),
+                            source: e,
+                        })?;
+                }
+            }
+            if let Some(stream) = reused {
+                hop_zero_reused = true;
+                stream
+            } else {
+                let local_bind = first_hop
+                    .local_bind
+                    .as_deref()
+                    .map(|value| {
+                        value.parse().map_err(|e| ChainError::InvalidChain {
+                            reason: format!("hop 0: invalid local bind '{value}': {e}"),
+                        })
                     })
-                })
-                .transpose()?;
-            let (stream, socket_metadata) = self
-                .direct_connector
-                .connect_with_options_and_metadata(
-                    &first_hop_addr,
-                    &ConnectOptions {
-                        local_bind,
-                        ..Default::default()
-                    },
-                )
-                .await
-                .map_err(|e| ChainError::ConnectFailed {
-                    hop_index: 0,
-                    endpoint: first_hop_addr.to_string(),
-                    source: e,
-                })?;
-            metadata = socket_metadata;
-            stream
+                    .transpose()?;
+                let (stream, socket_metadata) = self
+                    .direct_connector
+                    .connect_with_options_and_metadata(
+                        &first_hop_addr,
+                        &ConnectOptions {
+                            local_bind,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .map_err(|e| ChainError::ConnectFailed {
+                        hop_index: 0,
+                        endpoint: first_hop_addr.to_string(),
+                        source: e,
+                    })?;
+                metadata = socket_metadata;
+                stream
+            }
         };
 
         for (i, hop) in chain.iter().enumerate() {
@@ -403,13 +468,15 @@ impl ChainExecutor {
                         reason: format!("hop {i}: insecure=true requires the insecure-tls feature"),
                     });
                 }
-                current_stream = wrapper(current_stream, server_name, alpn, insecure)
-                    .await
-                    .map_err(|e| ChainError::HandshakeFailed {
-                        hop_index: i,
-                        protocol: "tls".to_string(),
-                        source: e,
-                    })?;
+                if !(i == 0 && hop_zero_reused) {
+                    current_stream = wrapper(current_stream, server_name, alpn, insecure)
+                        .await
+                        .map_err(|e| ChainError::HandshakeFailed {
+                            hop_index: i,
+                            protocol: "tls".to_string(),
+                            source: e,
+                        })?;
+                }
             } else if hop.insecure && !hop.tls && !owns_tls {
                 return Err(ChainError::InvalidChain {
                     reason: format!("hop {i}: insecure=true requires tls=true"),
@@ -429,14 +496,16 @@ impl ChainExecutor {
                 continue;
             };
 
-            current_stream = handler
-                .handshake(current_stream, &next_target, hop, i)
-                .await
-                .map_err(|e| ChainError::HandshakeFailed {
-                    hop_index: i,
-                    protocol: format_protocols(&hop.protocols),
-                    source: e,
-                })?;
+            if !(i == 0 && hop_zero_reused) {
+                current_stream = handler
+                    .handshake(current_stream, &next_target, hop, i)
+                    .await
+                    .map_err(|e| ChainError::HandshakeFailed {
+                        hop_index: i,
+                        protocol: format_protocols(&hop.protocols),
+                        source: e,
+                    })?;
+            }
             // Hop-zero SSH sessions and H2 connections may come from a cache
             // and discard this execution's candidate TCP socket. Never expose
             // that candidate's addresses as the active transport metadata.
@@ -2063,5 +2132,60 @@ mod tests {
             executor.hop_tls_ownership(&unknown),
             Err(ChainError::InvalidChain { .. })
         ));
+    }
+
+    struct ReusingHandler {
+        stream: std::sync::Mutex<Option<BoxStream>>,
+    }
+
+    impl HopHandler for ReusingHandler {
+        fn protocol(&self) -> ProtocolSpec {
+            ProtocolSpec::Http2
+        }
+
+        fn handshake<'a>(
+            &'a self,
+            _stream: BoxStream,
+            _target: &'a TargetAddr,
+            _hop: &'a ProxyHopSpec,
+            _hop_index: usize,
+        ) -> HandshakeFuture<'a> {
+            Box::pin(async move { Err("handshake should be skipped on reuse".into()) })
+        }
+
+        fn try_reuse<'a>(
+            &'a self,
+            _target: &'a TargetAddr,
+            _hop: &'a ProxyHopSpec,
+            _hop_index: usize,
+        ) -> ReuseFuture<'a> {
+            let stream = self.stream.lock().unwrap().take();
+            Box::pin(async move { Ok(stream) })
+        }
+    }
+
+    #[tokio::test]
+    async fn hop_zero_reuse_skips_dial_and_handshake() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (reused_client, mut reused_peer) = tokio::io::duplex(64);
+        let handler = ReusingHandler {
+            stream: std::sync::Mutex::new(Some(Box::new(reused_client))),
+        };
+        // A closed port proves no dial happens on a reuse hit.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let hop = make_hop(ProtocolSpec::Http2, &addr.ip().to_string(), addr.port());
+        let executor = ChainExecutor::new(vec![Box::new(handler)]);
+        let (mut stream, metadata) = executor
+            .execute_with_metadata(&[hop], &make_target("example.com", 80))
+            .await
+            .expect("reuse must bypass dial and handshake");
+        assert_eq!(metadata.peer_addr(), None);
+        reused_peer.write_all(b"ok").await.unwrap();
+        let mut buf = [0u8; 2];
+        stream.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"ok");
     }
 }

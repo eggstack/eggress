@@ -975,7 +975,8 @@ fn strict_pproxy_args(
     } else {
         eggress_pproxy_compat::PproxyArgs::parse(raw)
             .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?
-    };
+    }
+    .with_default_listener_if_missing();
     eggress_pproxy_compat::validate_invocation(&parsed)
         .map_err(|e| PyValueError::new_err(format!("pproxy argument error: {e}")))?;
     Ok(parsed)
@@ -991,9 +992,9 @@ pub(crate) fn translate_pproxy_args(
         .map(|i| args.get_item(i)?.extract::<String>())
         .collect::<PyResult<_>>()?;
 
-    let parsed = eggress_pproxy_compat::PproxyArgs::parse(&raw).map_err(|e| {
-        UnsupportedFeatureError::new_err(format!("failed to parse pproxy args: {e}"))
-    })?;
+    let parsed = eggress_pproxy_compat::PproxyArgs::parse(&raw)
+        .map_err(|e| UnsupportedFeatureError::new_err(format!("failed to parse pproxy args: {e}")))?
+        .with_default_listener_if_missing();
 
     let output = py
         .detach(|| eggress_pproxy_compat::translate_pproxy_args(&parsed))

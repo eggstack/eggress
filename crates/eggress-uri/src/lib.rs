@@ -228,27 +228,71 @@ pub struct RedactedUri<'a> {
 /// [`syntax::find_userinfo_separator`] owns `@` detection for both native
 /// and compatibility diagnostics.
 pub fn redact_proxy_uri(uri: &str) -> String {
-    let redacted = if let Some(scheme_end) = uri.find("://") {
-        let after_scheme = &uri[scheme_end + 3..];
-        match syntax::find_userinfo_separator(after_scheme) {
-            Some(at_pos) => format!(
-                "{}****@{}",
-                &uri[..scheme_end + 3],
-                &after_scheme[at_pos + 1..]
-            ),
-            None => uri.to_string(),
-        }
+    let redacted = if uri.contains("://") {
+        redact_scheme_hops(uri)
     } else {
         // No `://` — still redact `user:pass@host` style credentials so
         // raw `user:pass@host` or base64-decoded blobs never leak when
         // callers fallback via `unwrap_or_else(|_| redact_proxy_uri(uri))`.
-        match syntax::find_userinfo_separator(uri) {
-            // Conservative: any `@` outside brackets may carry userinfo
-            Some(at_pos) => format!("****@{}", &uri[at_pos + 1..]),
+        // The scan is bounded to the authority so an `@` in a query/path
+        // is preserved; the raw last-`@` fallback still masks malformed
+        // bracket forms whose unmatched bracket hides the separator.
+        let authority_end = uri.find(['/', '?', '#']).unwrap_or(uri.len());
+        let authority = &uri[..authority_end];
+        match syntax::find_userinfo_separator(authority).or_else(|| authority.rfind('@')) {
+            Some(at_pos) => format!("****@{}{}", &authority[at_pos + 1..], &uri[authority_end..]),
             None => uri.to_string(),
         }
     };
     mask_uri_fragment(redacted)
+}
+
+/// Whether a raw `scheme` token list includes SSH. SSH userinfo may carry an
+/// absolute private-key path (`user::/path/to/key@host`), so `/` does not
+/// terminate the authority for SSH hops.
+fn scheme_uses_ssh(scheme: &str) -> bool {
+    scheme
+        .split('+')
+        .any(|part| part.eq_ignore_ascii_case("ssh"))
+}
+
+/// Redact userinfo on every `scheme://` hop, bounding each scan to that hop's
+/// authority so query/path `@` characters are preserved verbatim.
+fn redact_scheme_hops(uri: &str) -> String {
+    let mut out = String::with_capacity(uri.len());
+    let mut rest = uri;
+    loop {
+        let Some(scheme_end) = rest.find("://") else {
+            out.push_str(rest);
+            break;
+        };
+        let after_scheme = scheme_end + 3;
+        let scheme = &rest[..scheme_end];
+        out.push_str(&rest[..after_scheme]);
+        let remainder = &rest[after_scheme..];
+        let authority_end = if scheme_uses_ssh(scheme) {
+            remainder.find(['?', '#']).unwrap_or(remainder.len())
+        } else {
+            remainder.find(['/', '?', '#']).unwrap_or(remainder.len())
+        };
+        // Bound at the `__` that introduces a following hop, not at an
+        // arbitrary `__` inside credentials such as a password or key path.
+        let next_hop_sep = remainder
+            .find("://")
+            .and_then(|next_scheme| remainder[..next_scheme].rfind("__"));
+        let hard_end = next_hop_sep.map_or(authority_end, |sep| sep.min(authority_end));
+        let authority = &remainder[..hard_end];
+        if let Some(at_pos) =
+            syntax::find_userinfo_separator(authority).or_else(|| authority.rfind('@'))
+        {
+            out.push_str("****@");
+            out.push_str(&authority[at_pos + 1..]);
+        } else {
+            out.push_str(authority);
+        }
+        rest = &remainder[hard_end..];
+    }
+    out
 }
 
 /// Replace any fragment with `#****` so RFC 3986 userinfo / pproxy SSR
@@ -411,38 +455,42 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
                 span: None,
             });
         };
+        let scheme = &before_at[..scheme_pos];
         let before_endpoint = &before_at[scheme_pos + 3..];
-        let base_endpoint = before_endpoint
-            .split_once('?')
-            .map_or(before_endpoint, |(endpoint, _)| endpoint);
-        let has_earlier_userinfo = before_endpoint.contains('@');
+        let before_authority_end = if scheme_uses_ssh(scheme) {
+            before_endpoint
+                .find(['?', '#'])
+                .unwrap_or(before_endpoint.len())
+        } else {
+            before_endpoint
+                .find(['/', '?', '#'])
+                .unwrap_or(before_endpoint.len())
+        };
+        let before_authority = &before_endpoint[..before_authority_end];
+        let earlier_at = find_at_outside_brackets(before_authority);
+        let base_endpoint_str =
+            earlier_at.map_or(before_authority, |at| &before_authority[at + 1..]);
         // Small per-hop speculative parse (1-3 hops typical); double parse is
         // bounded and keeps the @-heuristic without extra allocation.
-        let base_is_endpoint = parse_endpoint(base_endpoint).is_ok();
-        let trailing_bind_has_endpoint = before_endpoint
-            .rsplit_once('@')
-            .map(|(_, candidate)| {
-                parse_endpoint(candidate.split_once('?').map_or(candidate, |(ep, _)| ep)).is_ok()
-            })
-            .unwrap_or(false);
+        let base_endpoint = parse_endpoint(base_endpoint_str).ok();
+        let has_earlier_userinfo = earlier_at.is_some();
         let is_trailing_bind = if has_earlier_userinfo {
-            trailing_bind_has_endpoint
+            base_endpoint.is_some()
         } else {
             // Without earlier userinfo a single `@` is ambiguous:
             // `http://user:1234@127.0.0.1:8080` can be credentials (numeric
             // password) or a host:port endpoint plus an IPv4 trailing bind.
             let suffix_is_socket_addr = after_at.parse::<std::net::SocketAddr>().is_ok();
-            let base_host_is_ip = parse_endpoint(base_endpoint)
-                .ok()
-                .is_some_and(|endpoint| endpoint.host.parse::<std::net::IpAddr>().is_ok());
             if suffix_is_socket_addr {
-                // `IP:port@IP:port` is the canonical endpoint + bind form;
-                // keep it as a trailing bind. A domain-shaped left side
+                // `IP:port@IP:port` and dotted hostname endpoints are the
+                // endpoint + bind form; a username-shaped left side
                 // (`user:1234`) is far more likely to be credentials.
-                base_is_endpoint && base_host_is_ip
+                base_endpoint.as_ref().is_some_and(|endpoint| {
+                    endpoint.host.parse::<std::net::IpAddr>().is_ok() || endpoint.host.contains('.')
+                }) || (base_endpoint.is_some() && base_endpoint_str.starts_with('['))
             } else {
                 // Bare-IP bind suffixes (`@127.0.0.1`) remain binds.
-                base_is_endpoint
+                base_endpoint.is_some()
             }
         };
         let has_userinfo = !is_trailing_bind;
@@ -503,9 +551,20 @@ fn parse_hop(hop_str: &str, _hop_index: usize) -> Result<ProxyHopSpec, UriParseE
         });
     }
 
+    // The userinfo separator lives in the authority; an `@` in the query,
+    // plugin path, or fragment is data, never credentials. SSH key-path
+    // credentials may contain `/`, so SSH bounds only at query/fragment.
+    let authority_end = if protocols.contains(&ProtocolSpec::Ssh) {
+        after_scheme.find(['?', '#']).unwrap_or(after_scheme.len())
+    } else {
+        after_scheme
+            .find(['/', '?', '#'])
+            .unwrap_or(after_scheme.len())
+    };
+    let authority = &after_scheme[..authority_end];
     let (credentials, endpoint_and_query) =
-        if let Some(at_pos) = find_at_outside_brackets(after_scheme) {
-            let userinfo = &after_scheme[..at_pos];
+        if let Some(at_pos) = find_at_outside_brackets(authority) {
+            let userinfo = &authority[..at_pos];
             let rest = &after_scheme[at_pos + 1..];
             let creds = parse_credentials(userinfo, &protocols)?;
             (Some(creds), rest)
@@ -865,6 +924,67 @@ mod tests {
     }
 
     #[test]
+    fn test_redact_proxy_uri_bounds_userinfo_to_authority() {
+        assert_eq!(
+            redact_proxy_uri("http://proxy:8080?rule=user@example.com"),
+            "http://proxy:8080?rule=user@example.com"
+        );
+        assert_eq!(
+            redact_proxy_uri("http://proxy:8080?rule=a@b"),
+            "http://proxy:8080?rule=a@b"
+        );
+        assert_eq!(
+            redact_proxy_uri("http://user:pass@proxy:8080?rule=a@b"),
+            "http://****@proxy:8080?rule=a@b"
+        );
+        assert_eq!(
+            redact_proxy_uri("http://proxy:8080/path?x=a@b"),
+            "http://proxy:8080/path?x=a@b"
+        );
+    }
+
+    #[test]
+    fn test_redact_proxy_uri_masks_malformed_brackets() {
+        assert_eq!(
+            redact_proxy_uri("http://user:p[a@host:1080"),
+            "http://****@host:1080"
+        );
+        assert_eq!(redact_proxy_uri("user:p[a@host:1080"), "****@host:1080");
+        assert_eq!(
+            redact_proxy_uri("http://user:p{a@host:1080"),
+            "http://****@host:1080"
+        );
+    }
+
+    #[test]
+    fn test_redact_proxy_uri_redacts_each_chain_hop() {
+        assert_eq!(
+            redact_proxy_uri("socks5://u:p@a__http://u:p@b"),
+            "socks5://****@a__http://****@b"
+        );
+    }
+
+    #[test]
+    fn test_redact_proxy_uri_keeps_underscore_and_ssh_key_credentials_intact() {
+        assert_eq!(
+            redact_proxy_uri("http://us__er:pa__ss@proxy:8080"),
+            "http://****@proxy:8080"
+        );
+        assert_eq!(
+            redact_proxy_uri("http://us__er:pa__ss@a:1__http://u:p@b:2"),
+            "http://****@a:1__http://****@b:2"
+        );
+        assert_eq!(
+            redact_proxy_uri("ssh://user::/tmp/id__ed25519@proxy.example:22"),
+            "ssh://****@proxy.example:22"
+        );
+        assert_eq!(
+            redact_proxy_uri("ssh://user::/tmp/id__ed25519@a:22__http://u:p@b:8080"),
+            "ssh://****@a:22__http://****@b:8080"
+        );
+    }
+
+    #[test]
     fn test_simple_http() {
         let result = parse_proxy_chain("http://host:8080").unwrap();
         assert_eq!(result.hops.len(), 1);
@@ -1220,6 +1340,78 @@ mod tests {
         assert_eq!(hop.endpoint.port, 1234);
         assert!(hop.credentials.is_none());
         assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1:5678"));
+    }
+
+    #[test]
+    fn test_hostname_endpoint_with_socket_trailing_bind_is_bind() {
+        let spec = parse_proxy_chain("http://proxy.example:8080@127.0.0.1:5678").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy.example");
+        assert_eq!(hop.endpoint.port, 8080);
+        assert!(hop.credentials.is_none());
+        assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1:5678"));
+    }
+
+    #[test]
+    fn test_query_at_sign_is_not_userinfo() {
+        let spec = parse_proxy_chain("http://proxy:8080?rule=user@example.com").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy");
+        assert_eq!(hop.endpoint.port, 8080);
+        assert!(hop.credentials.is_none());
+        assert_eq!(hop.rule.as_deref(), Some("user@example.com"));
+
+        let spec = parse_proxy_chain("socks5://proxy:1080?rule=a@b:1234").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy");
+        assert_eq!(hop.endpoint.port, 1080);
+        assert!(hop.credentials.is_none());
+        assert_eq!(hop.rule.as_deref(), Some("a@b:1234"));
+
+        let spec = parse_proxy_chain("http://proxy:8080/?rule=user@example.com").unwrap();
+        assert_eq!(spec.hops[0].endpoint.host, "proxy");
+        assert_eq!(spec.hops[0].endpoint.port, 8080);
+        assert!(spec.hops[0].credentials.is_none());
+    }
+
+    #[test]
+    fn test_ssh_private_key_path_credentials_and_redaction() {
+        let spec = parse_proxy_chain("ssh://user::/tmp/id_ed25519@proxy.example:22").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy.example");
+        assert_eq!(hop.endpoint.port, 22);
+        let creds = hop.credentials.as_ref().expect("ssh key path credentials");
+        assert_eq!(creds.username, "user");
+        assert_eq!(creds.password, ":/tmp/id_ed25519");
+
+        let spec =
+            parse_proxy_chain("ssh://user::/tmp/id_ed25519@proxy.example:22?rule=user@example.com")
+                .unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy.example");
+        assert_eq!(hop.rule.as_deref(), Some("user@example.com"));
+        assert!(hop.credentials.is_some());
+
+        let spec =
+            parse_proxy_chain("ssh://user::/tmp/id_ed25519@proxy.example:22@127.0.0.1").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy.example");
+        assert_eq!(hop.endpoint.port, 22);
+        assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1"));
+    }
+
+    #[test]
+    fn test_trailing_bind_after_query_preserved() {
+        let spec =
+            parse_proxy_chain("http://user:pass@proxy:8080?rule=example/@127.0.0.1").unwrap();
+        let hop = &spec.hops[0];
+        assert_eq!(hop.endpoint.host, "proxy");
+        assert_eq!(hop.endpoint.port, 8080);
+        assert_eq!(
+            hop.credentials.as_ref().map(|c| c.username.as_str()),
+            Some("user")
+        );
+        assert_eq!(hop.local_bind.as_deref(), Some("127.0.0.1"));
     }
 
     #[test]

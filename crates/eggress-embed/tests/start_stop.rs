@@ -58,6 +58,68 @@ protocols = ["http"]
     handle.shutdown().await.unwrap();
 }
 
+#[tokio::test]
+async fn dropping_async_start_future_releases_listener() {
+    use std::future::Future;
+    use std::task::{Context, Waker};
+
+    for iteration in 0..3 {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = probe.local_addr().unwrap();
+        drop(probe);
+
+        let config = eggress_embed::EggressConfig::from_toml_str(&format!(
+            r#"
+version = 1
+
+[[listeners]]
+name = "http"
+bind = "{addr}"
+protocols = ["http"]
+"#
+        ))
+        .unwrap();
+
+        let mut start = Box::pin(eggress_embed::EggressService::new(config).start());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        assert!(
+            start.as_mut().poll(&mut cx).is_pending(),
+            "start must be pending immediately after first poll"
+        );
+
+        let ready_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(50))
+                .is_ok()
+            {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < ready_deadline,
+                "iteration {iteration}: listener did not start"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // Let the blocking thread complete its readiness send so the old
+        // implementation's token lands in the dropped oneshot message.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        drop(start);
+
+        let release_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            if std::net::TcpListener::bind(addr).is_ok() {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < release_deadline,
+                "iteration {iteration}: listener {addr} was not released after dropping start()"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+}
+
 #[test]
 fn multiple_listeners() {
     let config = eggress_embed::EggressConfig::from_toml_str(

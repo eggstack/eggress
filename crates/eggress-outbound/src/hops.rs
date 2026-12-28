@@ -18,6 +18,15 @@ pub(crate) type HandshakeFuture<'a> = std::pin::Pin<
     >,
 >;
 
+pub(crate) type ReuseFuture<'a> = std::pin::Pin<
+    Box<
+        dyn std::future::Future<
+                Output = Result<Option<BoxStream>, Box<dyn std::error::Error + Send + Sync>>,
+            > + Send
+            + 'a,
+    >,
+>;
+
 /// Adapts an origin-form request into the absolute-form request expected by
 /// pproxy's `httponly` upstream mode. The adapter is deliberately limited to
 /// the request headers; bodies are passed through unchanged.
@@ -406,6 +415,17 @@ impl HopHandler for TrojanHopHandler {
 }
 
 #[cfg(feature = "extended")]
+pub(crate) fn websocket_tunnel_url(hop: &eggress_uri::ProxyHopSpec) -> String {
+    let scheme = if hop.tls { "wss" } else { "ws" };
+    format!(
+        "{}://{}:{}",
+        scheme,
+        eggress_uri::syntax::format_host(&hop.endpoint.host),
+        hop.endpoint.port
+    )
+}
+
+#[cfg(feature = "extended")]
 pub(crate) struct WebSocketHopHandler;
 
 #[cfg(feature = "extended")]
@@ -421,9 +441,7 @@ impl HopHandler for WebSocketHopHandler {
         hop: &'a eggress_uri::ProxyHopSpec,
         _hop_index: usize,
     ) -> HandshakeFuture<'a> {
-        let use_tls = hop.tls;
-        let scheme = if use_tls { "wss" } else { "ws" };
-        let url = format!("{}://{}:{}", scheme, hop.endpoint.host, hop.endpoint.port);
+        let url = websocket_tunnel_url(hop);
         Box::pin(async move {
             let client = eggress_protocol_websocket::WebSocketTunnelClient::with_default_config();
             client
@@ -823,6 +841,56 @@ impl HopHandler for H2HopHandler {
             }
         })
     }
+
+    fn try_reuse<'a>(
+        &'a self,
+        target: &'a TargetAddr,
+        hop: &'a eggress_uri::ProxyHopSpec,
+        hop_index: usize,
+    ) -> ReuseFuture<'a> {
+        let pool_key = eggress_protocol_http::H2PoolKey::with_hop_index(
+            &hop.endpoint.host,
+            hop.endpoint.port,
+            hop.tls,
+            hop.server_name.as_deref(),
+            hop.credentials
+                .as_ref()
+                .map(|c| (c.username.as_str(), c.password.as_str())),
+            hop_index,
+        );
+        let target = target.clone();
+        let eligible = hop_index == 0 && hop.local_bind.is_none() && !hop.insecure;
+        let auth = hop
+            .credentials
+            .as_ref()
+            .map(|c| (c.username.clone(), c.password.clone()));
+        Box::pin(async move {
+            if !eligible {
+                return Ok(None);
+            }
+            let auth_ref = auth.as_ref().map(|(u, p)| (u.as_str(), p.as_str()));
+            let Some((send_stream, recv_stream, guard)) =
+                eggress_protocol_http::h2_connect_client_pooled_reuse_in_registry(
+                    &self.pool_registry,
+                    &target,
+                    auth_ref,
+                    &pool_key,
+                )
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+            else {
+                return Ok(None);
+            };
+            let inner = tokio::io::join(
+                eggress_protocol_http::H2StreamRead::new(recv_stream),
+                eggress_protocol_http::H2StreamWrite::new(send_stream),
+            );
+            Ok(Some(Box::new(PooledH2Stream {
+                inner,
+                _guard: guard,
+            }) as BoxStream))
+        })
+    }
 }
 
 pub fn target_to_socks_addr(
@@ -1003,6 +1071,53 @@ mod tests {
 
         assert_eq!(prefix_a.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(prefix_b.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn h2_hop_zero_try_reuse_returns_pooled_stream_without_new_peer() {
+        let handshakes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let handler = H2HopHandler {
+            pool_registry: std::sync::Arc::new(eggress_protocol_http::H2PoolRegistry::new()),
+        };
+        let hop = h2_hop();
+        let target: TargetAddr = "target.example:443".parse().unwrap();
+
+        let (stream, _server) = h2_pair(handshakes.clone()).await;
+        run_h2_handshake(&handler, stream, &hop, 0).await;
+        assert_eq!(handshakes.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        let reused = handler
+            .try_reuse(&target, &hop, 0)
+            .await
+            .expect("reuse lookup succeeds");
+        assert!(
+            reused.is_some(),
+            "idle pooled H2 connection must be reusable"
+        );
+        assert_eq!(handshakes.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        // Nested hop reuse is ineligible and must not open a new connection.
+        assert!(handler.try_reuse(&target, &hop, 1).await.unwrap().is_none());
+        assert_eq!(handshakes.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[cfg(feature = "extended")]
+    #[test]
+    fn websocket_tunnel_url_brackets_ipv6_hosts() {
+        let ipv6 = eggress_uri::parse_proxy_chain("ws://[::1]:8080")
+            .unwrap()
+            .hops
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(websocket_tunnel_url(&ipv6), "ws://[::1]:8080");
+        let tls_host = eggress_uri::parse_proxy_chain("ws+tls://proxy.example:443")
+            .unwrap()
+            .hops
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(websocket_tunnel_url(&tls_host), "wss://proxy.example:443");
     }
 
     fn http_only_target() -> TargetAddr {

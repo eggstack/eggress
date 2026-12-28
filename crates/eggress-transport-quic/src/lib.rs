@@ -253,6 +253,25 @@ impl QuicConnection {
     }
 }
 
+/// A pending QUIC connection whose TLS handshake has not completed yet.
+///
+/// Awaiting [`QuicIncoming::accept`] drives the handshake, so callers can spawn
+/// it as its own task and keep accepting new connections concurrently.
+pub struct QuicIncoming {
+    incoming: quinn::Incoming,
+}
+
+impl QuicIncoming {
+    /// Complete the QUIC handshake and return the established connection.
+    pub async fn accept(self) -> Result<QuicConnection, QuicError> {
+        let connection = self
+            .incoming
+            .await
+            .map_err(|e| QuicError::Connection(e.to_string()))?;
+        Ok(QuicConnection { inner: connection })
+    }
+}
+
 /// Reusable client connection cache keyed by one configured remote endpoint.
 ///
 /// A dual-stack host name keeps one UDP endpoint per resolved address family
@@ -546,20 +565,27 @@ impl QuicListener {
                 permit = permits.clone().acquire_owned() => permit,
                 _ = cancel.cancelled() => break,
             };
-            let connection = match incoming.await {
-                Ok(connection) => connection,
-                Err(error) => {
-                    tracing::debug!(%error, "QUIC connection handshake failed");
-                    continue;
-                }
-            };
-            let peer = connection.remote_address();
+            let incoming = QuicIncoming { incoming };
             let handler = handler.clone();
             let stream_permits = stream_permits.clone();
+            let cancel = cancel.clone();
             tokio::spawn(async move {
                 let _permit = permit;
+                // Drive the handshake in this task so one slow or stalled
+                // handshake cannot block the accept loop for other peers.
+                let connection = tokio::select! {
+                    result = incoming.accept() => match result {
+                        Ok(connection) => connection,
+                        Err(error) => {
+                            tracing::debug!(%error, "QUIC connection handshake failed");
+                            return;
+                        }
+                    },
+                    _ = cancel.cancelled() => return,
+                };
+                let peer = connection.remote_address();
                 loop {
-                    match connection.accept_bi().await {
+                    match connection.inner.accept_bi().await {
                         Ok((send, recv)) => {
                             let handler = handler.clone();
                             let stream_permits = stream_permits.clone();
@@ -587,22 +613,31 @@ impl QuicListener {
         Ok(())
     }
 
+    /// Accept a pending connection without completing its TLS handshake.
+    ///
+    /// Returns `None` when the listener is closed or `cancel` fires. Callers
+    /// that need to keep accepting concurrently can spawn
+    /// [`QuicIncoming::accept`] in a separate task.
+    pub async fn accept_incoming(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Option<QuicIncoming>, QuicError> {
+        let incoming = tokio::select! {
+            incoming = self.endpoint.accept() => incoming,
+            _ = cancel.cancelled() => return Ok(None),
+        };
+        Ok(incoming.map(|incoming| QuicIncoming { incoming }))
+    }
+
     /// Accept a connection for HTTP/3, leaving stream dispatch to the protocol layer.
     pub async fn accept_connection(
         &self,
         cancel: &CancellationToken,
     ) -> Result<Option<QuicConnection>, QuicError> {
-        let incoming = tokio::select! {
-            incoming = self.endpoint.accept() => incoming,
-            _ = cancel.cancelled() => return Ok(None),
-        };
-        let Some(incoming) = incoming else {
+        let Some(incoming) = self.accept_incoming(cancel).await? else {
             return Ok(None);
         };
-        let connection = incoming
-            .await
-            .map_err(|e| QuicError::Connection(e.to_string()))?;
-        Ok(Some(QuicConnection { inner: connection }))
+        Ok(Some(incoming.accept().await?))
     }
 
     /// Stop accepting new connections.
@@ -1002,6 +1037,136 @@ mod tests {
             );
         }
         client.close();
+    }
+
+    #[tokio::test]
+    async fn stalled_handshake_does_not_block_other_connections() {
+        let (certificate, key) = cert();
+        let listener = QuicListener::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            QuicServerConfig {
+                certificate_pem: certificate.into_bytes(),
+                private_key_pem: key.into_bytes(),
+                idle_timeout: DEFAULT_IDLE_TIMEOUT,
+                max_concurrent_streams: DEFAULT_MAX_STREAMS,
+                alpn_protocols: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cancel = CancellationToken::new();
+        let server = listener.clone();
+        let task_cancel = cancel.clone();
+        let task = tokio::spawn(async move {
+            server
+                .run(task_cancel, |mut stream, _peer| async move {
+                    let mut data = [0u8; 4];
+                    if stream.read_exact(&mut data).await.is_ok() {
+                        let _ = stream.write_all(&data).await;
+                    }
+                })
+                .await
+                .unwrap();
+        });
+
+        // UDP relay that forwards the stalled client's packets to the server
+        // but withholds server replies until released, keeping that handshake
+        // incomplete while the listener must keep accepting.
+        let relay_socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let relay_addr = relay_socket.local_addr().unwrap();
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let relay_release = release.clone();
+        let relay = tokio::spawn(async move {
+            let mut client_addr = None;
+            let mut held: Vec<Vec<u8>> = Vec::new();
+            let mut released = false;
+            let mut buf = [0u8; 2048];
+            loop {
+                if released {
+                    let Ok((len, from)) = relay_socket.recv_from(&mut buf).await else {
+                        break;
+                    };
+                    let target = if from == addr {
+                        client_addr
+                    } else {
+                        client_addr = Some(from);
+                        Some(addr)
+                    };
+                    if let Some(target) = target {
+                        let _ = relay_socket.send_to(&buf[..len], target).await;
+                    }
+                } else {
+                    tokio::select! {
+                        result = relay_socket.recv_from(&mut buf) => {
+                            let Ok((len, from)) = result else { break };
+                            if from == addr {
+                                held.push(buf[..len].to_vec());
+                            } else {
+                                client_addr = Some(from);
+                                let _ = relay_socket.send_to(&buf[..len], addr).await;
+                            }
+                        }
+                        _ = relay_release.notified() => {
+                            released = true;
+                            if let Some(client) = client_addr {
+                                for packet in held.drain(..) {
+                                    let _ = relay_socket.send_to(&packet, client).await;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let stalled = tokio::spawn(async move {
+            QuicClient::connect(
+                "127.0.0.1",
+                relay_addr.port(),
+                QuicClientConfig {
+                    insecure: true,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap()
+        });
+        // Let the relay forward the stalled client's Initial so the server's
+        // accept loop picks it up and awaits its handshake.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let direct = tokio::time::timeout(Duration::from_secs(2), async {
+            let client = QuicClient::connect(
+                "127.0.0.1",
+                addr.port(),
+                QuicClientConfig {
+                    insecure: true,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let mut stream = client.open_stream().await.unwrap();
+            stream.write_all(b"ping").await.unwrap();
+            let mut out = [0u8; 4];
+            stream.read_exact(&mut out).await.unwrap();
+            assert_eq!(&out, b"ping");
+            client
+        })
+        .await
+        .expect("direct connection must not wait for the stalled handshake");
+        direct.close();
+
+        release.notify_one();
+        let stalled = tokio::time::timeout(Duration::from_secs(5), stalled)
+            .await
+            .expect("stalled client must finish once relay releases")
+            .unwrap();
+        stalled.close();
+        relay.abort();
+        cancel.cancel();
+        task.await.unwrap();
     }
 }
 

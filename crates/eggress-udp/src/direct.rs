@@ -30,8 +30,12 @@ impl UdpTargetFlow {
         local_bind: SocketAddr,
         allow_private_egress: bool,
     ) -> Result<Self, UdpError> {
-        let socket = UdpSocket::bind(local_bind).await?;
         let resolved = resolve_target(&target, allow_private_egress).await?;
+        // A caller-supplied IPv4 loopback bind (the runtime default) cannot
+        // send to an IPv6 destination; select a family-compatible bind after
+        // resolution while preserving same-family operator binds.
+        let bind = crate::upstream_socks5::effective_udp_bind(local_bind, &resolved);
+        let socket = UdpSocket::bind(bind).await?;
         socket.connect(resolved).await?;
         Ok(Self {
             target,
@@ -201,6 +205,43 @@ mod tests {
         assert_eq!(&encoded[4..8], &[10, 0, 0, 1]);
         assert_eq!(&encoded[8..10], &80u16.to_be_bytes());
         assert_eq!(&encoded[10..], b"response data");
+    }
+
+    #[tokio::test]
+    async fn direct_flow_ipv6_target_uses_family_compatible_bind() {
+        let socket = match tokio::net::UdpSocket::bind("[::1]:0").await {
+            Ok(socket) => socket,
+            Err(error) => {
+                eprintln!("skipping IPv6 UDP test: cannot bind [::1]:0: {error}");
+                return;
+            }
+        };
+        let echo_addr = socket.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buf = [0u8; 65535];
+            while let Ok((n, peer)) = socket.recv_from(&mut buf).await {
+                let _ = socket.send_to(&buf[..n], peer).await;
+            }
+        });
+
+        let flow = UdpTargetFlow::new(
+            SocksAddr::IPv6(
+                [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+                echo_addr.port(),
+            ),
+            "127.0.0.1:0".parse().unwrap(),
+            true,
+        )
+        .await
+        .expect("IPv6 direct flow must select an IPv6 local bind");
+
+        flow.send(b"hello ipv6").await.unwrap();
+        let mut buf = [0u8; 64];
+        let n = tokio::time::timeout(std::time::Duration::from_secs(2), flow.recv(&mut buf))
+            .await
+            .expect("IPv6 echo timed out")
+            .unwrap();
+        assert_eq!(&buf[..n], b"hello ipv6");
     }
 
     #[tokio::test]

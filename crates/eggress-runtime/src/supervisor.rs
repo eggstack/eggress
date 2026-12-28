@@ -1103,8 +1103,8 @@ impl ServiceSupervisor {
                     tasks.spawn(async move {
                         let active_streams = Arc::new(AtomicU64::new(0));
                         loop {
-                            let connection = match listener.accept_connection(&listener_cancel).await {
-                                Ok(Some(connection)) => connection,
+                            let incoming = match listener.accept_incoming(&listener_cancel).await {
+                                Ok(Some(incoming)) => incoming,
                                 Ok(None) => break,
                                 Err(error) => {
                                     tracing::debug!(%error, listener = %listener_name, "H3 connection failed");
@@ -1131,6 +1131,16 @@ impl ServiceSupervisor {
                             #[cfg(feature = "ssh")]
                             let listener_ssh_sessions_for_connection = listener_ssh_sessions.clone();
                             conn_tasks.spawn(async move {
+                                let connection = tokio::select! {
+                                    result = incoming.accept() => match result {
+                                        Ok(connection) => connection,
+                                        Err(error) => {
+                                            tracing::debug!(%error, listener = %listener_name, "H3 connection failed");
+                                            return;
+                                        }
+                                    },
+                                    _ = conn_cancel.cancelled() => return,
+                                };
                                 let _active_guard =
                                     ActiveConnectionGuard::new(state.active_connections.clone());
                                 let handler_cancel = conn_cancel.clone();

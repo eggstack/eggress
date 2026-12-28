@@ -52,7 +52,7 @@ pub mod outbound;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub use error::EggressError;
@@ -174,6 +174,35 @@ pub struct EggressService {
     config: EggressConfig,
 }
 
+/// Cancels a started-but-unclaimed async service if the `start()` future is
+/// dropped between the blocking task's readiness send and handle creation.
+struct StartCancelGuard {
+    token_slot: Arc<Mutex<Option<tokio_util::sync::CancellationToken>>>,
+    armed: bool,
+}
+
+impl StartCancelGuard {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for StartCancelGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Some(token) = self
+            .token_slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            token.cancel();
+        }
+    }
+}
+
 impl EggressService {
     /// Create a new service from a validated config.
     pub fn new(config: EggressConfig) -> Self {
@@ -210,6 +239,9 @@ impl EggressService {
             >,
         >();
         let rt_config = self.config.into_compiled();
+        let cancel_slot: Arc<Mutex<Option<tokio_util::sync::CancellationToken>>> =
+            Arc::new(Mutex::new(None));
+        let cancel_slot_for_task = Arc::clone(&cancel_slot);
 
         let join = tokio::task::spawn_blocking(move || {
             let (state, token, run_handle) = match startup_in_memory(rt_config, None) {
@@ -219,6 +251,9 @@ impl EggressService {
                     return;
                 }
             };
+            *cancel_slot_for_task
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(token.clone());
             let cancel_if_unclaimed = token.clone();
             if ready_tx.send(Ok((state, token))).is_err() {
                 // The caller dropped the start future before readiness;
@@ -233,6 +268,14 @@ impl EggressService {
             }
         });
 
+        // Arm the drop guard before awaiting readiness: if this future is
+        // cancelled after the closure stored the token but before the handle
+        // takes ownership, the supervisor must still be told to stop.
+        let mut cancel_guard = StartCancelGuard {
+            token_slot: Arc::clone(&cancel_slot),
+            armed: true,
+        };
+
         let (state, token) = ready_rx
             .await
             .map_err(|_| EggressError::Startup("startup channel dropped".into()))??;
@@ -244,14 +287,16 @@ impl EggressService {
             }
         });
 
-        Ok(EggressHandle {
+        let handle = EggressHandle {
             state,
             token: Some(token),
             _run_handle: None,
             _config_path: None,
             _runtime_task: Some(join),
             reload_mutex: std::sync::Mutex::new(()),
-        })
+        };
+        cancel_guard.disarm();
+        Ok(handle)
     }
 
     /// Start the service with a dedicated runtime thread (blocking).
@@ -564,10 +609,12 @@ impl EggressHandle {
     /// (string parse/validate/compile). Metrics, admin publication, health
     /// restart, and pool invalidation are owned by that transaction.
     pub fn reload_toml_str(&self, input: &str) -> Result<ReloadOutcome, EggressError> {
+        // A panic during a previous reload poisons the mutex; recover the
+        // guard instead of reporting a permanent false concurrency error.
         let _guard = self
             .reload_mutex
             .lock()
-            .map_err(|_| EggressError::Reload("concurrent reload in progress".to_string()))?;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         // Parse/validate/compile once via the shared boundary. Failures
         // before the canonical transaction must still record a failed reload
@@ -605,7 +652,7 @@ impl EggressHandle {
         let _guard = self
             .reload_mutex
             .lock()
-            .map_err(|_| EggressError::Reload("concurrent reload in progress".to_string()))?;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match self.state.apply_compiled_config(new_config) {
             eggress_runtime::ReloadResult::Applied {
                 generation,
@@ -931,6 +978,39 @@ mod tests {
             listener_addr_or_configured(&[], 0, "not an address"),
             default_listener_addr()
         );
+    }
+
+    #[test]
+    fn reload_recovers_after_mutex_poison() {
+        let config = super::EggressConfig::from_toml_str(
+            r#"
+version = 1
+
+[[listeners]]
+name = "socks"
+bind = "127.0.0.1:0"
+protocols = ["socks5"]
+"#,
+        )
+        .unwrap();
+        let handle = super::EggressService::new(config).start_blocking().unwrap();
+        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = handle.reload_mutex.lock().unwrap();
+            panic!("poison reload mutex");
+        }));
+        assert!(poisoned.is_err());
+        let outcome = handle.reload_toml_str(
+            r#"
+version = 1
+
+[[listeners]]
+name = "socks"
+bind = "127.0.0.1:0"
+protocols = ["socks5"]
+"#,
+        );
+        assert!(outcome.is_ok(), "poisoned reload mutex must recover");
+        handle.shutdown_blocking().unwrap();
     }
 
     #[test]

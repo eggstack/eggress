@@ -245,13 +245,17 @@ impl<W: StandaloneWire> Session<W> {
     async fn drive(&mut self, cancel: CancellationToken) -> Result<(), UdpError> {
         let mut buf = vec![0u8; self.params.limits.max_datagram_size];
         let mut idle_tick = reaper_tick(&self.params.limits);
+        let mut recv_error = None;
 
         loop {
             let wake = tokio::select! {
-                result = self.socket.recv_from(&mut buf) => {
-                    let (n, client_addr) = result?;
-                    Wake::Datagram(n, client_addr)
-                }
+                result = self.socket.recv_from(&mut buf) => match result {
+                    Ok((n, client_addr)) => Wake::Datagram(n, client_addr),
+                    Err(error) => {
+                        recv_error = Some(error);
+                        break;
+                    }
+                },
                 _ = idle_tick.tick() => Wake::Reap,
                 _ = cancel.cancelled() => {
                     break;
@@ -278,6 +282,9 @@ impl<W: StandaloneWire> Session<W> {
             .saturating_sub(close_all_flows(&mut self.clients, &self.params.metrics));
         debug_assert_eq!(self.total_target_flows, 0);
 
+        if let Some(error) = recv_error {
+            return Err(error.into());
+        }
         Ok(())
     }
 
@@ -512,8 +519,12 @@ impl<W: StandaloneWire> Session<W> {
                                 return;
                             };
 
+                            let effective_bind = crate::upstream_socks5::effective_udp_bind(
+                                local_udp_bind_addr(),
+                                &upstream_addr,
+                            );
                             let udp_socket =
-                                Arc::new(match UdpSocket::bind(local_udp_bind_addr()).await {
+                                Arc::new(match UdpSocket::bind(effective_bind).await {
                                     Ok(socket) => socket,
                                     Err(_) => {
                                         self.params.metrics.record_standalone_rejected();

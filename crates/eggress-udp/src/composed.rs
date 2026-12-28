@@ -84,7 +84,9 @@ pub async fn open_composed_udp_upstream(
                     }
                 };
                 if index == 0 {
-                    let socket = match UdpSocket::bind(udp_bind).await {
+                    let effective_bind =
+                        crate::upstream_socks5::effective_udp_bind(udp_bind, &endpoint);
+                    let socket = match UdpSocket::bind(effective_bind).await {
                         Ok(socket) => socket,
                         Err(error) => {
                             discard_partial_control_channels(

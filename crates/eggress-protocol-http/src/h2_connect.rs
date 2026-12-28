@@ -180,7 +180,7 @@ impl tokio::io::AsyncWrite for H2StreamWrite {
 /// DNS results and literal IP targets. Authentication and connection
 /// admission remain the caller's responsibility.
 pub async fn h2_connect_relay(
-    mut recv_stream: h2::RecvStream,
+    recv_stream: h2::RecvStream,
     send_stream: h2::SendStream<Bytes>,
     target: TargetAddr,
 ) -> Result<(), H2ConnectError> {
@@ -199,6 +199,15 @@ pub async fn h2_connect_relay(
             ConnectError::Io(error) => H2ConnectError::Io(error),
             error => H2ConnectError::H2(error.to_string()),
         })?;
+    relay_connected_h2_stream(recv_stream, send_stream, tcp).await
+}
+
+/// Relay an established target stream over an accepted H2 CONNECT stream.
+async fn relay_connected_h2_stream(
+    mut recv_stream: h2::RecvStream,
+    send_stream: h2::SendStream<Bytes>,
+    tcp: BoxStream,
+) -> Result<(), H2ConnectError> {
     let (mut tcp_read, mut tcp_write) = tokio::io::split(tcp);
     let mut h2_write = H2StreamWrite::new(send_stream);
 
@@ -215,7 +224,13 @@ pub async fn h2_connect_relay(
                 Some(Err(e)) => {
                     return Err(std::io::Error::other(e));
                 }
-                None => break,
+                None => {
+                    // Propagate the client's half-close as a TCP FIN so targets
+                    // that wait for EOF before replying can finish while the
+                    // response direction keeps draining.
+                    tcp_write.shutdown().await?;
+                    break;
+                }
             }
         }
         Ok::<(), std::io::Error>(())
@@ -981,6 +996,33 @@ where
     Ok((send_stream, recv_stream, guard))
 }
 
+/// Try to open a CONNECT stream on an already-pooled connection without
+/// creating a new pool or physical connection.
+///
+/// Returns `Ok(None)` when the registry has no pool for `pool_key` or when no
+/// existing connection can accept a new stream. Pool and protocol errors from
+/// an acquired connection are returned unchanged.
+pub async fn h2_connect_client_pooled_reuse_in_registry(
+    registry: &H2PoolRegistry,
+    target: &TargetAddr,
+    auth: Option<(&str, &str)>,
+    pool_key: &H2PoolKey,
+) -> Result<Option<(h2::SendStream<Bytes>, h2::RecvStream, H2PoolGuard)>, H2ConnectError> {
+    let Some(pool) = ({
+        let pools = registry
+            .pools
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        pools.get(pool_key).cloned()
+    }) else {
+        return Ok(None);
+    };
+    match try_pooled_connection(&pool, target, auth).await {
+        Some(result) => result.map(Some),
+        None => Ok(None),
+    }
+}
+
 /// Try to send a CONNECT request on an existing pooled connection.
 /// Returns `Some(result)` if a connection was found, `None` if no connection available.
 async fn try_pooled_connection(
@@ -1324,6 +1366,101 @@ mod tests {
     // RST_STREAM and GOAWAY fault injection tests are at the integration level
     // in upstream_protocols.rs::h2_upstream_rst_stream_recovery and
     // h2_upstream_goaway_recovery.
+
+    async fn within<T>(stage: &'static str, future: impl std::future::Future<Output = T>) -> T {
+        match tokio::time::timeout(std::time::Duration::from_secs(2), future).await {
+            Ok(value) => value,
+            Err(_) => panic!("timed out at stage: {stage}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn relay_connected_propagates_h2_eof_to_target_and_drains_response() {
+        let (target_stream, target_peer) = tokio::io::duplex(64 * 1024);
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+
+        let server = tokio::spawn(async move {
+            let mut connection = within("server h2 handshake", h2::server::handshake(server_io))
+                .await
+                .unwrap();
+            let (request, mut response) = within("server accept", connection.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let send_stream = response
+                .send_response(
+                    http::Response::builder().status(200).body(()).unwrap(),
+                    false,
+                )
+                .unwrap();
+            let relay = tokio::spawn(relay_connected_h2_stream(
+                request.into_body(),
+                send_stream,
+                Box::new(target_stream),
+            ));
+            // Keep polling the server connection so relay frames flush while
+            // the client remains connected.
+            while connection.accept().await.is_some() {}
+            relay.await.unwrap().unwrap();
+        });
+
+        let (mut send_request, connection) =
+            within("client h2 handshake", h2::client::handshake(client_io))
+                .await
+                .unwrap();
+        let connection_handle = tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        let request = http::Request::builder()
+            .method(http::Method::CONNECT)
+            .uri("target.example:443")
+            .body(())
+            .unwrap();
+        let (response_future, mut send_stream) = send_request.send_request(request, false).unwrap();
+        let response = within("client response", response_future).await.unwrap();
+        assert_eq!(response.status(), http::StatusCode::OK);
+        let mut recv_stream = response.into_body();
+
+        // Client -> target bytes are forwarded.
+        send_stream
+            .send_data(Bytes::from_static(b"request-body"), false)
+            .unwrap();
+        let mut target_peer = target_peer;
+        let mut received = vec![0u8; b"request-body".len()];
+        within("target request read", target_peer.read_exact(&mut received))
+            .await
+            .unwrap();
+        assert_eq!(&received, b"request-body");
+
+        // Target -> client bytes are forwarded.
+        target_peer.write_all(b"partial-response").await.unwrap();
+        let data = within("client partial response", recv_stream.data())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&data[..], b"partial-response");
+
+        // Ending the H2 request side must deliver EOF to the target while the
+        // relay still drains the response direction.
+        send_stream.send_data(Bytes::new(), true).unwrap();
+        let mut eof = [0u8; 1];
+        let n = within("target EOF", target_peer.read(&mut eof))
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+
+        // Target can finish its response after observing the half-close.
+        target_peer.write_all(b"tail").await.unwrap();
+        target_peer.shutdown().await.unwrap();
+        let mut tail = Vec::new();
+        while let Some(chunk) = within("client tail", recv_stream.data()).await {
+            tail.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(tail, b"tail");
+
+        connection_handle.abort();
+        within("server completion", server).await.unwrap();
+    }
 
     #[test]
     fn connect_authority_brackets_ipv6_literals() {

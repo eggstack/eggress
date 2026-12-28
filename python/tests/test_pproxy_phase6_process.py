@@ -54,14 +54,23 @@ def test_python_test_mode_uses_native_bridge_without_listener_startup():
 
 def test_python_translation_failures_exit_with_config_code():
     # Argument translation failures are configuration errors (exit 3), both
-    # for normal startup and for the native --test bridge.
+    # for normal startup and for the native --test bridge. A missing rules
+    # file is a genuine translation failure; the implicit -l default listener
+    # no longer produces a no-listener error.
+    missing_remote = "http://proxy:8080?rules_file=/nonexistent/egress-rules.txt"
     for args in (
-        ("-r", "socks5://127.0.0.1:1"),
-        ("-r", "socks5://127.0.0.1:1", "--test", "http://example.com/phase6"),
+        ("-r", missing_remote),
+        ("-r", missing_remote, "--test", "http://example.com/phase6"),
     ):
         result = run_pproxy(*args)
         assert result.returncode == 3, (args, result.returncode, result.stderr)
         assert "started" not in result.stderr
+
+
+def test_python_test_mode_without_listener_uses_default_listener():
+    result = run_pproxy("--test", "http://example.com/phase6")
+    assert result.returncode == 0, result.stderr
+    assert "started" not in result.stderr
 
 
 def test_argparse_action_ordering_and_short_forms():

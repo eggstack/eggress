@@ -241,6 +241,14 @@ class TestRunPproxyTestNativeBinding:
             == 0
         )
 
+    def test_no_listener_test_mode_uses_default_listener(self):
+        from eggress._eggress import run_pproxy_test
+
+        assert (
+            run_pproxy_test(["--test", "http://example.com/"], "http://example.com/")
+            == 0
+        )
+
     def test_invalid_argument_raises_value_error(self):
         from eggress._eggress import run_pproxy_test
 
@@ -287,6 +295,14 @@ class TestParsePproxyCliNativeBinding:
 
 
 class TestLenientTranslationHelpers:
+    def test_translate_without_local_uses_default_mixed_listener(self):
+        from eggress.pproxy import translate_pproxy_args as translate
+
+        result = translate(["-r", "socks5://127.0.0.1:1080"])
+        assert result.ok, result.unsupported
+        assert ":8080" in result.toml
+        assert "socks4" in result.toml
+
     def test_translation_and_runtime_helpers_remain_lenient(self):
         from eggress._eggress import pproxy_runtime_options, validate_pproxy_args
         from eggress.pproxy import translate_pproxy_args as translate

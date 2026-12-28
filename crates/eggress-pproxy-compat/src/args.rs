@@ -1247,6 +1247,20 @@ impl PproxyArgs {
         }
     }
 
+    /// Apply pproxy 2.7.9's implicit mixed listener when neither `-l` nor
+    /// `-ul` was supplied.
+    ///
+    /// Upstream pproxy injects `http+socks4+socks5://:8080/` whenever no
+    /// listener option is present, regardless of other flags. Execution
+    /// entry points apply this after parsing; lenient translation helpers
+    /// keep their explicit no-listener error unless the caller opts in.
+    pub fn with_default_listener_if_missing(mut self) -> Self {
+        if self.local.is_empty() && self.udp_listen.is_empty() {
+            self.local.push("http+socks4+socks5://:8080".to_string());
+        }
+        self
+    }
+
     /// Parse from raw argument list (excluding argv[0]).
     ///
     /// This lenient entry point keeps the broader migration translation
@@ -1271,7 +1285,9 @@ impl PproxyArgs {
     /// arguments fail at the end unless an earlier action exited.
     pub fn parse_for_execution(raw: &[String]) -> Result<ExecutionArgs, CompatError> {
         match parse_arguments(raw, true)? {
-            ParseOutcome::Args(args) => Ok(ExecutionArgs::Run(args)),
+            ParseOutcome::Args(args) => Ok(ExecutionArgs::Run(Box::new(
+                args.with_default_listener_if_missing(),
+            ))),
             ParseOutcome::Version => Ok(ExecutionArgs::Version),
             ParseOutcome::Help => Ok(ExecutionArgs::Help),
         }
@@ -2678,6 +2694,23 @@ mod strict_execution_parser_tests {
                 "expected missing value for {raw:?}: {message}"
             );
         }
+    }
+
+    #[test]
+    fn strict_execution_injects_default_listener_when_missing() {
+        assert_eq!(
+            run(&["-v"]).local,
+            vec!["http+socks4+socks5://:8080".to_string()]
+        );
+        assert_eq!(
+            run(&["-r", "socks5://proxy:1080"]).local,
+            vec!["http+socks4+socks5://:8080".to_string()]
+        );
+        assert!(run(&["-ul", "1081"]).local.is_empty());
+        assert_eq!(
+            run(&["-l", "http://:0"]).local,
+            vec!["http://:0".to_string()]
+        );
     }
 
     #[test]

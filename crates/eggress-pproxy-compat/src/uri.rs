@@ -236,6 +236,15 @@ fn userinfo_placeholder(userinfo: &str) -> &'static str {
     }
 }
 
+/// Whether a raw `scheme` token list includes SSH. SSH userinfo may carry an
+/// absolute private-key path (`user::/path/to/key@host`), so `/` does not
+/// terminate the authority for SSH hops.
+fn scheme_uses_ssh(scheme: &str) -> bool {
+    scheme
+        .split('+')
+        .any(|part| part.eq_ignore_ascii_case("ssh"))
+}
+
 /// Replace userinfo (`user:pass@`) with a placeholder on every `scheme://` hop.
 ///
 /// Hop-aware so chained input (`socks5://u:p@a__http://u:p@b`) redacts both
@@ -253,10 +262,23 @@ fn redact_userinfo_in_hops(input: &str) -> String {
             break;
         };
         let after = scheme_end + 3;
+        let scheme = &rest[..scheme_end];
         out.push_str(&rest[..after]);
         let remainder = &rest[after..];
-        // Authority ends at the first path/query/fragment delimiter.
-        let hard_end = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
+        // Authority ends at the first path/query/fragment delimiter. SSH
+        // key-path credentials may contain `/`, so SSH bounds only at
+        // query/fragment.
+        let authority_end = if scheme_uses_ssh(scheme) {
+            remainder.find(['?', '#']).unwrap_or(remainder.len())
+        } else {
+            remainder.find(['/', '?', '#']).unwrap_or(remainder.len())
+        };
+        // Bound at the `__` that introduces a following hop, not at an
+        // arbitrary `__` inside credentials.
+        let next_hop_sep = remainder
+            .find("://")
+            .and_then(|next_scheme| remainder[..next_scheme].rfind("__"));
+        let hard_end = next_hop_sep.map_or(authority_end, |sep| sep.min(authority_end));
         let authority = &remainder[..hard_end];
         let Some(at) =
             uri_syntax::find_userinfo_separator(authority).or_else(|| authority.rfind('@'))
@@ -292,8 +314,18 @@ pub(crate) fn redact_uri_token(token: &str) -> String {
     let mut out = if token.contains("://") {
         redact_userinfo_in_hops(token)
     } else {
-        match uri_syntax::find_userinfo_separator(token).or_else(|| token.rfind('@')) {
-            Some(at) => format!("{}{}", userinfo_placeholder(&token[..at]), &token[at + 1..]),
+        // Bound the scan to the authority (before '/', '?', '#') so an `@`
+        // in a query/path is preserved; the raw last-`@` fallback still
+        // masks malformed brackets/braces that hide the separator.
+        let authority_end = token.find(['/', '?', '#']).unwrap_or(token.len());
+        let authority = &token[..authority_end];
+        match uri_syntax::find_userinfo_separator(authority).or_else(|| authority.rfind('@')) {
+            Some(at) => format!(
+                "{}{}{}",
+                userinfo_placeholder(&authority[..at]),
+                &authority[at + 1..],
+                &token[authority_end..]
+            ),
             None => token.to_string(),
         }
     };
@@ -321,6 +353,34 @@ pub(crate) fn redact_uri_for_error(uri: &str) -> String {
     out
 }
 
+fn split_attached_uri_option(arg: &str) -> Option<(&str, &str)> {
+    if !arg.starts_with('-') || arg.starts_with("--") {
+        return None;
+    }
+    for prefix in ["-ul", "-ur", "-l", "-r"] {
+        if let Some(tail) = arg.strip_prefix(prefix) {
+            if !tail.is_empty() && !tail.starts_with('=') {
+                return Some((prefix, tail));
+            }
+        }
+    }
+    // Boolean short-option clusters (`-v`, `-d`) may end with an attached
+    // value-taking `-l` or `-r`.
+    for (offset, ch) in arg[1..].char_indices() {
+        if ch == 'v' || ch == 'd' {
+            continue;
+        }
+        if ch == 'l' || ch == 'r' {
+            let prefix_end = 1 + offset + ch.len_utf8();
+            if prefix_end < arg.len() {
+                return Some((&arg[..prefix_end], &arg[prefix_end..]));
+            }
+        }
+        break;
+    }
+    None
+}
+
 /// Redact credentials from a raw compatibility argv slice for annotation.
 ///
 /// Flags and non-URI tokens are preserved verbatim. Tokens containing a
@@ -339,6 +399,13 @@ pub fn redact_argv_tokens(args: &[String]) -> Vec<String> {
             if let Some((prefix, value)) = flag_with_value {
                 return if value.contains('@') {
                     format!("{prefix}={}", redact_uri_token(value))
+                } else {
+                    arg.clone()
+                };
+            }
+            if let Some((prefix, tail)) = split_attached_uri_option(arg) {
+                return if tail.contains('@') || tail.contains('#') {
+                    format!("{prefix}{}", redact_uri_token(tail))
                 } else {
                     arg.clone()
                 };
@@ -1802,5 +1869,60 @@ mod tests {
         assert!(!redacted.contains("user"));
         assert!(!redacted.contains("p["));
         assert!(!redacted.contains("p{"));
+    }
+
+    #[test]
+    fn test_redact_schemeless_bounds_userinfo_to_authority() {
+        assert_eq!(
+            redact_uri_for_error("host:8080?rule=a@b"),
+            "host:8080?rule=a@b"
+        );
+        assert_eq!(
+            redact_uri_for_error("user:pass@host:8080?rule=a@b"),
+            "****:****@host:8080?rule=a@b"
+        );
+        assert_eq!(
+            redact_uri_for_error("user:pass@host:8080/path?x=a@b"),
+            "****:****@host:8080/path?x=a@b"
+        );
+    }
+
+    #[test]
+    fn test_redact_ssh_private_key_path_credentials() {
+        assert_eq!(
+            redact_uri_for_error("ssh://user::/tmp/id_ed25519@proxy.example:22"),
+            "ssh://****:****@proxy.example:22"
+        );
+        assert_eq!(
+            redact_uri_for_error(
+                "ssh://user::/tmp/id_ed25519@proxy.example:22?rule=user@example.com"
+            ),
+            "ssh://****:****@proxy.example:22?rule=user@example.com"
+        );
+        assert_eq!(
+            redact_uri_for_error("ssh://user::/tmp/id__ed25519@a:22__http://u:p@b:8080"),
+            "ssh://****:****@a:22__http://****:****@b:8080"
+        );
+    }
+
+    #[test]
+    fn test_redact_argv_attached_short_uri_options() {
+        let args: Vec<String> = [
+            "-ruser:pass@proxy:1080",
+            "-vluser:pass@proxy:1080#frag",
+            "-vdhttp://user:pass@proxy:1080",
+            "-a=user:pass@proxy:1080",
+        ]
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
+        let redacted = redact_argv_for_annotation(&args);
+        assert_eq!(
+            redacted,
+            "-r****:****@proxy:1080 -vl****:****@proxy:1080#**** -vdhttp://****:****@proxy:1080 -a=****:****@proxy:1080"
+        );
+        assert!(!redacted.contains("user"));
+        assert!(!redacted.contains("pass"));
+        assert!(!redacted.contains("frag"));
     }
 }

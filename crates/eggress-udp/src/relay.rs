@@ -295,9 +295,12 @@ async fn handle_client_datagram(
                         let upstream_addr = crate::flow::resolve_endpoint(&hop.endpoint).await?;
 
                         let udp_socket = Arc::new(
-                            UdpSocket::bind("127.0.0.1:0")
-                                .await
-                                .map_err(|e| UdpError::Other(e.to_string()))?,
+                            UdpSocket::bind(crate::upstream_socks5::effective_udp_bind(
+                                config.upstream_udp_bind,
+                                &upstream_addr,
+                            ))
+                            .await
+                            .map_err(|e| UdpError::Other(e.to_string()))?,
                         );
 
                         let flow_response_tx = response_tx.clone();
