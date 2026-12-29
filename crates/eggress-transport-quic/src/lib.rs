@@ -656,8 +656,7 @@ mod tests {
             let classical = listen.endpoint.accept().await.unwrap();
             let rejected = classical
                 .await
-                .err()
-                .expect("classical handshake must be rejected");
+                .expect_err("classical handshake must be rejected");
             match rejected {
                 quinn::ConnectionError::TransportError(error) => {
                     let reason = error.reason.to_ascii_lowercase();

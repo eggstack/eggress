@@ -86,10 +86,10 @@ fn validate_tcp_tls_override(
     chain: &eggress_uri::ProxyChainSpec,
     tls_override: Option<&Arc<rustls::ClientConfig>>,
 ) -> Result<(), OutboundError> {
+    use eggress_uri::ProtocolSpec::{Http3, Quic, Trojan, WebSocket};
     if tls_override.is_none() {
         return Ok(());
     }
-    use eggress_uri::ProtocolSpec::{Http3, Quic, Trojan, WebSocket};
     if chain.hops.iter().any(|hop| {
         hop.insecure
             || hop
@@ -828,7 +828,9 @@ mod tests {
                 let (tcp, _) = listener.accept().await.unwrap();
                 let result = eggress_transport_tls::tls_accept(Box::new(tcp), proxy_config).await;
                 if !hybrid || !trusted {
-                    let error = result.err().expect("rejected proxy must not read CONNECT");
+                    let Err(error) = result else {
+                        panic!("rejected proxy must not read CONNECT");
+                    };
                     let eggress_transport_tls::TlsError::Io(error) = error else {
                         panic!("unexpected TLS failure: {error:?}");
                     };

@@ -74,7 +74,7 @@ async fn strict_tcp_negotiates_hybrid_and_rejects_classical() {
     })
     .await
     .unwrap();
-    let error = sr.err().expect("classical-only peer must fail");
+    let error = sr.expect_err("classical-only peer must fail");
     assert!(matches!(
         error
             .get_ref()
@@ -101,7 +101,7 @@ async fn strict_tcp_retains_client_certificate_requirement() {
     })
     .await
     .unwrap();
-    let error = sr.err().expect("missing client identity must fail");
+    let error = sr.expect_err("missing client identity must fail");
     assert!(matches!(
         error
             .get_ref()
@@ -132,8 +132,7 @@ async fn strict_client_refuses_wrong_hostname_and_untrusted_certificate() {
         .await
         .unwrap();
         assert!(matches!(
-            cr.err()
-                .unwrap()
+            cr.unwrap_err()
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<rustls::Error>()),
             Some(rustls::Error::InvalidCertificate(_))
@@ -203,8 +202,7 @@ async fn prefer_client_interoperates_with_classical_server() {
     .unwrap();
     assert!(cr.is_err());
     assert!(matches!(
-        sr.err()
-            .unwrap()
+        sr.unwrap_err()
             .get_ref()
             .and_then(|e| e.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::PeerIncompatible(
@@ -278,8 +276,9 @@ async fn strict_client_presents_verified_mtls_identity() {
 
 #[tokio::test]
 async fn legacy_client_and_server_mtls_with_both_providers() {
-    assert!(rustls::crypto::CryptoProvider::get_default().is_none());
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair};
+
+    assert!(rustls::crypto::CryptoProvider::get_default().is_none());
 
     let ca_key = KeyPair::generate().unwrap();
     let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
