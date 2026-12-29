@@ -42,10 +42,8 @@ impl TlsServerConfigBuilder {
 
     /// Load client CA roots for mutual TLS from PEM bytes.
     ///
-    /// When combined with [`TlsServerConfigBuilder::with_require_client_cert`],
-    /// the server requires and validates a client certificate signed by one
-    /// of these roots. Without the require flag, client certs are verified
-    /// when presented but not required.
+    /// The server requires a valid client certificate whenever client CA
+    /// roots are configured. The explicit require flag also rejects missing roots.
     pub fn with_client_ca_pem(mut self, ca_pem: &[u8]) -> Result<Self, TlsError> {
         let store = crate::roots::load_pem_roots(ca_pem)?;
         // Retain PEM bytes so `build` can reconstruct the verifier without
@@ -133,19 +131,15 @@ impl TlsServerConfigBuilder {
             .with_safe_default_protocol_versions()?;
         let mut config = if let Some(ref ca_pem) = self.client_ca_pem {
             let roots = crate::roots::load_pem_roots(ca_pem)?;
-            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
-                .build()
-                .map_err(|e| TlsError::Handshake(format!("invalid client CA verifier: {e}")))?;
-            if self.require_client_cert {
-                builder
-                    .with_client_cert_verifier(verifier)
-                    .with_single_cert(self.cert_chain, key.into())?
-            } else {
-                // Verify client certs when presented, but do not require one.
-                builder
-                    .with_client_cert_verifier(verifier)
-                    .with_single_cert(self.cert_chain, key.into())?
-            }
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            )
+            .build()
+            .map_err(|e| TlsError::Handshake(format!("invalid client CA verifier: {e}")))?;
+            builder
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(self.cert_chain, key.into())?
         } else {
             builder
                 .with_no_client_auth()

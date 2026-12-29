@@ -307,11 +307,10 @@ impl TlsClientConfigBuilder {
             }
             #[cfg(feature = "pqc")]
             HybridPolicy::Prefer => {
-                let builder = ClientConfig::builder_with_provider(
-                    eggnet_tls::pqc::prefer_hybrid_provider(),
-                )
-                .with_safe_default_protocol_versions()?
-                .with_root_certificates(self.root_store);
+                let builder =
+                    ClientConfig::builder_with_provider(eggnet_tls::pqc::prefer_hybrid_provider())
+                        .with_safe_default_protocol_versions()?
+                        .with_root_certificates(self.root_store);
                 match client_identity {
                     Some((certs, key)) => builder.with_client_auth_cert(certs, key)?,
                     None => builder.with_no_client_auth(),
@@ -335,10 +334,9 @@ impl TlsClientConfigBuilder {
     ) -> Result<ClientConfig, TlsError> {
         // The legacy policy is classical ring even when a consumer links AWS-LC.
         // Select the provider locally; never install a process-wide default.
-        let builder = ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?;
+        let builder =
+            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()?;
         let config = if insecure {
             #[cfg(any(test, feature = "insecure-tls"))]
             {

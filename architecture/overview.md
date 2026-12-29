@@ -453,8 +453,10 @@ Full checklists: `docs/CAPABILITIES.md`, `docs/OPERATIONS.md`,
 7. Listeners are not hot-reloadable; policy/upstreams/groups/health are.
 8. Unsupported transports/features fail with structured diagnostics and
    stable exit codes — never silent fallback.
-9. `unsafe_code = "deny"` workspace-wide; no OpenSSL/C dependencies; rustls
-   only.
+9. `unsafe_code = "deny"` workspace-wide; no OpenSSL; Rustls only.
+   Stock and slim builds retain the ring backend. Explicit `pqc` transport
+   features permit the shared eggnet-tls AWS-LC native backend and its CMake
+   build dependencies solely for hybrid TLS qualification.
 
 ## Build profiles
 

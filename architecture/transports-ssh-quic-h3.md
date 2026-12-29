@@ -89,7 +89,7 @@ Single-file crate. All types and logic live in `src/lib.rs`.
   certified plain key.
 - The crate pins `russh` 0.65.x with `default-features = false` and the `ring`
   feature set (RUSTSEC-2026-0492/-0495 and the `crypto-bigint`/`ctutils` timing
-  advisories are fixed there). `aws-lc-rs` must never be enabled.
+  advisories are fixed there). Do not enable the AWS-LC backend for russh; the separate optional TLS PQC backend does not change SSH algorithms or trust.
 
 ### Reviewer gotchas
 
@@ -131,7 +131,7 @@ Quinn types upward.
 ### How it works
 
 1. Client TLS (:251-269): `insecure` + feature flag → `InsecureVerifier`;
-   otherwise `rustls_platform_verifier`. ALPN from config.
+   otherwise `rustls_platform_verifier`, using explicit local ring. A supplied verified TLS override retains its provider and trust when ALPN is adapted. With `pqc`, explicit strict hybrid root-based client and server builders require X25519MLKEM768; no global provider selection.
 2. Connection caching (:291): single `Mutex<Option<QuicConnection>>`.
    `open_stream()` (:318) retries once after clearing a dead connection.
 3. Server accept loop (:371+): each connection spawns a task looping

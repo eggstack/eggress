@@ -117,10 +117,14 @@ pub struct QuicServerConfig {
 impl QuicServerConfig {
     fn server_config(&self) -> Result<ServerConfig, QuicError> {
         self.server_config_with(|certificates, key| {
-            rustls::ServerConfig::builder()
-                .with_no_client_auth()
-                .with_single_cert(certificates, key)
-                .map_err(|e| QuicError::Tls(e.to_string()))
+            rustls::ServerConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| QuicError::Tls(e.to_string()))?
+            .with_no_client_auth()
+            .with_single_cert(certificates, key)
+            .map_err(|e| QuicError::Tls(e.to_string()))
         })
     }
 
@@ -285,10 +289,14 @@ impl QuicClient {
         } else if config.insecure {
             #[cfg(feature = "insecure-quic")]
             {
-                let mut tls = rustls::ClientConfig::builder()
-                    .dangerous()
-                    .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
-                    .with_no_client_auth();
+                let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+                    rustls::crypto::ring::default_provider(),
+                ))
+                .with_safe_default_protocol_versions()
+                .map_err(|e| QuicError::Tls(e.to_string()))?
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
+                .with_no_client_auth();
                 tls.alpn_protocols = config.alpn_protocols.clone();
                 let crypto = QuinnTlsClientConfig::try_from(Arc::new(tls))
                     .map_err(|e| QuicError::Tls(e.to_string()))?;
@@ -301,9 +309,15 @@ impl QuicClient {
                 ));
             }
         } else {
-            use rustls_platform_verifier::ConfigVerifierExt;
-            let mut tls = rustls::ClientConfig::with_platform_verifier()
-                .map_err(|e| QuicError::Tls(e.to_string()))?;
+            use rustls_platform_verifier::BuilderVerifierExt;
+            let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| QuicError::Tls(e.to_string()))?
+            .with_platform_verifier()
+            .map_err(|e| QuicError::Tls(e.to_string()))?
+            .with_no_client_auth();
             tls.alpn_protocols = config.alpn_protocols.clone();
             let crypto = QuinnTlsClientConfig::try_from(Arc::new(tls))
                 .map_err(|e| QuicError::Tls(e.to_string()))?;
@@ -610,7 +624,6 @@ mod tests {
         (certificate.pem(), key.serialize_pem())
     }
 
-
     #[cfg(feature = "pqc")]
     #[tokio::test]
     async fn strict_quic_accepts_only_hybrid_for_h3_alpn() {
@@ -636,10 +649,15 @@ mod tests {
             let incoming = listen.endpoint.accept().await.unwrap();
             let connection = incoming.await.unwrap();
             let hs = connection.handshake_data().unwrap();
-            let hs = hs.downcast::<quinn::crypto::rustls::HandshakeData>().unwrap();
+            let hs = hs
+                .downcast::<quinn::crypto::rustls::HandshakeData>()
+                .unwrap();
             assert_eq!(hs.protocol.as_deref(), Some(b"h3".as_slice()));
             let classical = listen.endpoint.accept().await.unwrap();
-            let rejected = classical.await.err().expect("classical handshake must be rejected");
+            let rejected = classical
+                .await
+                .err()
+                .expect("classical handshake must be rejected");
             match rejected {
                 quinn::ConnectionError::TransportError(error) => {
                     let reason = error.reason.to_ascii_lowercase();

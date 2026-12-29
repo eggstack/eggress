@@ -67,14 +67,13 @@ workspace-default-features = "allow"
 external-default-features = "allow"
 allow = []
 deny = [
-    # No OpenSSL — project is ring-only via rustls
+    # No OpenSSL — rustls only
     { name = "openssl-sys" },
-    # No native-tls — project is ring-only via rustls
+    # No native-tls — rustls only
     { name = "native-tls" },
-    # No aws-lc-sys — project uses ring for rustls crypto provider
-    { name = "aws-lc-sys" },
-    # No cmake builds in production dependency graph
-    { name = "cmake" },
+    # Native build dependencies are permitted only through the explicit PQ TLS backend.
+    { name = "aws-lc-sys", wrappers = ["aws-lc-rs"] },
+    { name = "cmake", wrappers = ["aws-lc-sys"] },
 ]
 skip = []
 skip-tree = []

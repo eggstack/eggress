@@ -92,16 +92,21 @@ fn validate_tcp_tls_override(
     use eggress_uri::ProtocolSpec::{Http3, Quic, Trojan, WebSocket};
     if chain.hops.iter().any(|hop| {
         hop.insecure
-            || hop.protocols.iter().any(|protocol| matches!(protocol, Http3 | Quic | WebSocket))
+            || hop
+                .protocols
+                .iter()
+                .any(|protocol| matches!(protocol, Http3 | Quic | WebSocket))
     }) {
         return Err(OutboundError::Config(
             "required hybrid TCP TLS conflicts with an insecure or separately owned TLS hop"
                 .to_string(),
         ));
     }
-    if !chain.hops.iter().any(|hop| {
-        hop.tls || hop.protocols.as_slice() == [Trojan]
-    }) {
+    if !chain
+        .hops
+        .iter()
+        .any(|hop| hop.tls || hop.protocols.as_slice() == [Trojan])
+    {
         return Err(OutboundError::Config(
             "required hybrid TCP TLS needs at least one TCP TLS hop".to_string(),
         ));
@@ -771,7 +776,9 @@ mod tests {
         // independently trusted TLS connection inside the CONNECT byte stream.
         fn signed_fixture(ca_name: &str, san: &str) -> (String, String, String) {
             let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
-            ca_params.distinguished_name.push(rcgen::DnType::CommonName, ca_name);
+            ca_params
+                .distinguished_name
+                .push(rcgen::DnType::CommonName, ca_name);
             ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
             ca_params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
             let ca_key = rcgen::KeyPair::generate().unwrap();
@@ -785,7 +792,8 @@ mod tests {
         // Distinct issuer names distinguish a missing issuer from a bad
         // signature against a different, identically named trust anchor.
         let (proxy_root, proxy_cert, proxy_key) = signed_fixture("proxy fixture CA", "127.0.0.1");
-        let (origin_root, origin_cert, origin_key) = signed_fixture("origin fixture CA", "origin.test");
+        let (origin_root, origin_cert, origin_key) =
+            signed_fixture("origin fixture CA", "origin.test");
 
         for (native, via_toml, hybrid, correct_auth, trusted, success) in [
             (false, false, true, true, true, true),
@@ -824,15 +832,29 @@ mod tests {
                     let eggress_transport_tls::TlsError::Io(error) = error else {
                         panic!("unexpected TLS failure: {error:?}");
                     };
-                    let cause = error.get_ref().and_then(|source| source.downcast_ref::<rustls::Error>());
+                    let cause = error
+                        .get_ref()
+                        .and_then(|source| source.downcast_ref::<rustls::Error>());
                     if !hybrid {
-                        assert!(matches!(cause, Some(rustls::Error::PeerIncompatible(
-                            rustls::PeerIncompatible::NoKxGroupsInCommon
-                        ))), "{error:?}");
+                        assert!(
+                            matches!(
+                                cause,
+                                Some(rustls::Error::PeerIncompatible(
+                                    rustls::PeerIncompatible::NoKxGroupsInCommon
+                                ))
+                            ),
+                            "{error:?}"
+                        );
                     } else {
-                        assert!(matches!(cause, Some(rustls::Error::AlertReceived(
-                            rustls::AlertDescription::UnknownCA
-                        ))), "{error:?}");
+                        assert!(
+                            matches!(
+                                cause,
+                                Some(rustls::Error::AlertReceived(
+                                    rustls::AlertDescription::UnknownCA
+                                ))
+                            ),
+                            "{error:?}"
+                        );
                     }
                     return;
                 }
@@ -896,13 +918,10 @@ mod tests {
                     .unwrap()
                     .build()
                     .unwrap();
-                let mut origin_tls = eggress_transport_tls::tls_connect(
-                    stream,
-                    origin_client,
-                    "origin.test",
-                )
-                .await
-                .unwrap();
+                let mut origin_tls =
+                    eggress_transport_tls::tls_connect(stream, origin_client, "origin.test")
+                        .await
+                        .unwrap();
                 origin_tls.write_all(b"hello").await.unwrap();
                 let mut payload = [0_u8; 5];
                 origin_tls.read_exact(&mut payload).await.unwrap();
@@ -942,8 +961,6 @@ mod tests {
         }
     }
 
-
-
     #[cfg(all(feature = "pqc", feature = "udp"))]
     #[tokio::test]
     async fn required_hybrid_tcp_policy_rejects_udp_association_before_io() {
@@ -956,7 +973,10 @@ mod tests {
         )
         .unwrap();
         let result = connector.associate_udp("127.0.0.1", 9).await;
-        assert!(matches!(result, Err(OutboundError::UnsupportedFeature { .. })));
+        assert!(matches!(
+            result,
+            Err(OutboundError::UnsupportedFeature { .. })
+        ));
     }
 
     fn chain_hops(connector: &OutboundConnector) -> Vec<eggress_uri::ProxyHopSpec> {

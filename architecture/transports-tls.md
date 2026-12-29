@@ -43,7 +43,7 @@ The only TLS implementation in the workspace (no OpenSSL anywhere). Wraps
 | `new()` | Empty cert chain, no key, no ALPN |
 | `with_certificate_pem(cert_pem)` | Parses PEM cert chain; fails if empty |
 | `with_key_pem(key_pem)` | Parses PKCS#8 private key from PEM |
-| `with_client_ca_pem(ca_pem)` | mTLS trust roots for client certs (verified when presented) |
+| `with_client_ca_pem(ca_pem)` | mTLS trust roots; requires a valid client certificate |
 | `with_require_client_cert(bool)` | Require a valid client cert; fails at `build` without client CA |
 | `with_alpn(protocols)` | Sets ALPN protocol list |
 | `with_h2_alpn()` | Shortcut: `vec![b"h2", b"http/1.1"]` |
@@ -158,9 +158,9 @@ Both `tls_connect` and `tls_accept` use `tokio-rustls`:
 - **Empty PEM is an error.** `load_pem_roots(b"")` returns `PemParse("no certificates found in PEM root material")`. This prevents silently trusting everything when CA material is misconfigured.
 - **Client auth defaults to none; mTLS is opt-in.** See above for the explicit builders.
 - **PKCS#8 only.** `load_private_key_pem` uses `PrivatePkcs8KeyDer::from_pem_slice`. Other key formats (RSA, EC) are not supported.
-- **Ring provider only.** The crypto provider is hardcoded to ring. No alternative providers are supported.
+- **Provider isolation.** Legacy TLS uses explicit local ring; the opt-in `pqc` feature uses `eggnet-tls` for verified hybrid X25519MLKEM768 policy. Strict TCP TLS is TLS 1.3 only and rejects classical-only peers; preference mode retains classical interoperability. Neither builder mutates the process-global provider.
 - **No session resumption.** The builder does not configure session tickets or session caching.
-- **mTLS is explicit.** Server `require_client_cert` without client CA fails at `build`; client cert without key fails at `build`. Reverse `pproxy_compat` + TLS is rejected at config compile (wire must stay plaintext).
+- **mTLS is explicit.** Server client CA roots require a valid client certificate even when `require_client_cert` is false. Server `require_client_cert` without client CA fails at `build`; client cert without key fails at `build`. Reverse `pproxy_compat` + TLS is rejected at config compile (wire must stay plaintext).
 - **ALPN adaptation preserves caller policy.** `client_config_with_alpn` clones the underlying `rustls::ClientConfig` via `ClientConfig::clone()` and only mutates `alpn_protocols`. Custom CA stores, mTLS client identity, custom verifiers, and other caller-supplied `ClientConfig` state are preserved by `ClientConfig::clone()` and survive the adaptation. Callers must never rebuild a fresh system-roots configuration as a fallback when an override is already present; the outbound TLS wrapper in `eggress-outbound` enforces this invariant.
 
 ## Concurrency and lifecycle
