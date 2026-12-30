@@ -13,10 +13,12 @@ readme = "README.md"
 [features]
 default = []
 insecure-quic = []
+pqc = ["dep:eggnet-tls"]
 
 [dependencies]
 bytes.workspace = true
 eggress-core.workspace = true
+eggnet-tls = { version = "0.2.7", features = ["pqc"], optional = true }
 h3.workspace = true
 h3-quinn.workspace = true
 quinn.workspace = true

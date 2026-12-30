@@ -134,3 +134,64 @@ jobs:
         run: >-
           cargo test -p eggress-cli --locked --no-default-features
           --features slim --test cli_exit_codes
+
+  pqc-matrix:
+    name: Shared PQC transport (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.89.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify default and slim registry-only dependency boundaries
+        run: |
+          set -euo pipefail
+          cargo tree --locked -p eggress-cli -e normal,build > "${RUNNER_TEMP}/stock-deps.txt"
+          cargo tree --locked -p eggress-cli --no-default-features --features slim -e normal,build > "${RUNNER_TEMP}/slim-deps.txt"
+          if grep -E '(eggnet-tls|aws-lc-rs|aws-lc-sys|cmake) v' "${RUNNER_TEMP}/stock-deps.txt" "${RUNNER_TEMP}/slim-deps.txt"; then exit 1; fi
+          cargo tree --locked -p eggress-transport-tls --features pqc -e normal,build | grep -F 'eggnet-tls v0.2.7'
+          if grep -F 'source = "git+' Cargo.lock; then exit 1; fi
+      - name: Strict and legacy TCP TLS
+        run: |
+          set -euo pipefail
+          cargo test --locked -p eggress-transport-tls --features pqc --test shared_pqc_tcp | tee "${RUNNER_TEMP}/tcp.log"
+          for test in strict_tcp_negotiates_hybrid_and_rejects_classical strict_client_refuses_wrong_hostname_and_untrusted_certificate prefer_client_interoperates_with_classical_server strict_client_presents_verified_mtls_identity legacy_client_and_server_mtls_with_both_providers strict_tcp_retains_client_certificate_requirement; do
+            grep -F "test ${test} ... ok" "${RUNNER_TEMP}/tcp.log"
+          done
+      - name: Strict and legacy QUIC plus authenticated H3 CONNECT
+        run: |
+          set -euo pipefail
+          cargo test --locked -p eggress-transport-quic --features pqc --test legacy_provider | tee "${RUNNER_TEMP}/legacy-quic.log"
+          grep -F 'test legacy_quic_keeps_local_ring_and_verified_trust_without_global_provider ... ok' "${RUNNER_TEMP}/legacy-quic.log"
+          cargo test --locked -p eggress-transport-quic --features pqc,insecure-quic --lib tests::strict_quic_accepts_only_hybrid_for_h3_alpn -- --exact | tee "${RUNNER_TEMP}/quic.log"
+          grep -F 'test tests::strict_quic_accepts_only_hybrid_for_h3_alpn ... ok' "${RUNNER_TEMP}/quic.log"
+          cargo test --locked -p eggress-protocol-h3 --features pqc h3_connect_round_trips_over_authenticated_strict_hybrid_quic | tee "${RUNNER_TEMP}/h3.log"
+          grep -F 'test tests::h3_connect_round_trips_over_authenticated_strict_hybrid_quic ... ok' "${RUNNER_TEMP}/h3.log"
+      - name: Explicit outbound proxy-hop TLS and independent origin trust
+        run: |
+          set -euo pipefail
+          cargo test --locked -p eggress-outbound --features pqc,toml,pproxy-compat,udp,ssh,extended --lib required_hybrid | tee "${RUNNER_TEMP}/outbound.log"
+          grep -F 'test connector::tests::outbound_required_hybrid_connect_preserves_auth_and_opaque_origin ... ok' "${RUNNER_TEMP}/outbound.log"
+          grep -F 'test connector::tests::required_hybrid_rejects_routes_without_supported_tls_owner ... ok' "${RUNNER_TEMP}/outbound.log"
+          grep -F 'test connector::tests::required_hybrid_tcp_policy_rejects_udp_association_before_io ... ok' "${RUNNER_TEMP}/outbound.log"
+          cargo test --locked -p eggress-outbound --features toml,pproxy-compat,udp,ssh,extended --lib
+          cargo check --locked -p eggress-outbound --no-default-features
+          cargo check --locked -p eggress-outbound --no-default-features --features pqc
+      - name: Clippy shared PQC feature boundaries
+        run: |
+          set -euo pipefail
+          cargo clippy --locked -p eggress-transport-tls --features pqc --all-targets -- -D warnings
+          cargo clippy --locked -p eggress-transport-quic --features pqc,insecure-quic --all-targets -- -D warnings
+          cargo clippy --locked -p eggress-protocol-h3 --features pqc --all-targets -- -D warnings
+          cargo clippy --locked -p eggress-outbound --features pqc,toml,pproxy-compat,udp,ssh,extended --all-targets -- -D warnings

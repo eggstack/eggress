@@ -80,6 +80,29 @@ impl Default for QuicClientConfig {
     }
 }
 
+#[cfg(feature = "pqc")]
+impl QuicClientConfig {
+    /// Configure a verified, strict hybrid TLS 1.3 client with explicit roots.
+    ///
+    /// Does not change platform trust defaults for other clients. The existing
+    /// ALPN, endpoint name, timeout and stream settings remain on this config.
+    /// A pre-existing caller override or insecure mode is rejected.
+    pub fn with_required_hybrid_roots(
+        mut self,
+        roots: rustls::RootCertStore,
+    ) -> Result<Self, QuicError> {
+        if self.insecure || self.tls_override.is_some() {
+            return Err(QuicError::Tls(
+                "hybrid QUIC requires verified roots and no existing TLS override".into(),
+            ));
+        }
+        let tls = eggnet_tls::pqc::require_hybrid_client_config(roots, None)
+            .map_err(|e| QuicError::Tls(e.to_string()))?;
+        self.tls_override = Some(Arc::new(tls));
+        Ok(self)
+    }
+}
+
 /// Server-side QUIC policy and certificate material.
 #[derive(Debug, Clone)]
 pub struct QuicServerConfig {
@@ -93,6 +116,25 @@ pub struct QuicServerConfig {
 
 impl QuicServerConfig {
     fn server_config(&self) -> Result<ServerConfig, QuicError> {
+        self.server_config_with(|certificates, key| {
+            rustls::ServerConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| QuicError::Tls(e.to_string()))?
+            .with_no_client_auth()
+            .with_single_cert(certificates, key)
+            .map_err(|e| QuicError::Tls(e.to_string()))
+        })
+    }
+
+    fn server_config_with(
+        &self,
+        build: impl FnOnce(
+            Vec<CertificateDer<'static>>,
+            PrivateKeyDer<'static>,
+        ) -> Result<rustls::ServerConfig, QuicError>,
+    ) -> Result<ServerConfig, QuicError> {
         if self.certificate_pem.is_empty() || self.private_key_pem.is_empty() {
             return Err(QuicError::MissingCertificate);
         }
@@ -102,10 +144,7 @@ impl QuicServerConfig {
                 .map_err(|e| QuicError::Tls(e.to_string()))?;
         let key = PrivateKeyDer::from_pem_slice(&self.private_key_pem)
             .map_err(|e| QuicError::Tls(e.to_string()))?;
-        let mut tls = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(certificates, key)
-            .map_err(|e| QuicError::Tls(e.to_string()))?;
+        let mut tls = build(certificates, key)?;
         tls.alpn_protocols = self.alpn_protocols.clone();
         let crypto = QuinnTlsServerConfig::try_from(Arc::new(tls))
             .map_err(|e| QuicError::Tls(e.to_string()))?;
@@ -250,10 +289,14 @@ impl QuicClient {
         } else if config.insecure {
             #[cfg(feature = "insecure-quic")]
             {
-                let mut tls = rustls::ClientConfig::builder()
-                    .dangerous()
-                    .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
-                    .with_no_client_auth();
+                let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+                    rustls::crypto::ring::default_provider(),
+                ))
+                .with_safe_default_protocol_versions()
+                .map_err(|e| QuicError::Tls(e.to_string()))?
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(InsecureVerifier))
+                .with_no_client_auth();
                 tls.alpn_protocols = config.alpn_protocols.clone();
                 let crypto = QuinnTlsClientConfig::try_from(Arc::new(tls))
                     .map_err(|e| QuicError::Tls(e.to_string()))?;
@@ -266,9 +309,15 @@ impl QuicClient {
                 ));
             }
         } else {
-            use rustls_platform_verifier::ConfigVerifierExt;
-            let mut tls = rustls::ClientConfig::with_platform_verifier()
-                .map_err(|e| QuicError::Tls(e.to_string()))?;
+            use rustls_platform_verifier::BuilderVerifierExt;
+            let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| QuicError::Tls(e.to_string()))?
+            .with_platform_verifier()
+            .map_err(|e| QuicError::Tls(e.to_string()))?
+            .with_no_client_auth();
             tls.alpn_protocols = config.alpn_protocols.clone();
             let crypto = QuinnTlsClientConfig::try_from(Arc::new(tls))
                 .map_err(|e| QuicError::Tls(e.to_string()))?;
@@ -354,7 +403,30 @@ pub struct QuicListener {
 impl QuicListener {
     /// Bind a UDP QUIC listener. Certificate material is mandatory.
     pub async fn bind(bind: SocketAddr, config: QuicServerConfig) -> Result<Arc<Self>, QuicError> {
-        let server_config = config.server_config()?;
+        Self::bind_config(bind, config.server_config()?)
+    }
+
+    /// Bind a QUIC endpoint requiring hybrid key exchange, without changing
+    /// the configured ALPN or adding client-certificate authentication.
+    #[cfg(feature = "pqc")]
+    pub async fn bind_with_required_hybrid(
+        bind: SocketAddr,
+        config: QuicServerConfig,
+    ) -> Result<Arc<Self>, QuicError> {
+        let server = config.server_config_with(|certificates, key| {
+            eggnet_tls::pqc::require_hybrid_server_config(
+                certificates,
+                key,
+                eggnet_tls::ClientAuthMode::Disabled,
+                &[],
+                Vec::new(),
+            )
+            .map_err(|e| QuicError::Tls(e.to_string()))
+        })?;
+        Self::bind_config(bind, server)
+    }
+
+    fn bind_config(bind: SocketAddr, server_config: ServerConfig) -> Result<Arc<Self>, QuicError> {
         let endpoint = Endpoint::server(server_config, bind)
             .map_err(|e| QuicError::Endpoint(e.to_string()))?;
         Ok(Arc::new(Self { endpoint }))
@@ -550,6 +622,103 @@ mod tests {
         let key = KeyPair::generate().unwrap();
         let certificate = params.self_signed(&key).unwrap();
         (certificate.pem(), key.serialize_pem())
+    }
+
+    #[cfg(feature = "pqc")]
+    #[tokio::test]
+    async fn strict_quic_accepts_only_hybrid_for_h3_alpn() {
+        let (cert, key) = cert();
+        let identity = CertificateDer::from_pem_slice(cert.as_bytes()).unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(identity).unwrap();
+        let listener = QuicListener::bind_with_required_hybrid(
+            "127.0.0.1:0".parse().unwrap(),
+            QuicServerConfig {
+                certificate_pem: cert.into_bytes(),
+                private_key_pem: key.into_bytes(),
+                idle_timeout: DEFAULT_IDLE_TIMEOUT,
+                max_concurrent_streams: DEFAULT_MAX_STREAMS,
+                alpn_protocols: vec![b"h3".to_vec()],
+            },
+        )
+        .await
+        .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let listen = listener.clone();
+        let server = tokio::spawn(async move {
+            let incoming = listen.endpoint.accept().await.unwrap();
+            let connection = incoming.await.unwrap();
+            let hs = connection.handshake_data().unwrap();
+            let hs = hs
+                .downcast::<quinn::crypto::rustls::HandshakeData>()
+                .unwrap();
+            assert_eq!(hs.protocol.as_deref(), Some(b"h3".as_slice()));
+            let classical = listen.endpoint.accept().await.unwrap();
+            let rejected = classical
+                .await
+                .expect_err("classical handshake must be rejected");
+            match rejected {
+                quinn::ConnectionError::TransportError(error) => {
+                    let reason = error.reason.to_ascii_lowercase();
+                    assert!(
+                        reason.contains("nokxgroupsincommon")
+                            || reason.contains("no key exchange groups")
+                            || reason.contains("no kx groups"),
+                        "server must refuse the unsupported key exchange: {error:?}"
+                    );
+                }
+                other => panic!("expected TLS transport rejection, got {other:?}"),
+            }
+        });
+        let client = QuicClient::connect(
+            "127.0.0.1",
+            addr.port(),
+            QuicClientConfig {
+                server_name: "localhost".into(),
+                alpn_protocols: vec![b"h3".to_vec()],
+                ..Default::default()
+            }
+            .with_required_hybrid_roots(roots.clone())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let connection = tokio::time::timeout(Duration::from_secs(5), client.get_connection())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut endpoint = Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+
+        #[allow(deprecated)]
+        let ring = rustls::crypto::ring::default_provider();
+        let mut classical = rustls::ClientConfig::builder_with_provider(Arc::new(ring))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        classical.alpn_protocols = vec![b"h3".to_vec()];
+        let cfg = QuinnTlsClientConfig::try_from(classical).unwrap();
+        endpoint.set_default_client_config(ClientConfig::new(Arc::new(cfg)));
+        let error = tokio::time::timeout(
+            Duration::from_secs(5),
+            endpoint.connect(addr, "localhost").unwrap(),
+        )
+        .await
+        .expect("classical refusal must not time out");
+        // The client may receive a peer CONNECTION_CLOSE carrying the TLS
+        // alert or report a local transport failure. The server task above
+        // independently proves the actual key-exchange negotiation reason.
+        assert!(
+            matches!(
+                error,
+                Err(quinn::ConnectionError::TransportError(_)
+                    | quinn::ConnectionError::ConnectionClosed(_))
+            ),
+            "classical-only client must be refused promptly: {error:?}"
+        );
+        server.await.unwrap();
+        connection.close("done");
+        client.close();
     }
 
     #[tokio::test]

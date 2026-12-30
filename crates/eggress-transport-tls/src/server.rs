@@ -42,10 +42,8 @@ impl TlsServerConfigBuilder {
 
     /// Load client CA roots for mutual TLS from PEM bytes.
     ///
-    /// When combined with [`TlsServerConfigBuilder::with_require_client_cert`],
-    /// the server requires and validates a client certificate signed by one
-    /// of these roots. Without the require flag, client certs are verified
-    /// when presented but not required.
+    /// The server requires a valid client certificate whenever client CA
+    /// roots are configured. The explicit require flag also rejects missing roots.
     pub fn with_client_ca_pem(mut self, ca_pem: &[u8]) -> Result<Self, TlsError> {
         let store = crate::roots::load_pem_roots(ca_pem)?;
         // Retain PEM bytes so `build` can reconstruct the verifier without
@@ -76,6 +74,44 @@ impl TlsServerConfigBuilder {
         self
     }
 
+    /// Build an explicit strict-hybrid TCP TLS configuration.
+    ///
+    /// This keeps the existing ALPN and certificate requirements. Installing
+    /// a client CA continues to require a verified client certificate, just
+    /// as the current legacy builder does.
+    #[cfg(feature = "pqc")]
+    pub fn build_with_required_hybrid(self) -> Result<Arc<ServerConfig>, TlsError> {
+        use eggnet_tls::ClientAuthMode;
+
+        let key = self.key_der.ok_or(TlsError::MissingPrivateKey)?;
+        if self.cert_chain.is_empty() {
+            return Err(TlsError::MissingCertificateChain);
+        }
+        let (mode, roots) = match self.client_ca_pem {
+            Some(pem) => {
+                let _ = crate::roots::load_pem_roots(&pem)?;
+                let roots = load_cert_chain_pem(&pem)?;
+                (ClientAuthMode::Required, roots)
+            }
+            None if self.require_client_cert => {
+                return Err(TlsError::Handshake(
+                    "mTLS requires client CA roots when require_client_cert is set".to_string(),
+                ));
+            }
+            None => (ClientAuthMode::Disabled, Vec::new()),
+        };
+        let mut config = eggnet_tls::pqc::require_hybrid_server_config(
+            self.cert_chain,
+            key.into(),
+            mode,
+            &roots,
+            Vec::new(),
+        )
+        .map_err(|error| TlsError::Handshake(error.to_string()))?;
+        config.alpn_protocols = self.alpn_protocols;
+        Ok(Arc::new(config))
+    }
+
     /// Build the shared `ServerConfig`.
     pub fn build(self) -> Result<Arc<ServerConfig>, TlsError> {
         let key = self.key_der.ok_or(TlsError::MissingPrivateKey)?;
@@ -89,23 +125,23 @@ impl TlsServerConfigBuilder {
             ));
         }
 
+        // Keep classical legacy behavior deterministic in dual-provider builds.
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let builder = ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()?;
         let mut config = if let Some(ref ca_pem) = self.client_ca_pem {
             let roots = crate::roots::load_pem_roots(ca_pem)?;
-            let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
-                .build()
-                .map_err(|e| TlsError::Handshake(format!("invalid client CA verifier: {e}")))?;
-            if self.require_client_cert {
-                ServerConfig::builder()
-                    .with_client_cert_verifier(verifier)
-                    .with_single_cert(self.cert_chain, key.into())?
-            } else {
-                // Verify client certs when presented, but do not require one.
-                ServerConfig::builder()
-                    .with_client_cert_verifier(verifier)
-                    .with_single_cert(self.cert_chain, key.into())?
-            }
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            )
+            .build()
+            .map_err(|e| TlsError::Handshake(format!("invalid client CA verifier: {e}")))?;
+            builder
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(self.cert_chain, key.into())?
         } else {
-            ServerConfig::builder()
+            builder
                 .with_no_client_auth()
                 .with_single_cert(self.cert_chain, key.into())?
         };
