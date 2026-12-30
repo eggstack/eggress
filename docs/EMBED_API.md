@@ -202,6 +202,44 @@ Contract:
    The socket metadata correction shipped in immutable `v1.0.9`; the pooled
    transport policy corrective shipped in `v1.0.10`.
 
+### Required hybrid TLS for Rust embeddings
+
+Enable `pqc` explicitly on `eggress-transport-tls`, `eggress-transport-quic`,
+`eggress-protocol-h3` or `eggress-outbound` as appropriate. The shared
+`eggnet-tls` 0.2.7 provider supports strict hybrid X25519MLKEM768 TLS 1.3;
+classical-only peers are rejected. Verification and caller-owned roots and
+identities remain mandatory. This does not change the stock CLI/Python
+policy or establish CNSA 2.0 qualification.
+
+- `TlsClientConfigBuilder::build_with_required_hybrid` selects the strict
+  client policy; `TlsServerConfigBuilder::build_with_required_hybrid` provides
+  the corresponding server policy. `build_with_preferred_hybrid` permits
+  classical fallback and must not be used when hybrid is required. For QUIC, use `QuicClientConfig::with_required_hybrid_roots` with
+  explicit verified roots and `QuicListener::bind_with_required_hybrid` with
+  the server certificate/key and ALPN configuration. Strict QUIC listener
+  construction does not add client-certificate authentication.
+- `OutboundConnector::from_chain_with_required_hybrid(chain, builder)`,
+  `from_toml_with_required_hybrid(config_toml, builder)` (`toml` feature), and
+  `from_pproxy_uri_with_required_hybrid(uri, builder)` (`pproxy-compat` feature)
+  require verified hybrid TLS on the configured TCP TLS proxy hops. Supply a
+  `TlsClientConfigBuilder` with the intended trust roots and optional client
+  identity. The existing hop hostname and ALPN still apply. Direct routes,
+  routes without TCP TLS hops, insecure hops, WebSocket and QUIC/H3 hops
+  are rejected; UDP associations are unsupported under this policy.
+For an explicitly configured proxy chain, use the Rust `pqc,toml` feature
+set on `eggress-outbound` and `pqc` on `eggress-transport-tls`:
+
+```rust
+let builder = eggress_transport_tls::TlsClientConfigBuilder::new()
+    .with_custom_ca_pem(proxy_ca_pem)?;
+let connector = OutboundConnector::from_toml_with_required_hybrid(config_toml, builder)?;
+```
+
+- The outer proxy-hop policy is not the destination policy. An HTTPS origin
+  reached through CONNECT must be verified separately by the caller. Existing
+  legacy constructors and default `full`/`slim` feature sets are unchanged;
+  strict policy never silently falls back to classical-only key exchange.
+
 ### Listener-free UDP (`associate_udp`)
 
 Fixed-target UDP without a listener, built over `eggress-udp` primitives:
