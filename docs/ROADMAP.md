@@ -99,7 +99,7 @@ crates), and the GitHub Release with the five prebuilt CLI archives. The
 procedure in `docs/release/RELEASE_PROCESS.md`. Release notes:
 `CHANGELOG.md`.
 
-### 1.0.14 — prepared, not yet published
+### 1.0.14 — qualified and published (2026-12-31)
 
 Rollup of everything since `v1.0.13`: opt-in verified hybrid X25519MLKEM768
 TLS 1.3 (`eggnet-tls` 0.2.7) for the Rust TCP TLS, QUIC, HTTP/3 CONNECT and
@@ -111,11 +111,16 @@ insecure routes; explicit local provider selection in dual-provider TLS/QUIC
 builds; and the P-521/ECDSA/elliptic-curve dependency lock update for
 RUSTSEC-2026-0662. Default CLI, Python, TCP and QUIC policy is unchanged, and
 the hybrid work makes no CNSA 2.0 qualification claim. The workspace version is
-`1.0.14`; no tag has been pushed and nothing is published. Frozen-candidate
-rehearsals against `22484b1` passed without publishing: crates dry-run run
-`52695612481`, Python artifact rehearsal `52695612398`, CLI artifact rehearsal
-`52695673120`, and ordinary `CI`/`Python smoke` `52695424127`/`52695424116` on
-PR #14. Release notes: `CHANGELOG.md`.
+`1.0.14`, and the release is published 2026-12-31: PyPI (`eggress` 1.0.14,
+eleven wheels — ten `cp39-abi3` plus the free-threaded `cp314-cp314t` wheel —
+and the sdist, tag run `52912373876`), crates.io (all 28 crates), and the
+GitHub Release with the five prebuilt CLI archives, checksums and installers
+(tag run `52912373888`). The `v1.0.14` tag is the single source for every
+channel, per the lockstep procedure in `docs/release/RELEASE_PROCESS.md`.
+Frozen-candidate rehearsals against `22484b1` passed before publication:
+crates dry-run `52695612481`, Python artifact rehearsal `52695612398`, CLI
+artifact rehearsal `52695673120`, and ordinary `CI`/`Python smoke`
+`52695424127`/`52695424116` on PR #14. Release notes: `CHANGELOG.md`.
 
 ### Closed maintenance — security remediation (2026-11-16 audit)
 

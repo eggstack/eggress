@@ -4,10 +4,12 @@ All notable changes to this project are recorded here. The workspace version in
 `Cargo.toml` is authoritative; every artifact channel uses the same
 `vX.Y.Z` tag.
 
-## [1.0.14] — unreleased
+## [1.0.14]
 
-Prepared in-tree; not yet tagged or published. `v1.0.13` remains the current
-published release.
+Released 2026-12-31 from the `v1.0.14` tag: PyPI (`eggress` 1.0.14, eleven
+wheels — ten `cp39-abi3` plus the `cp314-cp314t` free-threaded wheel — and the
+source distribution), crates.io (all 28 crates), and the GitHub Release with
+the five prebuilt CLI archives, their checksums, and installers.
 
 ### Added
 
