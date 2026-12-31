@@ -63,7 +63,7 @@ tracked `zip 6.0.0` ignores plus the unmaintained `chrono`/`russh-util` ignore;
 the release workflow runs the same command in its preflight job, so a tag
 cannot ship with an unreviewed advisory.
 
-Run specialized interoperability, Python, performance, or cross-platform checks only when the release contains relevant changes or makes claims that depend on them. The selection policy is in `docs/TESTING.md`. For example, a release containing SSH/embed changes must run the required OpenSSH embed regression (`EGRESS_REQUIRE_OPENSSH_TESTS=1 cargo test -p eggress-embed --locked --no-default-features --features ssh,pproxy-compat --test ssh`); a skipped fixture is not release evidence for such a version.
+Run specialized interoperability, Python, performance, or cross-platform checks only when the release contains relevant changes or makes claims that depend on them. The selection policy is in `docs/TESTING.md`. For example, a release containing SSH/embed changes must run the required OpenSSH embed regression (`EGRESS_REQUIRE_OPENSSH_TESTS=1 cargo test -p eggress-embed --locked --no-default-features --features ssh,pproxy-compat --test ssh`); a skipped fixture is not release evidence for such a version. A release touching the opt-in `pqc` transport features must run the shared PQC transport matrix commands in `docs/CI_STATUS.md`.
 
 ## 2. Check package metadata
 

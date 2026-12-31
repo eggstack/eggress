@@ -80,14 +80,14 @@ non-root   -> $HOME/.local/bin
 Pinned version:
 
 ```bash
-curl -fsSL https://github.com/eggstack/eggress/releases/latest/download/install.sh | bash -s -- --version 1.0.13
+curl -fsSL https://github.com/eggstack/eggress/releases/latest/download/install.sh | bash -s -- --version 1.0.14
 ```
 
 Custom directory:
 
 ```bash
 bash install.sh --dir /custom/bin
-bash install.sh --version 1.0.13 --dir "$HOME/.local/bin"
+bash install.sh --version 1.0.14 --dir "$HOME/.local/bin"
 ```
 
 Auditable alternative (review before running; piping remote code to a shell
@@ -132,9 +132,9 @@ pproxy 2.7.9 exposes. Reduced builds are a source/Cargo choice below
 default changed: they carry the earlier feature set, which is what `slim`
 selects today. Those archives do **not** include `ssh`, `quic`, legacy crypto,
 `pproxy-legacy` or `pproxy-daemon`, so downloading `v1.0.12` does not give you
-the parity build. The `v1.0.13` release archives are built with the parity
-default and are published, so download them for the parity build; build from
-source (`cargo install eggress-cli --locked`) for an unsupported target.
+the parity build. The `v1.0.13` and later release archives are built with the
+parity default and are published, so download them for the parity build; build
+from source (`cargo install eggress-cli --locked`) for an unsupported target.
 
 ## Windows standalone install
 
@@ -151,7 +151,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 Pinned version or custom directory:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 -Version 1.0.13
+powershell -ExecutionPolicy Bypass -File install.ps1 -Version 1.0.14
 powershell -ExecutionPolicy Bypass -File install.ps1 -InstallDir "$env:USERPROFILE\.local\bin"
 ```
 

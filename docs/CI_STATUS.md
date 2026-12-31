@@ -6,14 +6,16 @@ This document is the source of truth for repository verification. It supersedes 
 
 Egress uses deliberately small hosted CI. GitHub Actions is a smoke signal for ordinary development, not a release engine, compatibility evidence archive, or substitute for focused local testing.
 
-The repository has four hosted workflows:
+The repository has four hosted release and smoke workflows:
 
-- `.github/workflows/ci.yml`: one Ubuntu Rust job running format, Clippy, the default workspace test suite, bounded optional-compat and embed/outbound feature-boundary compile checks, a required local OpenSSH embed runtime regression, and fuzz-target compilation. The job installs `openssh-server` immediately before that runtime gate. A second `updater-matrix` job (ubuntu/macos/windows) runs `cargo test -p eggress-cli --locked --bin eggress update::` plus the `release_contract` / `cli_exit_codes` suites. A third `advisories` job installs a pinned `cargo-deny` (`cargo install cargo-deny --locked --version 0.19.0`) and runs `cargo deny --workspace check`.
+- `.github/workflows/ci.yml`: one Ubuntu Rust job running format, Clippy, the default workspace test suite, bounded optional-compat and embed/outbound feature-boundary compile checks, a required local OpenSSH embed runtime regression, and fuzz-target compilation. The job installs `openssh-server` immediately before that runtime gate. A second `updater-matrix` job (ubuntu/macos/windows) runs `cargo test -p eggress-cli --locked --bin eggress update::` plus the `release_contract` / `cli_exit_codes` suites. A third `advisories` job installs a pinned `cargo-deny` (`cargo install cargo-deny --locked --version 0.19.0`) and runs `cargo deny --workspace check`. A fourth `pqc-matrix` job (ubuntu/macos/windows) exercises the opt-in shared hybrid TLS (`pqc`) transport features: dependency-boundary checks that stock `full` and `slim` graphs stay free of `eggnet-tls`/`aws-lc-*`/`cmake`, strict and legacy TCP TLS, QUIC/H3, outbound required-hybrid tests, feature-boundary checks, and Clippy.
 - `.github/workflows/python-test.yml`: two path-scoped Ubuntu jobs for the Python binding and compatibility packages: a Python 3.12 smoke, and a Python `3.14t` lane that builds the wheel against the free-threaded interpreter, asserts `sys._is_gil_enabled()` is `False` before and after import, and runs the same `python/tests` + `tests/compat` suite with the GIL disabled.
 - `.github/workflows/publish-python.yml`: a real release path, not a smoke job. It fires on every `v*` tag push, validates the tag against the workspace version, builds ten `cp39-abi3` wheel families (Linux x86_64/aarch64/armv7l GNU + musl, macOS x86_64/arm64, Windows x86_64/ARM64) plus one version-specific `cp314-cp314t` free-threaded family (Linux x86_64 GNU, built in the PyPA manylinux_2_28 image) and an sdist, smoke-tests them (native per-platform smokes, musl/ARMv7 execution smokes, exhaustive 3.9–3.15 compat smoke on Linux x86_64, and a 3.14t smoke that asserts the GIL stays disabled), and publishes to PyPI through the protected `pypi` GitHub environment (the only manual `publish_target` option is `pypi`, so a dispatch is a real publication).
 - `.github/workflows/release-binaries.yml`: a real release path, not a smoke job. It fires on every `v*` tag push (or manual dispatch against an existing tag), validates the tag with `scripts/release-preflight.sh`, then runs the dependency advisory gate (`cargo deny --workspace check`) so a tag cannot ship with an unreviewed advisory, builds the five canonical `eggress-cli` target archives with default features, smoke-tests both executables natively, and creates/updates the GitHub Release with archives, SHA-256 sidecars, and installers. Ordinary CI never builds this matrix.
 
-There are no crates-publishing workflows or mandatory compatibility-evidence uploads. Ordinary CI includes the updater matrix and optional shared PQC transport matrix on Linux, macOS and Windows. Pushing a version tag is a release action; ordinary pushes never publish anything.
+Three additional temporary frozen-candidate rehearsal workflows exist for the 1.0.14 cycle only: `.github/workflows/egg14-frozen-packages.yml`, `.github/workflows/egg14-frozen-python.yml`, and `.github/workflows/egg14-frozen-binaries.yml`. Each is branch-triggered (the `work/release-prep-1.0.14-rehearsal` and `work/release-prep-1.0.14-binary-rehearsal` branches), pins `ref: 22484b1ee792c20da9115bd11443d3af17c24069`, runs with `contents: read`, and only uploads artifacts; none of them can publish, create/update a GitHub Release, or push tags. Their rehearsal runs were green (`52695612481` crates dry-run, `52695612398` Python, `52695673120` CLI artifacts) and they are rehearsal scaffolding, not release paths.
+
+There are no crates-publishing workflows or mandatory compatibility-evidence uploads. Ordinary CI includes the updater matrix and the shared PQC transport matrix on Linux, macOS and Windows (`pqc` is an opt-in feature, not a default build). Pushing a version tag is a release action; ordinary pushes never publish anything.
 
 ## Routine development
 
@@ -117,6 +119,27 @@ cargo check -p eggress-outbound --locked --no-default-features --features ssh,pp
 cargo check -p eggress-outbound --locked --no-default-features --features udp
 ```
 
+The `pqc-matrix` job exercises the opt-in shared hybrid TLS feature on Ubuntu,
+macOS and Windows. Its dependency-boundary and test checks are:
+
+```bash
+! cargo tree --locked -p eggress-cli -e normal,build | grep -E '(eggnet-tls|aws-lc-rs|aws-lc-sys|cmake) v'
+! cargo tree --locked -p eggress-cli --no-default-features --features slim -e normal,build | grep -E '(eggnet-tls|aws-lc-rs|aws-lc-sys|cmake) v'
+cargo tree --locked -p eggress-transport-tls --features pqc -e normal,build | grep -F 'eggnet-tls v0.2.7'
+cargo test --locked -p eggress-transport-tls --features pqc --test shared_pqc_tcp
+cargo test --locked -p eggress-transport-quic --features pqc --test legacy_provider
+cargo test --locked -p eggress-transport-quic --features pqc,insecure-quic --lib tests::strict_quic_accepts_only_hybrid_for_h3_alpn -- --exact
+cargo test --locked -p eggress-protocol-h3 --features pqc h3_connect_round_trips_over_authenticated_strict_hybrid_quic
+cargo test --locked -p eggress-outbound --features pqc,toml,pproxy-compat,udp,ssh,extended --lib required_hybrid
+cargo check --locked -p eggress-outbound --no-default-features --features pqc
+```
+
+The same job also runs Clippy over the four `pqc` feature boundaries
+(`eggress-transport-tls --features pqc`, `eggress-transport-quic --features
+pqc,insecure-quic`, `eggress-protocol-h3 --features pqc`, and
+`eggress-outbound --features pqc,toml,pproxy-compat,udp,ssh,extended`) with
+`--all-targets -- -D warnings`. The full grep assertions live in the workflow.
+
 The same Ubuntu job then provisions `openssh-server` and runs the listener-free
 facade regression with fixture setup failures required to fail:
 
@@ -147,6 +170,7 @@ Run these only when their trigger condition applies:
 | `cargo deny --workspace check` | Dependency, feature, or license-policy changes; release preparation; CI `advisories` job and release preflight |
 | `cargo audit --ignore RUSTSEC-2023-0071` | Dependency changes; release preparation |
 | optional-compat compile gate above | SSH, QUIC/H3, SSR/`pproxy-legacy`, legacy-crypto, or daemon code paths |
+| shared PQC transport matrix (`pqc` feature) | Hybrid TLS, TLS/QUIC provider selection, or outbound required-hybrid changes; CI `pqc-matrix` job |
 | pproxy differential/oracle suites | Compatibility behavior, manifests, URI translation, or pproxy namespace changes |
 | Shadowsocks external interoperability | Shadowsocks wire-format, cipher, or relay changes |
 | strict closure audit | Explicit compatibility-certification work |
@@ -155,7 +179,7 @@ Run these only when their trigger condition applies:
 
 The commands remain documented in `docs/TESTING.md`, `docs/DIFFERENTIAL_TESTING.md`, and `AGENTS.md`. Their existence does not make them routine merge gates.
 
-The advisory gate runs `cargo deny --workspace check`, not a bare `cargo deny check`: the root manifest is the `eggress-bench` package (not a virtual manifest), so a root-only graph silently omits `eggress-cli` — and with it `eggup-archive -> zip` — and prints a misleading `advisories ok`. `deny.toml` sets `[graph] all-features = true` so dependencies outside the default graph (the `zip` subtree) and the default-graph `russh`/QUIC-H3 crates are scanned as well. `deny.toml` carries seven commented `zip 6.0.0` ignores plus one commented `chrono`/`russh-util` ignore (unmaintained only, reached through the default `ssh` path); add nothing to that list without the same owner/removal-condition treatment.
+The advisory gate runs `cargo deny --workspace check`, not a bare `cargo deny check`: the root manifest is the `eggress-bench` package (not a virtual manifest), so a root-only graph silently omits `eggress-cli` — and with it `eggup-archive -> zip` — and prints a misleading `advisories ok`. `deny.toml` sets `[graph] all-features = true` so dependencies outside the default graph (the `zip` subtree) and the default-graph `russh`/QUIC-H3 crates are scanned as well. It also wrapper-restricts `aws-lc-sys` under `aws-lc-rs` and `cmake` under `aws-lc-sys`, so the opt-in `pqc` backend cannot introduce native build dependencies elsewhere. `deny.toml` carries seven commented `zip 6.0.0` ignores plus one commented `chrono`/`russh-util` ignore (unmaintained only, reached through the default `ssh` path); add nothing to that list without the same owner/removal-condition treatment.
 
 ## Evidence and completion records
 
