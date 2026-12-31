@@ -64,6 +64,19 @@ The fixture can skip only for genuinely missing OpenSSH tools when the
 required-mode variable is unset. Once tools are available, key generation,
 configuration, daemon startup, and readiness failures fail the test.
 
+The opt-in shared hybrid TLS (`pqc`) feature has its own Linux/macOS/Windows
+CI matrix; the default `full` and `slim` graphs must stay free of
+`eggnet-tls`/`aws-lc-*`/`cmake`. Run the targeted checks when touching those
+paths (the complete command set and boundary assertions are in
+`docs/CI_STATUS.md`):
+
+```bash
+cargo test -p eggress-transport-tls --features pqc --test shared_pqc_tcp
+cargo test -p eggress-transport-quic --features pqc --test legacy_provider
+cargo test -p eggress-protocol-h3 --features pqc h3_connect_round_trips_over_authenticated_strict_hybrid_quic
+cargo test -p eggress-outbound --features pqc,toml,pproxy-compat,udp,ssh,extended --lib required_hybrid
+```
+
 ## Python binding and compatibility package
 
 For Python-facing changes:
@@ -91,7 +104,7 @@ Routine hosted Python CI runs two path-scoped Ubuntu lanes: a Python 3.12 smoke 
 Run dependency-policy checks when dependencies, features, licenses, or release inputs change:
 
 ```bash
-cargo deny check
+cargo deny --workspace check
 cargo audit --ignore RUSTSEC-2023-0071
 ```
 

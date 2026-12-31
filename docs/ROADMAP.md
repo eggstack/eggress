@@ -78,7 +78,7 @@ compatibility-claim changes (manifest plus matrix unchanged).
 
 `v1.0.12` was tagged and published 2026-10-08 (PyPI `eggress 1.0.12`,
 crates.io, GitHub Release with the five prebuilt CLI archives +
-installers). The workspace has since moved on; see 1.0.13 below.
+installers). The workspace has since moved on; see the later release entries below.
 
 ### 1.0.13 — qualified and published (2026-12-08)
 
@@ -98,6 +98,24 @@ crates), and the GitHub Release with the five prebuilt CLI archives. The
 `v1.0.13` tag is the single source for every channel, per the lockstep
 procedure in `docs/release/RELEASE_PROCESS.md`. Release notes:
 `CHANGELOG.md`.
+
+### 1.0.14 — prepared, not yet published
+
+Rollup of everything since `v1.0.13`: opt-in verified hybrid X25519MLKEM768
+TLS 1.3 (`eggnet-tls` 0.2.7) for the Rust TCP TLS, QUIC, HTTP/3 CONNECT and
+listener-free outbound composition surfaces, with strict-hybrid policy that
+rejects classical-only peers, preserves certificate and hostname verification,
+and avoids a process-global provider; required-hybrid outbound constructors
+that protect verified TCP TLS proxy hops and fail closed on unsupported or
+insecure routes; explicit local provider selection in dual-provider TLS/QUIC
+builds; and the P-521/ECDSA/elliptic-curve dependency lock update for
+RUSTSEC-2026-0662. Default CLI, Python, TCP and QUIC policy is unchanged, and
+the hybrid work makes no CNSA 2.0 qualification claim. The workspace version is
+`1.0.14`; no tag has been pushed and nothing is published. Frozen-candidate
+rehearsals against `22484b1` passed without publishing: crates dry-run run
+`52695612481`, Python artifact rehearsal `52695612398`, CLI artifact rehearsal
+`52695673120`, and ordinary `CI`/`Python smoke` `52695424127`/`52695424116` on
+PR #14. Release notes: `CHANGELOG.md`.
 
 ### Closed maintenance — security remediation (2026-11-16 audit)
 
@@ -144,8 +162,9 @@ remaining audit items are the seven `zip 6.0.0` advisories in the updater graph
 and the unmaintained `chrono` transitive through `russh-util` on the optional
 `ssh` path, both tracked as narrow, commented `deny.toml` exceptions with owners
 and a 2027-05-01 review date pending an upstream `eggup-archive` release with
-`zip >= 9.0.0` and a `russh`/`russh-util` update. No version bump, tag, or
-publication was authorized; `v1.0.12` remains the current published release.
+`zip >= 9.0.0` and a `russh`/`russh-util` update. At that point no version
+bump, tag, or publication was authorized; `v1.0.12` remained the current
+published release.
 
 ### Active maintenance — Eggup archive/pair self-update convergence
 

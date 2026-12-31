@@ -6,7 +6,7 @@ This document describes the supply-chain and artifact audit checks for the `eggr
 
 Ensure release wheels do not undermine the project's dependency or security policy:
 - No OpenSSL/native-tls dependencies
-- No production `aws-lc-sys` (ring/rustls-only policy)
+- No production `aws-lc-sys` in default wheel builds (ring/rustls-only policy; the Rust-only `pqc` feature is not enabled in wheels)
 - No unexpected dynamic library dependencies
 - No bundled secrets, certificates, or test-only configs
 - No platform-specific native build tools required at install time
@@ -16,8 +16,8 @@ Ensure release wheels do not undermine the project's dependency or security poli
 ### Rust-side checks
 
 ```bash
-cargo deny check
-cargo audit
+cargo deny --workspace check
+cargo audit --ignore RUSTSEC-2023-0071
 ```
 
 ### Wheel content inspection
@@ -113,8 +113,8 @@ python -m zipfile -l dist/*.whl | grep -i license
 
 ## Audit Checklist
 
-- [x] `cargo deny check` passes
-- [x] `cargo audit` passes (or known advisories documented)
+- [x] `cargo deny --workspace check` passes
+- [x] `cargo audit --ignore RUSTSEC-2023-0071` passes (or known advisories documented)
 - [x] Wheel contains `eggress/_eggress.*.so` (or platform equivalent)
 - [x] Wheel contains `eggress/__init__.py`
 - [x] Wheel contains `eggress/py.typed`
@@ -142,5 +142,5 @@ No OpenSSL, no libssl, no libcrypto, no native-tls.
   `rustls-pki-types` PEM APIs and is absent from the current lockfile, so no
   live audit suppression for it is retained. The v0.1.0 record above is
   historical provenance only. The remaining documented exception is
-  RUSTSEC-2023-0071 (`rsa` via the optional SSH stack; see
+  RUSTSEC-2023-0071 (`rsa` via the SSH stack; see
   `docs/DEPENDENCY_POLICY.md`).

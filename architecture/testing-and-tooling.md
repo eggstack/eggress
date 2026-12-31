@@ -131,7 +131,7 @@ Regression injection modules (`tests/regression_injections/`, `inject_*` + `__in
 `pytest.ini` forces `--import-mode=importlib` so `python/eggress` source tree
 cannot shadow the installed wheel's compiled `_eggress` extension.
 
-### CI (four workflows, no more without project decision)
+### CI (four canonical workflows, no more without project decision)
 
 | Workflow | Trigger | What it does |
 |---|---|---|
@@ -139,6 +139,12 @@ cannot shadow the installed wheel's compiled `_eggress` extension.
 | `python-test.yml` | PR + push to `main`, path-scoped to `crates/eggress-embed/**`, `crates/eggress-python/**`, `python/**`, `tests/compat/**`, `Cargo.toml`, `Cargo.lock`, plus the workflow file itself | Ubuntu Python 3.12 smoke: build wheel with maturin, install `eggress-pproxy-compat`, run pytest |
 | `publish-python.yml` | `v*` tag push or manual dispatch | Validate tag/version coherence, build 10-family `cp39-abi3` wheels + sdist, smoke test, publish to PyPI via protected `pypi` environment (no TestPyPI path; the only manual-dispatch target is `pypi`) |
 | `release-binaries.yml` | `v*` tag push or manual dispatch against an existing tag | Preflight tag/version gate, five target `eggress`+`pproxy` archives with native smoke + SHA-256, then a `contents: write` assemble job attaching archives and installers |
+
+Three temporary 1.0.14 frozen-candidate rehearsal workflows
+(`egg14-frozen-packages.yml`, `egg14-frozen-python.yml`, `egg14-frozen-binaries.yml`) sit
+alongside these: they are branch-triggered, ref-pinned to `22484b1`, `contents: read`, and
+upload artifacts only (no publication). They are rehearsal scaffolding and do not alter the
+ordinary CI or release paths.
 
 Policy docs: `docs/CI_STATUS.md`, `docs/TESTING.md`.
 
@@ -188,7 +194,7 @@ python3 -m venv .venv
 cargo check --manifest-path fuzz/Cargo.toml --bins
 
 # Dependency/advisory checks (dependency changes, release prep)
-cargo deny check
+cargo deny --workspace check
 cargo audit --ignore RUSTSEC-2023-0071
 
 # External compatibility (opt-in, installs pproxy==2.7.9)

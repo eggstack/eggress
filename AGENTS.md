@@ -80,9 +80,10 @@ cargo test --workspace --locked
 
 - `eggress-cli` and `eggress-embed` default `full`, which is the parity build: `ssh`,
   `quic`, `pproxy-legacy`, `legacy-crypto` and (CLI only) `pproxy-daemon`. Those are the
-  features the 1.0.13 archives carry; the published `v1.0.12` archives predate that
-  default and carry the reduced (`slim`) set. After touching those paths also run
-  `cargo check -p eggress-cli --locked --no-default-features --features slim --bins`, plus
+  features the 1.0.13 and later archives carry; the published `v1.0.12` archives
+  predate that default and carry the reduced (`slim`) set. After touching those
+  paths also run `cargo check -p eggress-cli --locked --no-default-features
+  --features slim --bins`, plus
   the no-default slice for whichever feature changed. Never substitute `--all-features`:
   it drags in the test-only `insecure-quic` feature.
 - `eggress-embed` feature-boundary changes also need the no-default `ssh`, `pproxy-compat`
@@ -93,6 +94,10 @@ cargo test --workspace --locked
 - `eggress-outbound` feature-boundary changes also need the no-default base plus the `toml`,
   `pproxy-compat`, `ssh`, `ssh,pproxy-compat` and `udp` slices; exact commands are in
   `docs/CI_STATUS.md`.
+- Shared hybrid TLS is opt-in via `pqc` on the TLS/QUIC/H3/outbound crates, not in
+  `full`/`slim`; default CLI and Python artifacts stay `eggnet-tls`-free and ring-only.
+  Touching `pqc` or required-hybrid outbound paths requires the shared PQC matrix commands
+  in `docs/CI_STATUS.md`.
 - Python-facing changes: `(cd crates/eggress-python && ../../.venv/bin/maturin develop)`
   after creating `.venv` with `maturin>=1.0,<2.0`, `pytest`, `pytest-asyncio>=0.23,<1` and
   `cryptography>=42,<47`; also `pip install --no-deps ./python-pproxy-compat`. Always run
@@ -115,7 +120,7 @@ EGRESS_REQUIRE_EXTERNAL_INTEROP=1 cargo test -p eggress-cli --test differential_
 EGRESS_REQUIRE_SHADOWSOCKS_INTEROP=1 cargo test -p eggress-cli --test interoperability_shadowsocks -- --ignored --test-threads=1
 ```
 
-- Dependency changes and release prep only: `cargo deny check` and
+- Dependency changes and release prep only: `cargo deny --workspace check` and
   `cargo audit --ignore RUSTSEC-2023-0071`. Do not run audits, OS matrices, ignored
   interop, benches, soak, fuzz or parity-report generation for unrelated changes.
 - Documentation changes: `scripts/check_doc_links.py` and
@@ -158,10 +163,13 @@ EGRESS_REQUIRE_SHADOWSOCKS_INTEROP=1 cargo test -p eggress-cli --test interopera
 
 ## CI / release boundary
 
-- Four workflow files, a project-level decision to keep the binary release path. `ci.yml`
-  is Ubuntu Rust smoke plus an updater matrix (ubuntu, macos, windows) running
-  `cargo test -p eggress-cli --locked --bin eggress update::` and the `release_contract`
-  and `cli_exit_codes` suites. `python-test.yml` is path-scoped Python 3.12 smoke plus a
+- Four canonical workflow files, a project-level decision to keep the binary release path,
+  plus three temporary non-publishing frozen-candidate rehearsal workflows for the 1.0.14
+  cycle (`egg14-frozen-{packages,python,binaries}.yml`: branch-triggered on the
+  `work/release-prep-1.0.14-*` rehearsal branches, ref-pinned to `22484b1`, `contents: read`,
+  artifact uploads only). `ci.yml` is Ubuntu Rust smoke plus an updater matrix
+  (ubuntu, macos, windows) running `cargo test -p eggress-cli --locked --bin eggress
+  update::` and the `release_contract` and `cli_exit_codes` suites. `python-test.yml` is path-scoped Python 3.12 smoke plus a
   `3.14t` GIL-disabled lane. **`publish-python.yml` and `release-binaries.yml` both fire on
   every `v*` tag push**: pushing a version tag publishes to PyPI (protected `pypi`
   environment, no TestPyPI path) and builds the five prebuilt CLI archives plus the GitHub

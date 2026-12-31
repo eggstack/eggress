@@ -4,7 +4,10 @@ All notable changes to this project are recorded here. The workspace version in
 `Cargo.toml` is authoritative; every artifact channel uses the same
 `vX.Y.Z` tag.
 
-## [1.0.14] (unreleased)
+## [1.0.14] — unreleased
+
+Prepared in-tree; not yet tagged or published. `v1.0.13` remains the current
+published release.
 
 ### Added
 
@@ -22,8 +25,17 @@ All notable changes to this project are recorded here. The workspace version in
 
 - Explicit local provider selection prevents dual-provider TLS/QUIC builds
   from implicitly choosing a global provider in legacy paths.
+
+### Security
+
 - Updated the P-521, ECDSA and elliptic-curve dependency lock to address
   RUSTSEC-2026-0662.
+
+### Dependencies
+
+- `eggnet-tls` 0.2.7 behind the opt-in `pqc` feature provides the verified
+  hybrid TLS 1.3 policy; default `full`/`slim` and Python wheel graphs remain
+  `eggnet-tls`-free and ring-only.
 
 ## [1.0.13]
 

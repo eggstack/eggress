@@ -208,16 +208,21 @@ private `connect_tcp_inner()` with the legacy methods and return
 
 | Feature | Description |
 |---|---|
-| `full` (default) | `common`+`extended`+`operations`+`reverse`+`pproxy-compat`+`pproxy-legacy` |
+| `full` (default) | `common`+`extended`+`operations`+`reverse`+`pproxy-compat`+`pproxy-legacy`+`ssh`+`quic`+`legacy-crypto` |
+| `slim` | `common`+`extended`+`operations`+`reverse`+`pproxy-compat`+`pproxy-legacy` |
 | `common` | HTTP/SOCKS core, TLS transport, UDP, raw |
 | `extended` | Adds Shadowsocks, Trojan, WebSocket |
 | `pproxy-compat` | pproxy URI translation (`from_pproxy_uri`) and compatibility options |
-| `pproxy-legacy` | Bounded SSR TCP framing + six built-in plugins (in default `full`; forwards to runtime+outbound) |
+| `pproxy-legacy` | Bounded SSR TCP framing + six built-in plugins (in `full` and `slim`; forwards to runtime+outbound) |
 | `operations` | Runtime operations gate (`eggress-runtime/operations`: admin snapshot provider wiring) |
 | `reverse` | Reverse proxy control channel |
 | `ssh` | Native/TOML SSH upstream transport; does not activate `pproxy-compat` |
 | `quic` | QUIC/H3 config support |
 | `legacy-crypto` | Legacy Shadowsocks ciphers |
+
+The facade forwards no `pqc` feature: `eggress_embed::outbound` exposes the
+required-hybrid constructors when `eggress-outbound/pqc` is enabled in the
+consumer's dependency graph (see `docs/EMBED_API.md`).
 
 ## Security notes
 

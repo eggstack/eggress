@@ -214,10 +214,11 @@ policy or establish CNSA 2.0 qualification.
 - `TlsClientConfigBuilder::build_with_required_hybrid` selects the strict
   client policy; `TlsServerConfigBuilder::build_with_required_hybrid` provides
   the corresponding server policy. `build_with_preferred_hybrid` permits
-  classical fallback and must not be used when hybrid is required. For QUIC, use `QuicClientConfig::with_required_hybrid_roots` with
-  explicit verified roots and `QuicListener::bind_with_required_hybrid` with
-  the server certificate/key and ALPN configuration. Strict QUIC listener
-  construction does not add client-certificate authentication.
+  classical fallback and must not be used when hybrid is required.
+- For QUIC, use `QuicClientConfig::with_required_hybrid_roots` with explicit
+  verified roots and `QuicListener::bind_with_required_hybrid` with the server
+  certificate/key and ALPN configuration. Strict QUIC listener construction
+  does not add client-certificate authentication.
 - `OutboundConnector::from_chain_with_required_hybrid(chain, builder)`,
   `from_toml_with_required_hybrid(config_toml, builder)` (`toml` feature), and
   `from_pproxy_uri_with_required_hybrid(uri, builder)` (`pproxy-compat` feature)
@@ -226,14 +227,19 @@ policy or establish CNSA 2.0 qualification.
   identity. The existing hop hostname and ALPN still apply. Direct routes,
   routes without TCP TLS hops, insecure hops, WebSocket and QUIC/H3 hops
   are rejected; UDP associations are unsupported under this policy.
-For an explicitly configured proxy chain, use the Rust `pqc,toml` feature
-set on `eggress-outbound` and `pqc` on `eggress-transport-tls`:
+
+For an explicitly configured proxy chain, use the Rust `pqc,toml` feature set
+on `eggress-outbound` and `pqc` on `eggress-transport-tls`:
 
 ```rust
 let builder = eggress_transport_tls::TlsClientConfigBuilder::new()
     .with_custom_ca_pem(proxy_ca_pem)?;
 let connector = OutboundConnector::from_toml_with_required_hybrid(config_toml, builder)?;
 ```
+
+`eggress-embed` re-exports the outbound connector but forwards no `pqc` feature
+of its own; enable `eggress-outbound/pqc` alongside the facade when calling
+these constructors through `eggress_embed::outbound`.
 
 - The outer proxy-hop policy is not the destination policy. An HTTPS origin
   reached through CONNECT must be verified separately by the caller. Existing

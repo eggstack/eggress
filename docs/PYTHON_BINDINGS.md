@@ -711,7 +711,7 @@ else:
 
 ```python
 import eggress
-print(eggress.version())  # e.g. "1.0.13"
+print(eggress.version())  # e.g. "1.0.14"
 ```
 
 ### `capabilities()`
@@ -721,7 +721,7 @@ Return a dict describing eggress capabilities and runtime metadata:
 ```python
 import eggress
 caps = eggress.capabilities()
-print(caps["version"])                      # e.g. "1.0.13"
+print(caps["version"])                      # e.g. "1.0.14"
 print(caps["python_version"])               # "3.12.4"
 print(caps["pproxy_compatibility_version"]) # "2.7.9"
 print(caps["supported_protocols"])          # ["http", "socks4", "socks4a", "socks5", ...]
