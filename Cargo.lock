@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-admin"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1035,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-bench"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "criterion",
  "eggress-core",
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-cli"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "assert_cmd",
  "base64 0.23.1",
@@ -1105,7 +1105,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-config"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-core",
  "eggress-routing",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-core"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggress-relay",
@@ -1144,7 +1144,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-embed"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-config",
  "eggress-core",
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-metrics"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-protocol-http",
  "eggress-protocol-shadowsocks",
@@ -1180,7 +1180,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-outbound"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggress-config",
@@ -1216,7 +1216,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-pproxy-compat"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "assert_cmd",
  "eggress-config",
@@ -1234,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-h3"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-http"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-raw"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-core",
  "thiserror",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-reverse"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggress-core",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-shadowsocks"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -1340,7 +1340,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-socks"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggress-core",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-trojan"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggress-core",
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-protocol-websocket"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-python"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-cli",
  "eggress-config",
@@ -1409,14 +1409,14 @@ dependencies = [
 
 [[package]]
 name = "eggress-relay"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "eggress-routing"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "arc-swap",
  "eggress-core",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-runtime"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-server"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1512,7 +1512,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-system-proxy"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-uri",
  "serde",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-testkit"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-config",
  "eggress-pproxy-compat",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-transport-quic"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggnet-tls",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-transport-ssh"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "eggress-core",
  "russh",
@@ -1576,7 +1576,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-transport-tls"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggnet-tls",
@@ -1593,7 +1593,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-udp"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "bytes",
  "eggress-core",
@@ -1613,7 +1613,7 @@ dependencies = [
 
 [[package]]
 name = "eggress-uri"
-version = "1.0.13"
+version = "1.0.14"
 dependencies = [
  "proptest",
  "serde",

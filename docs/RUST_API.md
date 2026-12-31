@@ -122,3 +122,9 @@ public paths. The relay timeout is an additive opt-in surface only: existing
 `RelayOptions`, `RelayReport`, `RelayTermination`, and relay function
 signatures/defaults remain unchanged, and existing entry points never enable
 the timeout.
+
+The opt-in `pqc` feature adds verified hybrid TLS 1.3 constructors in the TLS,
+QUIC, HTTP/3 CONNECT composition and listener-free outbound boundaries;
+legacy public APIs and defaults remain intact. See [required hybrid TLS for
+Rust embeddings](EMBED_API.md#required-hybrid-tls-for-rust-embeddings). The
+outbound constructors require TCP TLS proxy hops and do not own origin TLS.

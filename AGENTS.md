@@ -59,8 +59,9 @@ default build. Parity is never inferred from names or shapes; evidence rules sti
 - `docs/RUST_API.md` maintains public-surface classification and representative
   compatibility contracts. That is documentation and qualification only: it does not
   authorize hiding, moving, renaming, or signature-changing an already-published item.
-- Workspace is at `1.0.13` (published 2026-12-08: PyPI, crates.io, GitHub Release with
-  five CLI archives; `v1.0.12` published 2026-10-08). Archive phase-records under
+- Workspace is at `1.0.14` (prepared, unpublished). The previous `1.0.13` was
+  published 2026-12-08 to PyPI, crates.io and GitHub Release with five CLI
+  archives; `v1.0.12` was published 2026-10-08. Archive phase-records under
   `plans/archive/` predate publication and keep "prepared, unpublished" wording as
   provenance: do not "fix" them or read them as current release state.
 
@@ -79,7 +80,7 @@ cargo test --workspace --locked
 
 - `eggress-cli` and `eggress-embed` default `full`, which is the parity build: `ssh`,
   `quic`, `pproxy-legacy`, `legacy-crypto` and (CLI only) `pproxy-daemon`. Those are the
-  features the 1.0.13 archives will carry; the published `v1.0.12` archives predate that
+  features the 1.0.13 archives carry; the published `v1.0.12` archives predate that
   default and carry the reduced (`slim`) set. After touching those paths also run
   `cargo check -p eggress-cli --locked --no-default-features --features slim --bins`, plus
   the no-default slice for whichever feature changed. Never substitute `--all-features`:

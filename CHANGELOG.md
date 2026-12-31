@@ -4,6 +4,27 @@ All notable changes to this project are recorded here. The workspace version in
 `Cargo.toml` is authoritative; every artifact channel uses the same
 `vX.Y.Z` tag.
 
+## [1.0.14] (unreleased)
+
+### Added
+
+- Opt-in verified hybrid X25519MLKEM768 TLS 1.3 for the Rust TCP TLS, QUIC,
+  HTTP/3 CONNECT and listener-free outbound composition surfaces, using
+  `eggnet-tls` 0.2.7. Strict hybrid policy rejects classical-only peers,
+  preserves certificate and hostname verification, and does not configure a
+  process-global provider. Existing default CLI, Python, TCP and QUIC policy
+  is unchanged. This is not a claim of CNSA 2.0 qualification.
+- Required-hybrid outbound constructors protect verified TCP TLS proxy hops;
+  destination TLS remains independently caller-owned. Unsupported route and
+  insecure combinations fail explicitly. See [the embedding guide](docs/EMBED_API.md).
+
+### Fixed
+
+- Explicit local provider selection prevents dual-provider TLS/QUIC builds
+  from implicitly choosing a global provider in legacy paths.
+- Updated the P-521, ECDSA and elliptic-curve dependency lock to address
+  RUSTSEC-2026-0662.
+
 ## [1.0.13]
 
 Released 2026-12-08 from the `v1.0.13` tag: PyPI (`eggress` 1.0.13, eleven
