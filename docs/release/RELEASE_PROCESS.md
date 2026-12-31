@@ -33,7 +33,7 @@ Python/PyPI publishing is automated through its protected workflow and stays ind
 - A clean local checkout of the intended commit.
 - Rust stable and the repository MSRV available.
 - crates.io credentials configured with `cargo login` or `CARGO_REGISTRY_TOKEN`.
-- The intended version committed in all affected manifests and user-visible version constants. The version moves in lockstep across: `[workspace.package]` `version` in the root `Cargo.toml`, every internal `=x.y.z` pin under `[workspace.dependencies]`, `crates/eggress-python/pyproject.toml`, and `python-pproxy-compat/pyproject.toml`.
+- The intended version committed in all affected manifests and user-visible version constants. The version moves in lockstep across: `[workspace.package]` `version` in the root `Cargo.toml`, every internal `=x.y.z` pin under `[workspace.dependencies]`, `crates/eggress-python/pyproject.toml`, and `python-pproxy-compat/pyproject.toml`. The ungated copies (`python/pyproject.toml`, the Python fallback `__version__` in `python/eggress/__init__.py`, and the path-package versions in the standalone `fuzz/Cargo.lock`) must stay aligned too; preflight does not check them.
 - Release notes or changelog text prepared when the change warrants it.
 
 Crates.io versions are immutable. A published version cannot be overwritten. If publication partially succeeds or a package is incorrect, fix the repository, increment the version, and publish a new version.
