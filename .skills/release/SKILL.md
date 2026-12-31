@@ -23,7 +23,7 @@ Current version locations — all must be moved in lockstep:
 
 Notes:
 - `crates/eggress-python/Cargo.toml` uses `version.workspace = true`; it has no independent version.
-- `python/pyproject.toml` is a local dev convenience that currently hardcodes the same version; keep it aligned on bump (it is intentionally outside the preflight gate, which checks only the workspace, `crates/eggress-python/pyproject.toml`, and `python-pproxy-compat/pyproject.toml`).
+- `python/pyproject.toml` is a local dev convenience that currently hardcodes the same version; keep it aligned on bump (it is intentionally outside the preflight gate, which checks only the workspace, `crates/eggress-python/pyproject.toml`, and `python-pproxy-compat/pyproject.toml`). The Python fallback `__version__` in `python/eggress/__init__.py` and the path-package versions recorded in the standalone `fuzz/Cargo.lock` are also ungated; keep them aligned (refresh the fuzz lock with `cargo check --manifest-path fuzz/Cargo.toml --bins`, then verify with `--locked`).
 - The publish workflow hard-fails if a pushed tag does not match the workspace version.
 
 ## Release steps
@@ -58,7 +58,7 @@ cargo test --workspace --locked
 Run dependency checks (release inputs are changing):
 
 ```bash
-cargo deny check
+cargo deny --workspace check
 cargo audit --ignore RUSTSEC-2023-0071
 ```
 
