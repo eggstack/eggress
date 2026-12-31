@@ -1,0 +1,27 @@
+name: Eggress 1.0.14 frozen crate package verification
+on:
+  push:
+    branches: [work/release-prep-1.0.14-rehearsal]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 22484b1ee792c20da9115bd11443d3af17c24069
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.89.0"
+          components: rustfmt, clippy
+      - name: Validate version and frozen source
+        run: |
+          test "$(git rev-parse HEAD)" = "22484b1ee792c20da9115bd11443d3af17c24069"
+          ./scripts/release-preflight.sh --check-versions-only
+          cargo metadata --locked --format-version 1 --no-deps >/dev/null
+          python3 scripts/publish-crates.py --list
+      - name: Verify full crate package graph without uploading
+        run: python3 scripts/publish-crates.py --dry-run
