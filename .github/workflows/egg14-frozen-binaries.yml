@@ -1,7 +1,7 @@
 name: Eggress 1.0.14 frozen CLI artifact rehearsal
 on:
   push:
-    branches: [work/release-prep-1.0.14-rehearsal]
+    branches: [work/release-prep-1.0.14-binary-rehearsal]
 permissions:
   contents: read
 env:
@@ -386,7 +386,6 @@ jobs:
             eggress-x86_64-pc-windows-msvc.zip.sha256
           if-no-files-found: error
 
-  assemble-release:
   assemble-release:
     name: Verify complete binary artifact set
     needs: [preflight, linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64, windows-x86_64]
